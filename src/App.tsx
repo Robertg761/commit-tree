@@ -17,7 +17,7 @@ export default function App() {
   useEffect(() => { loadYear().then(setData).catch((e) => setError(String(e.message ?? e))) }, [setData, setError])
   return (
     <>
-      <Canvas shadows camera={{ fov: 50, position: [0, 1.6, 2.6], near: 0.05, far: 50 }} dpr={[1, 2]}>
+      <Canvas camera={{ fov: 50, position: [0, 1.6, 2.6], near: 0.05, far: 50 }} dpr={[1, 2]}>
         <Suspense fallback={null}><Room /></Suspense>
       </Canvas>
       <div className="overlay">

@@ -8,27 +8,24 @@ export function Reveal() {
   const setPhase = useGame((s) => s.setPhase)
   const ref = useRef<HTMLCanvasElement>(null)
   const [url, setUrl] = useState<string | null>(null)
+  const [file, setFile] = useState<File | null>(null)
   useEffect(() => {
-    if (!ref.current) return
-    drawCard(ref.current, data, results)
-    setUrl(ref.current.toDataURL('image/png'))
+    const c = ref.current
+    if (!c) return
+    drawCard(c, data, results)
+    setUrl(c.toDataURL('image/png'))
+    c.toBlob((b) => b && setFile(new File([b], `desk-year-${data.year}.png`, { type: 'image/png' })), 'image/png')
   }, [data, results])
-
-  async function share() {
-    if (!ref.current) return
-    const blob = await new Promise<Blob | null>((r) => ref.current!.toBlob(r, 'image/png'))
-    if (!blob) return
-    const file = new File([blob], `desk-year-${data.year}.png`, { type: 'image/png' })
-    if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: `Desk Year ${data.year}` }).catch(() => {})
-  }
+  const canShareFile = !!file && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })
+  const played = Object.keys(results).length
 
   return (
     <div className="reveal">
-      <canvas ref={ref} className="card" />
+      <canvas ref={ref} className="card" role="img" aria-label={`Desk Year ${data.year} share card: ${data.totals.commits} commits over ${data.totals.activeDays} days, ${played} shifts worked`} />
       <div className="row center">
-        <button onClick={() => setPhase('desk')}>Back to the desk</button>
+        <button onClick={() => setPhase('desk')}>{played < data.shifts.length ? 'Work another shift' : 'Back to the desk'}</button>
         {url && <a className="button primary" href={url} download={`desk-year-${data.year}.png`}>Download card</a>}
-        {'canShare' in navigator && <button onClick={share}>Share…</button>}
+        {canShareFile && <button onClick={() => navigator.share({ files: [file!], title: `Desk Year ${data.year}` }).catch(() => {})}>Share…</button>}
       </div>
     </div>
   )

@@ -1,5 +1,5 @@
 export type Kind = 'fix' | 'feature' | 'chore'
-export interface Card { msg: string; raw: string; kind: Kind; date: string; ai: boolean }
+export interface Card { msg: string; raw: string; kind: Kind; why: string; date: string; ai: boolean }
 export interface Shift {
   id: string; name: string; repo: string; blurb?: string; yard?: number; cursed?: boolean
   commits: number; aiCommits: number; activeDays: number; first: string | null; last: string | null

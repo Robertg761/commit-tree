@@ -4,7 +4,7 @@
 
 1. **Lights on.** Flip the switch, sit down.
 2. **The rhythm of the year.** The wall calendar is the real 2026 commit heatmap, the clock points at the busiest hour, and the window looks out on a skyline with one building per month.
-3. **Eight shifts.** Sticky notes on the wall are eight projects. Each shift is 30 seconds of that repo's real commit messages, oldest first: tag each one Fix / Chore / Feature. The coffee mug is the timer, release tags are checkpoints, and Hermit's shift can't be won (the Yard #7 lock closed 5 minutes early on it).
+3. **Eight shifts.** Sticky notes on the wall are eight projects. Each shift is 20 seconds of that repo's real commit messages, oldest first: tag each one Fix / Chore / Feature. The coffee mug is the timer, release tags are checkpoints, and Hermit's shift can't be won: it missed the Yard #7 ship lock by five minutes, so its shift lock closes with coffee still in the mug.
 4. **Clock out.** A 1080×1350 share card with the year's numbers and your shift scores.
 
 ## Real data only

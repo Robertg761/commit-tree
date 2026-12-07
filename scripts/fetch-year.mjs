@@ -31,7 +31,7 @@ const SHIFTS = [
   { id: 'hauntedtabs', name: 'Haunted Tabs', repo: 'haunted-tabs', blurb: 'Hackyard Yard #5 build.', yard: 5 },
   { id: 'kleer', name: 'Kleer', repo: 'Kleer' },
   { id: 'blockspell', name: 'Blockspell', repo: 'blockspell', blurb: 'Hackyard Yard #6: 2nd place.', yard: 6 },
-  { id: 'hermit', name: 'Hermit', repo: 'hermit', blurb: 'Hackyard Yard #7: missed the lock by 5 minutes.', yard: 7, cursed: true },
+  { id: 'hermit', name: 'Hermit', repo: 'hermit', blurb: 'Hackyard Yard #7: missed the ship lock by 5 minutes.', yard: 7, cursed: true },
 ];
 const SIDE_SHELF = ['Pop', 'Slide', 'LunarLog'];
 
@@ -41,7 +41,8 @@ const git = (args, opts = {}) => execFileSync('git', args, { encoding: 'utf8', m
 
 function ensure(repo) {
   const dir = join(cache, `${repo}.git`);
-  if (existsSync(dir)) git(['-C', dir, 'fetch', '-q', '--all', '--tags', '--prune']);
+  // A bare clone has no fetch refspec, so name one or branches never update.
+  if (existsSync(dir)) git(['-C', dir, 'fetch', '-q', '--prune', '--tags', 'origin', '+refs/heads/*:refs/heads/*']);
   else git(['clone', '-q', '--bare', '--filter=blob:none', `https://github.com/${OWNER}/${repo}`, dir]);
   return dir;
 }
@@ -64,8 +65,10 @@ for (const repo of REPOS) {
   for (const line of out.split('\n')) {
     if (!line) continue;
     const [hash, an, at, subject] = line.split(SEP);
-    if (seen.has(hash)) continue;
-    seen.add(hash);
+    // --all sees every branch; rebased or cherry-picked copies share author time + subject.
+    const key = `${at}|${subject}`;
+    if (seen.has(hash) || seen.has(key)) continue;
+    seen.add(hash); seen.add(key);
     const isHuman = HUMAN.has(an), isAI = AI.has(an);
     if (!isHuman && !isAI) continue;
     const t = local(+at);
@@ -97,19 +100,36 @@ const repoCounts = {};
 for (const c of commits) repoCounts[c.repo] = (repoCounts[c.repo] || 0) + 1;
 
 // ---- shift decks: real commit subjects, labelled by their own wording ----
+// Labels come from the commit's own wording, and only when the wording is unambiguous.
+// Returns { kind, why } or null (card left out of the deck).
+const FIX_W = /^(fix|fixes|fixed|fixing|hotfix|repair|resolve|resolves|resolved|patch|correct|prevent|stop|handle)$/;
+const FEAT_W = /^(add|adds|added|implement|implements|introduce|create|scaffold|support|enable|allow|show|let|play|teach|wire)$/;
+const CHORE_W = /^(refactor|rename|remove|delete|bump|update|upgrade|tidy|clean|cleanup|docs?|document|move|format|lint|release|tick|record|reflow|simplify|reorganize|split|drop|polish|tweak|rewrite)$/;
+const DOCSY = /\b(readme|docs?|plan|spec|license|changelog|notes?|write-?up|instructions|tests?)\b/;
 function classify(s) {
-  const l = s.toLowerCase();
+  const l = s.toLowerCase().trim();
   if (/^merge\b|^revert\b|^initial commit$|^wip\b|^\W*$/.test(l)) return null;
-  // Conventional-commit prefixes win when present.
-  const cc = l.match(/^(\w+)(\(.+?\))?!?:/);
+  if (/;|, fix\b| and fix\b|\bfix(es)? and\b/.test(l)) return null; // multi-clause: mixed intent
+  const cc = l.match(/^(\w+)(\(.+?\))?!?:\s*(.*)$/);
   if (cc) {
-    if (cc[1] === 'feat') return 'feature';
-    if (cc[1] === 'fix') return 'fix';
-    if (/^(chore|docs?|ci|build|refactor|style|test|perf|release|deps)$/.test(cc[1])) return 'chore';
+    const rest = cc[3].split(/\s+/)[0] || '';
+    if (cc[1] === 'feat') return FIX_W.test(rest) ? null : { kind: 'feature', why: 'feat: prefix' };
+    if (cc[1] === 'fix') return { kind: 'fix', why: 'fix: prefix' };
+    if (/^(chore|docs?|ci|build|refactor|style|test|perf|deps)$/.test(cc[1])) {
+      if (FIX_W.test(rest) || FEAT_W.test(rest)) return null; // "test: add …" reads like a feature, skip it
+      return { kind: 'chore', why: `${cc[1]}: prefix` };
+    }
+    return null;
   }
-  if (/^fix|^hotfix|\bfix(e[sd])?\b|\bcrash|\bbroken\b|\bregression|\bbug\b|\bflaky\b/.test(l)) return 'fix';
-  if (/^(refactor|bump|release|rename|remove|delete|tidy|cleanup|clean up|update deps|docs?)\b|\breadme\b|\bversion\b|\b(plan|spec|docs|write-?up|instructions|changelog|dependency|dependencies|lint|typo)\b/.test(l)) return 'chore';
-  if (/^(add|adds|added|implement|introduce|new|support|create|scaffold|play)\b/.test(l)) return 'feature';
+  const w = l.split(/\s+/)[0].replace(/[^a-z-]/g, '');
+  const cap = s.split(/\s+/)[0];
+  if (FIX_W.test(w)) return { kind: 'fix', why: `starts with “${cap}”` };
+  if (FEAT_W.test(w)) {
+    const obj = l.split(/\s+/).slice(1, 6).join(' ');
+    if (DOCSY.test(obj)) return { kind: 'chore', why: `adds ${obj.match(DOCSY)[0]}, not product` };
+    return { kind: 'feature', why: `starts with “${cap}”` };
+  }
+  if (CHORE_W.test(w)) return { kind: 'chore', why: `starts with “${cap}”` };
   return null;
 }
 const pick = (arr, n) => { // evenly spaced sample so a deck spans the whole year
@@ -118,10 +138,19 @@ const pick = (arr, n) => { // evenly spaced sample so a deck spans the whole yea
 };
 const shifts = SHIFTS.map((s) => {
   const mine = commits.filter((c) => c.repo === s.repo).sort((a, b) => a.epoch - b.epoch);
-  const labelled = mine.map((c) => ({ ...c, kind: classify(c.subject) })).filter((c) => c.kind && c.subject.length <= 90);
+  const seenMsg = new Set();
+  const labelled = [];
+  for (const c of mine) {
+    const k = classify(c.subject);
+    const norm = c.subject.toLowerCase();
+    if (!k || c.subject.length > 90 || seenMsg.has(norm)) continue;
+    seenMsg.add(norm);
+    labelled.push({ ...c, ...k });
+  }
   const byKind = { fix: 0, feature: 0, chore: 0 };
-  for (const c of mine) { const k = classify(c.subject); if (k) byKind[k]++; }
-  const deck = pick(labelled, 60).map((c) => ({ msg: c.subject.replace(/^(\w+)(\(.+?\))?!?:\s*/, ''), raw: c.subject, kind: c.kind, date: c.date, ai: c.ai }));
+  for (const c of labelled) byKind[c.kind]++;
+  // ~24 cards spread over the project's whole life, so one 20 s shift travels through its year.
+  const deck = pick(labelled, 24).map((c) => ({ msg: c.subject.replace(/^(\w+)(\(.+?\))?!?:\s*/, ''), raw: c.subject, kind: c.kind, why: c.why, date: c.date, ai: c.ai }));
   const activeDays = new Set(mine.map((c) => c.date)).size;
   return {
     ...s, commits: mine.length, aiCommits: mine.filter((c) => c.ai).length, activeDays,
