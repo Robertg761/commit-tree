@@ -10,7 +10,8 @@ const YEAR = 2026;
 const TZ = 'America/St_Johns';
 // Author names that count as Robert's work. "Your Name" = Claude Code sessions with an
 // unset git author name (committer is Claude <noreply@anthropic.com>), so AI-assisted.
-const HUMAN = new Set(['Robertg761']);
+// 'Robert G' and 'robertg761' are the same account under other git configs (same email).
+const HUMAN = new Set(['Robertg761', 'Robert G', 'robertg761']);
 const AI = new Set(['Claude', 'Your Name', 'Codex']);
 
 // Public, non-fork repos (checked against GitHub visibility on Dec 7 2026).
@@ -160,6 +161,72 @@ const shifts = SHIFTS.map((s) => {
   };
 });
 
+// ---- sim: what lands on the desk each month (see src/sim.ts) ----
+// Every commit gets a label from the first word of its own message, or 'plain' when the word does not say.
+const SIM_FIX = /^(fix|fixes|fixed|fixing|hotfix|repair|resolve|resolves|resolved|patch|correct|prevent|stop|handle|restore|harden|retry|address|keep|preserve|hold|dont|refuse|guard|recover|avoid)$/;
+const SIM_FEAT = /^(add|adds|added|implement|implements|introduce|create|scaffold|support|enable|allow|show|let|play|teach|wire|give|draw|build|open|offer|bring|start|feat)$/;
+const SIM_CHORE = /^(merge|refactor|rename|remove|delete|bump|update|upgrade|tidy|clean|cleanup|docs?|document|move|format|lint|release|tick|record|reflow|simplify|reorganize|split|drop|polish|tweak|rewrite|test|tests|chore|ci|refresh|clarify|note|describe|declare|plan|prepare|pin|check|review|skip|cover|ignore|name|say|translate|mark|align|style|perf|deps|revert)$/;
+function simKind(subject) {
+  const l = subject.toLowerCase().trim();
+  const cc = l.match(/^(\w+)(\(.+?\))?!?:/);
+  const w = cc ? cc[1] : l.split(/\s+/)[0].replace(/[^a-z-]/g, '');
+  if (SIM_FIX.test(w)) return 'fix';
+  if (SIM_FEAT.test(w)) return 'feature';
+  if (SIM_CHORE.test(w)) return 'chore';
+  return 'plain';
+}
+const cleanMsg = (s) => s.replace(/^(\w+)(\(.+?\))?!?:\s*/, '').replace(/\s*\(#\d+\)$/, '');
+function bucket(list) {
+  const kinds = { fix: 0, feature: 0, chore: 0, plain: 0 };
+  const pool = { fix: [], feature: [], chore: [], plain: [] };
+  const hrs = Array(24).fill(0);
+  let ai = 0;
+  const seenMsg = new Set();
+  for (const c of list) {
+    hrs[c.hour]++;
+    if (c.ai) { ai++; continue; } // the robot's share; kinds below describe the player's share
+    const k = simKind(c.subject);
+    kinds[k]++;
+    const m = cleanMsg(c.subject);
+    if (m.length >= 12 && m.length <= 64 && !/^merge\b/i.test(m) && !seenMsg.has(m.toLowerCase())) { seenMsg.add(m.toLowerCase()); pool[k].push(m); }
+  }
+  const msgs = Object.fromEntries(Object.entries(pool).map(([k, v]) => [k, pick(v, 10)]));
+  return { n: list.length, ai, kinds, hours: hrs, msgs };
+}
+const crunchRepos = new Map(SHIFTS.filter((s) => s.yard).map((s) => [s.repo, s]));
+const crunches = [];
+const crunchKeys = new Set(); // `${repo}|${month}` handled as a crunch week, not as ordinary month work
+for (const [repo, s] of crunchRepos) {
+  const mine = commits.filter((c) => c.repo === repo).sort((a, b) => a.epoch - b.epoch);
+  if (!mine.length) continue;
+  // the build week = the busiest month of that repo (every Yard build so far sits inside one month)
+  const perMonth = {};
+  for (const c of mine) perMonth[c.month] = (perMonth[c.month] || 0) + 1;
+  const month = +Object.entries(perMonth).sort((a, b) => b[1] - a[1])[0][0];
+  const wk = mine.filter((c) => c.month === month);
+  crunchKeys.add(`${repo}|${month}`);
+  crunches.push({ id: s.id, name: s.name, yard: s.yard, cursed: !!s.cursed, month: month - 1, start: wk[0].date, end: wk.at(-1).date, ...bucket(wk) });
+}
+crunches.sort((a, b) => a.start.localeCompare(b.start));
+const lastDay = dayKeys.at(-1);
+const simMonths = months.map((_, i) => {
+  const all = commits.filter((c) => c.month === i + 1);
+  const rest = all.filter((c) => !crunchKeys.has(`${c.repo}|${i + 1}`));
+  const perRepo = {};
+  for (const c of all) perRepo[c.repo] = (perRepo[c.repo] || 0) + 1;
+  const top = Object.entries(perRepo).sort((a, b) => b[1] - a[1])[0];
+  const rel = Object.entries(tagsByRepo).flatMap(([repo, t]) => t.filter((x) => local(x.epoch).month === i + 1).map((x) => ({ repo, name: x.name })));
+  const dset = new Set(all.map((c) => c.date));
+  return { total: all.length, activeDays: dset.size, top: top ? { repo: top[0], commits: top[1] } : null, releases: rel.length, releaseRepos: [...new Set(rel.map((r) => r.repo))], ...bucket(rest) };
+});
+const firstAi = commits.filter((c) => c.ai).sort((a, b) => a.epoch - b.epoch)[0]?.date ?? null;
+const bigHuman = commits.filter((c) => c.date === biggestDay && !c.ai).length;
+const firstByRepo = {};
+for (const c of commits) if (!firstByRepo[c.repo] || c.date < firstByRepo[c.repo]) firstByRepo[c.repo] = c.date;
+const weekdays = Array(7).fill(0);
+for (const [d, n] of Object.entries(days)) weekdays[new Date(d + 'T12:00:00Z').getUTCDay()] += n;
+const sim = { lastDay, firstAi, bigDay: { date: biggestDay, n: days[biggestDay], human: bigHuman }, months: simMonths, crunches, weekdays };
+
 const data = {
   generatedAt: new Date().toISOString(), owner: OWNER, year: YEAR, timezone: TZ,
   source: `git history of ${REPOS.length} public, non-fork repos (private repos excluded)`,
@@ -172,9 +239,10 @@ const data = {
   },
   days, hours, months,
   topRepos: Object.entries(repoCounts).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([repo, n]) => ({ repo, commits: n })),
-  shifts,
+  shifts, sim,
   shelf: SIDE_SHELF.map((r) => ({ repo: r, commits: repoCounts[r] || 0 })),
 };
 mkdirSync('public/data', { recursive: true });
 writeFileSync(`public/data/${YEAR}.json`, JSON.stringify(data));
+console.log(JSON.stringify({ sim: { firstAi, lastDay, months: simMonths.map((m) => [m.total, m.n, m.ai, m.kinds, m.releases, m.top?.repo]), crunches: crunches.map((c) => [c.name, c.month, c.start, c.end, c.n, c.ai, c.kinds]) } }));
 console.log(JSON.stringify({ totals: data.totals, shifts: shifts.map((s) => [s.name, s.commits, s.deck.length, s.kinds, s.tags.length]) }, null, 1));

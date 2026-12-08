@@ -15,7 +15,19 @@ export interface YearData {
   days: Record<string, number>; hours: number[]; months: number[]
   topRepos: { repo: string; commits: number }[]
   shifts: Shift[]
+  sim: SimData
   shelf: { repo: string; commits: number }[]
+}
+
+export type ItemKind = 'fix' | 'feature' | 'chore' | 'plain'
+/** A pile of real commits: `n` in total, `ai` of them signed by an agent, the rest split by `kinds`. */
+export interface Bucket { n: number; ai: number; kinds: Record<ItemKind, number>; hours: number[]; msgs: Record<ItemKind, string[]> }
+export interface SimMonth extends Bucket { total: number; activeDays: number; top: { repo: string; commits: number } | null; releases: number; releaseRepos: string[] }
+export interface Crunch extends Bucket { id: string; name: string; yard: number; cursed: boolean; month: number; start: string; end: string }
+export interface SimData {
+  lastDay: string; firstAi: string | null
+  bigDay: { date: string; n: number; human: number }
+  months: SimMonth[]; crunches: Crunch[]; weekdays: number[]
 }
 
 export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']

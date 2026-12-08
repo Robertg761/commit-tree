@@ -1,13 +1,33 @@
 # Desk Year
 
-**Hackyard Yard #8 · Wrapped.** A year of [@Robertg761](https://github.com/Robertg761)'s public commits, replayed as a seated 3D room at the desk where they happened.
+**Hackyard Yard #8 · Wrapped.** Live a developer's whole 2026 in about two and a half minutes. You sit at the desk, and everything that lands on it comes from [@Robertg761](https://github.com/Robertg761)'s real public commits.
 
 **Play it:** https://robertg761.github.io/desk-year/
 
-1. **Lights on.** Flip the switch, sit down.
-2. **The rhythm of the year.** The wall calendar is the real 2026 commit heatmap, the clock points at the busiest hour, and the window looks out on a skyline with one building per month.
-3. **Eight shifts.** Sticky notes on the wall are eight projects. Each shift is 20 seconds of that repo's real commit messages, oldest first: tag each one Fix / Chore / Feature. The coffee mug is the timer, release tags are checkpoints, and Hermit's shift can't be won: it missed the Yard #7 ship lock by five minutes, so its shift lock closes with coffee still in the mug.
-4. **Clock out.** A 1080×1350 share card with the year's numbers and your shift scores.
+1. **Clock in.** Flip the light switch and sit down. It is January 1 and the desk is clean.
+2. **The year at the desk.** One round per month. Tap bugs before they escape, press and hold lightbulbs to build them, clear the clutter, file the code. Keep the mug full, get into flow, and hit SHIP when a release lands. A robot takes the second chair on the day of the first AI-signed commit. Five Hackyard builds arrive as crunch weeks with a ship-lock countdown, and Hermit's lock cannot be beaten, because in real life it was missed by five minutes.
+3. **Year-end review.** The real stats count up, then three reviewers score how well you kept up.
+4. **The card.** A 1080×1350 PNG with the year's real numbers and one line for the player.
+
+No coding knowledge needed. The game has one input: tap, or tap and hold.
+
+## What is data and what is a game rule
+
+The data decides what arrives, how much, and when. The player only decides how much of it they keep up with.
+
+| On screen | Comes from |
+| --- | --- |
+| How much lands on the desk each month | Commits authored that month. Every item is worth a whole number of commits, and a month's items add up to its real count exactly. |
+| Bugs, lightbulbs, clutter, plain pages | The first word of each commit message: fix-type words are bugs, add-type words are ideas, upkeep words (merge, docs, test, bump, rename...) are clutter. Messages whose first word does not say arrive as plain pages of code. |
+| The tag under each item | A real commit message from that month. |
+| Orange items the robot takes | Commits authored as `Claude`, `Codex` or `Your Name` (agent sessions with an unset git name). |
+| When items arrive within a round | The real hour-of-day curve for that month, softened so mornings are not empty. Each round is one day on the wall clock. |
+| The giant bug in October | The single biggest day of the year. |
+| SHIP button, boxes on the shelf | Release tags created that month. |
+| Crunch weeks | All commits in a Hackyard build's repo during its build month. |
+| Wall calendar, sticky notes | Commits per day, and each project's first commit date. |
+
+Game rules, for fun only and never shown as stats: coffee, flow, press-and-hold, item lifetimes, round lengths, and the review scores.
 
 ## Real data only
 
@@ -17,9 +37,7 @@
 node scripts/fetch-year.mjs            # writes public/data/2026.json
 ```
 
-- Times are in Newfoundland time (America/St_Johns).
-- Commits authored as `Robertg761` count as hand-written. Commits authored as `Claude`, `Codex`, or `Your Name` (Claude Code sessions with an unset git name, committed as `Claude <noreply@anthropic.com>`) count as AI-assisted.
-- The Fix / Chore / Feature answer for each card comes from the commit's own wording (conventional-commit prefix when present, otherwise its verb).
+**The counting rule:** every commit authored in 2026, Newfoundland time (America/St_Johns), on any branch of those repos, by Robert (`Robertg761`, `Robert G`, `robertg761`) or by an agent session in his repos (`Claude`, `Codex`, `Your Name`). Merge commits count. A commit that appears on several branches is counted once. Commits by other people in the same repos are not counted.
 
 ## Run
 
@@ -28,6 +46,6 @@ npm install
 npm run dev
 ```
 
-Stack: Vite, React, TypeScript, three.js via @react-three/fiber + drei, zustand. The room is a placeholder blockout made from primitives; the real room's look comes later.
+Stack: Vite, React, TypeScript, three.js via @react-three/fiber + drei, zustand. The room is built from primitives and the items are inline SVG. Sound is synthesised in the browser.
 
 All code written during Yard #8 build week (Dec 7–11, 2026), with AI assistance (Claude).

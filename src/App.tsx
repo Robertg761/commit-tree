@@ -4,14 +4,14 @@ import { Room } from './scene/Room'
 import { useGame } from './store'
 import { loadYear } from './data'
 import { Intro } from './ui/Intro'
-import { Rhythm } from './ui/Rhythm'
-import { Desk } from './ui/Desk'
-import { ShiftGame } from './ui/ShiftGame'
+import { Game } from './ui/Game'
+import { Review } from './ui/Review'
 import { Reveal } from './ui/Reveal'
 
 export default function App() {
   const phase = useGame((s) => s.phase)
   const error = useGame((s) => s.error)
+  const attempt = useGame((s) => s.attempt)
   const setData = useGame((s) => s.setData)
   const setError = useGame((s) => s.setError)
   useEffect(() => { loadYear().then(setData).catch((e) => setError(String(e.message ?? e))) }, [setData, setError])
@@ -24,9 +24,8 @@ export default function App() {
         {error && <div className="panel center"><h2>Couldn't load the year</h2><p>{error}</p></div>}
         {!error && phase === 'loading' && <div className="panel center"><p>Unlocking the office…</p></div>}
         {phase === 'intro' && <Intro />}
-        {phase === 'rhythm' && <Rhythm />}
-        {phase === 'desk' && <Desk />}
-        {phase === 'shift' && <ShiftGame />}
+        {phase === 'play' && <Game key={attempt} />}
+        {phase === 'review' && <Review />}
         {phase === 'reveal' && <Reveal />}
       </div>
     </>

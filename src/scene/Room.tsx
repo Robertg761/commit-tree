@@ -2,25 +2,32 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { RoundedBox } from '@react-three/drei'
 import * as THREE from 'three'
-import { useGame, mug } from '../store'
+import { useGame, live } from '../store'
 import type { YearData } from '../data'
-import { MONTHS, fmtHour } from '../data'
+import { MONTHS } from '../data'
+import { dayOfYear } from '../sim'
 
 // Placeholder room layout (blockout). Real-room photos replace materials later.
-const WALL = '#2a2733', FLOOR = '#3b2f2a', DESK = '#8a6a4f'
+const WALL = '#b9b0d6', FLOOR = '#9a7458', DESK = '#d9a877'
 const NOTE_COLORS = ['#ffd866', '#ff9e64', '#a9dc76', '#78dce8', '#ab9df2', '#ff6188', '#fce566', '#7bd88f']
 
 type Pose = { pos: [number, number, number]; look: [number, number, number] }
 const POSES: Record<string, Pose> = {
   intro: { pos: [0, 1.6, 2.6], look: [0, 1.3, -2.5] },
-  rhythm0: { pos: [0, 2.05, -0.9], look: [0, 2.2, -3] },
-  rhythm1: { pos: [1.3, 1.85, -1.2], look: [2.1, 2.0, -3] },
-  rhythm2: { pos: [-1.6, 1.7, -0.6], look: [-4, 1.75, -1.25] },
-  rhythm3: { pos: [0.3, 1.5, -0.2], look: [1.45, 0.75, -1.85] },
-  desk: { pos: [0, 1.45, -0.35], look: [0, 1.3, -2.8] },
-  shift: { pos: [0, 1.2, -1.55], look: [0, 1.17, -2.45] },
+  play: { pos: [0, 1.72, -0.2], look: [0, 1.36, -2.6] },
+  review: { pos: [0.5, 1.75, 0.9], look: [0, 1.4, -2.6] },
   reveal: { pos: [0, 1.75, 2.2], look: [0, 1.25, -2.5] },
 }
+
+/** Re-render when a value on the mutable `live` object changes (checked once a frame). */
+function useLive<T>(read: () => T): T {
+  const [v, setV] = useState(read)
+  const cur = useRef(v)
+  useFrame(() => { const n = read(); if (n !== cur.current) { cur.current = n; setV(n) } })
+  return v
+}
+/** 1 in daylight, 0 in the dead of night. */
+const daylight = (h: number) => (h >= 8 && h <= 16 ? 1 : h > 16 && h < 21 ? 1 - (h - 16) / 5 : h >= 5 && h < 8 ? (h - 5) / 3 : 0)
 
 /** Text drawn to a canvas texture on a plane: readable in the room and lit like the room. */
 function Label({ text, width, position, color = '#e9e4ff', size = 48, weight = 600, align = 'center', glow = false }: {
@@ -64,9 +71,8 @@ function CameraRig() {
   useFov()
   const { camera } = useThree()
   const phase = useGame((s) => s.phase)
-  const step = useGame((s) => s.rhythmStep)
   const look = useRef(new THREE.Vector3(...POSES.intro.look))
-  const key = phase === 'rhythm' ? `rhythm${step}` : phase === 'loading' ? 'intro' : phase
+  const key = phase === 'loading' ? 'intro' : phase
   useFrame((state, dt) => {
     const p = POSES[key] ?? POSES.intro
     const k = 1 - Math.exp(-dt * 2.2)
@@ -84,17 +90,24 @@ function Lights() {
   const amb = useRef<THREE.AmbientLight>(null!)
   const lamp = useRef<THREE.PointLight>(null!)
   const ceil = useRef<THREE.PointLight>(null!)
-  useFrame((_, dt) => {
+  const alarm = useRef<THREE.PointLight>(null!)
+  const phase = useGame((s) => s.phase)
+  useFrame((st, dt) => {
     const k = 1 - Math.exp(-dt * 3)
-    amb.current.intensity += ((on ? 0.35 : 0.04) - amb.current.intensity) * k
-    lamp.current.intensity += ((on ? 6 : 0) - lamp.current.intensity) * k
-    ceil.current.intensity += ((on ? 14 : 0) - ceil.current.intensity) * k
+    // while playing, the room follows the round's clock: bright by day, lamp-lit at night
+    const day = phase === 'play' ? daylight(live.hour) : 0.8
+    amb.current.intensity += ((on ? 0.45 + 0.75 * day : 0.04) - amb.current.intensity) * k
+    lamp.current.intensity += ((on ? 3 + 6 * (1 - day) : 0) - lamp.current.intensity) * k
+    ceil.current.intensity += ((on ? 9 + 12 * day : 0) - ceil.current.intensity) * k
+    const red = phase === 'play' && live.crunch ? 5 + Math.sin(st.clock.elapsedTime * 6) * 2 : 0
+    alarm.current.intensity += (red - alarm.current.intensity) * k
   })
   return (
     <>
       <ambientLight ref={amb} intensity={0.04} color="#b8b4ff" />
       <pointLight ref={ceil} position={[0, 2.9, 0]} intensity={0} distance={10} color="#ffe9cc" />
       <pointLight ref={lamp} position={[-0.75, 1.25, -2.2]} intensity={0} distance={3} color="#ffc277" />
+      <pointLight ref={alarm} position={[0, 2.4, -2.2]} intensity={0} distance={6} color="#ff3050" />
     </>
   )
 }
@@ -103,7 +116,7 @@ function Shell() {
   return (
     <group>
       <mesh rotation-x={-Math.PI / 2}><planeGeometry args={[8, 6]} /><meshStandardMaterial color={FLOOR} /></mesh>
-      <mesh position={[0, 3, 0]} rotation-x={Math.PI / 2}><planeGeometry args={[8, 6]} /><meshStandardMaterial color="#1d1b24" /></mesh>
+      <mesh position={[0, 3, 0]} rotation-x={Math.PI / 2}><planeGeometry args={[8, 6]} /><meshStandardMaterial color="#e6e0f2" /></mesh>
       <mesh position={[0, 1.5, -3]}><planeGeometry args={[8, 3]} /><meshStandardMaterial color={WALL} /></mesh>
       <mesh position={[4, 1.5, 0]} rotation-y={-Math.PI / 2}><planeGeometry args={[6, 3]} /><meshStandardMaterial color={WALL} /></mesh>
       <mesh position={[0, 1.5, 3]} rotation-y={Math.PI}><planeGeometry args={[8, 3]} /><meshStandardMaterial color={WALL} /></mesh>
@@ -116,16 +129,17 @@ function Shell() {
         <mesh position={[1.25, 2.67, 0]}><planeGeometry args={[1.74, 0.66]} /><meshStandardMaterial color={WALL} /></mesh>
       </group>
       {/* rug */}
-      <mesh rotation-x={-Math.PI / 2} position={[0, 0.005, -1.2]}><circleGeometry args={[1.4, 48]} /><meshStandardMaterial color="#4b3f6b" /></mesh>
+      <mesh rotation-x={-Math.PI / 2} position={[0, 0.005, -1.2]}><circleGeometry args={[1.4, 48]} /><meshStandardMaterial color="#7d6bb5" /></mesh>
     </group>
   )
 }
 
 function Desk({ data }: { data: YearData }) {
   const phase = useGame((s) => s.phase)
+  const screen = useLive(() => live.screen)
   const coffee = useRef<THREE.Mesh>(null!)
   useFrame(() => {
-    const h = 0.02 + 0.12 * mug.level
+    const h = 0.02 + 0.12 * live.mug
     coffee.current.scale.y = h / 0.14
     coffee.current.position.y = 0.775 + h / 2
   })
@@ -145,7 +159,8 @@ function Desk({ data }: { data: YearData }) {
         <planeGeometry args={[0.94, 0.54]} />
         <meshStandardMaterial color="#0d1020" emissive={phase === 'intro' || phase === 'loading' ? '#000' : '#1a2350'} emissiveIntensity={1.2} />
       </mesh>
-      {phase === 'desk' && <Label text={`pick a sticky note\n8 shifts from ${data.year}`} width={0.5} position={[0, 1.17, -2.47]} color="#8fa3ff" glow />}
+      {phase === 'play' && screen && <Label key={screen} text={screen} width={screen.includes('\n') ? 0.5 : 0.42} position={[0, 1.17, -2.47]} color="#a9b8ff" glow />}
+      {phase !== 'play' && phase !== 'intro' && phase !== 'loading' && <Label text={`${data.year}\nthat's a wrap`} width={0.4} position={[0, 1.17, -2.47]} color="#a9b8ff" glow />}
       {/* keyboard + mouse */}
       <RoundedBox args={[0.5, 0.02, 0.16]} radius={0.006} position={[0, 0.785, -2.1]}><meshStandardMaterial color="#cfcfd8" /></RoundedBox>
       <mesh position={[0.4, 0.79, -2.1]} scale={[1, 0.5, 1.4]}><sphereGeometry args={[0.035, 16, 12]} /><meshStandardMaterial color="#cfcfd8" /></mesh>
@@ -186,36 +201,28 @@ function useNoteTexture(color: string, name: string, sub: string, badge: string 
   }, [color, name, sub, badge, badgeColor])
 }
 
-function Note({ i, shift, clickable }: { i: number; shift: YearData['shifts'][number]; clickable: boolean }) {
-  const done = useGame((s) => s.results[shift.id])
-  const start = useGame((s) => s.startShift)
-  const [hover, setHover] = useState(false)
-  useEffect(() => { document.body.style.cursor = hover && clickable ? 'pointer' : 'default' }, [hover, clickable])
-  const badge = done ? (done.lockMissed ? 'LOCK MISSED' : `★ ${Math.round(done.score)}`) : null
-  const tex = useNoteTexture(NOTE_COLORS[i], shift.name, `${shift.commits} commits`, badge, done?.lockMissed ? '#b0003a' : '#1b5e20')
+function Note({ i, shift }: { i: number; shift: YearData['shifts'][number] }) {
+  const tex = useNoteTexture(NOTE_COLORS[i], shift.name, `${shift.commits} commits`, shift.yard ? `YARD #${shift.yard}` : null, '#7a2d00')
   const side = i < 4 ? -1 : 1
   const j = i % 4
   const x = side * (0.72 + (j % 2) * 0.26)
   const y = 1.6 - Math.floor(j / 2) * 0.27
   const tilt = ((i * 37) % 9 - 4) * 0.02
-  const lit = hover && clickable
   const on = useGame((st) => st.lightsOn)
+  const grow = useRef<THREE.Mesh>(null!)
+  useFrame((_, dt) => { const sc = grow.current.scale.x; grow.current.scale.setScalar(sc + (1 - sc) * Math.min(1, dt * 8)) })
   return (
-    <mesh
-      position={[x, y, -2.97 + (lit ? 0.01 : 0)]} rotation-z={tilt} scale={lit ? 1.1 : 1}
-      onPointerOver={(e) => { e.stopPropagation(); setHover(true) }}
-      onPointerOut={() => setHover(false)}
-      onClick={(e) => { e.stopPropagation(); if (clickable) start(shift.id) }}
-    >
+    <mesh ref={grow} position={[x, y, -2.97]} rotation-z={tilt} scale={0.01}>
       <planeGeometry args={[0.22, 0.22]} />
-      <meshStandardMaterial map={tex} emissive="#ffffff" emissiveMap={tex} emissiveIntensity={!on ? 0 : lit ? 0.45 : 0.12} />
+      <meshStandardMaterial map={tex} emissive="#ffffff" emissiveMap={tex} emissiveIntensity={on ? 0.12 : 0} />
     </mesh>
   )
 }
 
+/** A sticky note goes up the day its project gets its first commit. */
 function StickyNotes({ data }: { data: YearData }) {
-  const phase = useGame((s) => s.phase)
-  return <group>{data.shifts.map((s, i) => <Note key={s.id} i={i} shift={s} clickable={phase === 'desk'} />)}</group>
+  const day = useLive(() => live.day)
+  return <group>{data.shifts.map((s, i) => (s.first && dayOfYear(s.first) <= day ? <Note key={s.id} i={i} shift={s} /> : null))}</group>
 }
 
 /** The year as a wall calendar: 53 week columns x 7 day rows, coloured by real commit counts. */
@@ -232,28 +239,35 @@ function Heatmap({ data }: { data: YearData }) {
     }
     return out
   }, [data])
+  const day = useLive(() => live.day)
   useLayoutEffect(() => {
-    const m = new THREE.Matrix4(), c = new THREE.Color()
+    const m = new THREE.Matrix4()
     const s = 0.026
     cells.forEach((cell, i) => {
       m.makeTranslation((cell.col - 26) * s, (3 - cell.row) * s, 0)
       ref.current.setMatrixAt(i, m)
-      const v = cell.n === 0 ? 0 : Math.min(1, Math.log1p(cell.n) / Math.log1p(120))
-      if (v === 0) c.set('#3a3645')
-      else c.set('#1f4d2b').lerp(new THREE.Color('#7bffa0'), v)
-      ref.current.setColorAt(i, c)
     })
     ref.current.instanceMatrix.needsUpdate = true
-    if (ref.current.instanceColor) ref.current.instanceColor.needsUpdate = true
   }, [cells])
+  // squares light up as the year is lived: only days already reached show their commits
+  useLayoutEffect(() => {
+    const c = new THREE.Color(), hi = new THREE.Color('#ffe08a')
+    cells.forEach((cell, i) => {
+      const v = cell.n === 0 || i > day ? 0 : Math.min(1, Math.log1p(cell.n) / Math.log1p(120))
+      if (v === 0) c.set(i > day ? '#57506a' : '#3a3645')
+      else c.set('#a8521a').lerp(hi, v)
+      ref.current.setColorAt(i, c)
+    })
+    if (ref.current.instanceColor) ref.current.instanceColor.needsUpdate = true
+  }, [cells, day])
   return (
-    <group position={[0, 2.25, -2.975]}>
+    <group position={[0, 1.95, -2.975]}>
       <mesh position={[0, 0.03, -0.004]}><planeGeometry args={[1.56, 0.36]} /><meshStandardMaterial color="#16141c" /></mesh>
       <instancedMesh ref={ref} args={[undefined, undefined, cells.length]}>
         <planeGeometry args={[0.021, 0.021]} />
         <meshStandardMaterial emissiveIntensity={0.4} />
       </instancedMesh>
-      <Label text={`${data.year} · ${data.totals.activeDays} days at the desk`} width={0.62} position={[-0.72, 0.16, 0.002]} align="left" />
+      <Label text={`${data.year} · every square is a day at the desk`} width={0.72} position={[-0.72, 0.16, 0.002]} align="left" />
       {MONTHS.map((m, i) => {
         const startDay = Math.round((Date.UTC(data.year, i, 1) - Date.UTC(data.year, 0, 1)) / 86400000)
         const col = Math.floor((startDay + new Date(Date.UTC(data.year, 0, 1)).getUTCDay()) / 7)
@@ -263,11 +277,14 @@ function Heatmap({ data }: { data: YearData }) {
   )
 }
 
-function Clock({ data }: { data: YearData }) {
-  const h = data.totals.peakHour
-  const hourAngle = -((h % 12) / 12) * Math.PI * 2
+function Clock() {
+  const hand = useRef<THREE.Group>(null!), minute = useRef<THREE.Group>(null!)
+  useFrame(() => {
+    hand.current.rotation.z = -((live.hour % 12) / 12) * Math.PI * 2
+    minute.current.rotation.z = -(live.hour % 1) * Math.PI * 2
+  })
   return (
-    <group position={[2.1, 2.0, -2.97]}>
+    <group position={[1.42, 1.78, -2.97]} scale={0.62}>
       <mesh><circleGeometry args={[0.28, 48]} /><meshStandardMaterial color="#f4f1ea" /></mesh>
       <mesh position={[0, 0, -0.005]}><circleGeometry args={[0.3, 48]} /><meshStandardMaterial color="#222" /></mesh>
       {Array.from({ length: 12 }, (_, i) => (
@@ -275,11 +292,13 @@ function Clock({ data }: { data: YearData }) {
           <circleGeometry args={[0.012, 8]} /><meshStandardMaterial color="#333" />
         </mesh>
       ))}
-      <group rotation-z={hourAngle} position={[0, 0, 0.004]}>
-        <mesh position={[0, 0.08, 0]}><planeGeometry args={[0.03, 0.18]} /><meshStandardMaterial color="#d33" /></mesh>
+      <group ref={hand} position={[0, 0, 0.004]}>
+        <mesh position={[0, 0.07, 0]}><planeGeometry args={[0.03, 0.16]} /><meshStandardMaterial color="#d33" /></mesh>
+      </group>
+      <group ref={minute} position={[0, 0, 0.005]}>
+        <mesh position={[0, 0.1, 0]}><planeGeometry args={[0.016, 0.22]} /><meshStandardMaterial color="#222" /></mesh>
       </group>
       <mesh position={[0, 0, 0.006]}><circleGeometry args={[0.02, 12]} /><meshStandardMaterial color="#111" /></mesh>
-      <Label text={`desk hour: ${fmtHour(h)}`} width={0.4} position={[0, -0.4, 0.01]} />
     </group>
   )
 }
@@ -287,6 +306,9 @@ function Clock({ data }: { data: YearData }) {
 /** The window looks out on a skyline of the year: one building per month, height = commits. */
 function WindowSkyline({ data }: { data: YearData }) {
   const max = Math.max(...data.months)
+  const sky = useRef<THREE.MeshBasicMaterial>(null!)
+  const dayC = useMemo(() => new THREE.Color('#8fd0ff'), []), nightC = useMemo(() => new THREE.Color('#1b1f4a'), [])
+  useFrame(() => { sky.current.color.copy(nightC).lerp(dayC, daylight(live.hour)) })
   return (
     <group position={[-4.0, 0, -1.25]} rotation-y={Math.PI / 2}>
       {/* frame */}
@@ -294,7 +316,7 @@ function WindowSkyline({ data }: { data: YearData }) {
         <mesh key={i} position={[x, y, 0.02]}><boxGeometry args={[w, hh, 0.04]} /><meshStandardMaterial color="#ddd" /></mesh>
       ))}
       {/* outside */}
-      <mesh position={[0, 1.75, -1.2]}><planeGeometry args={[6, 3]} /><meshBasicMaterial color="#1b1f4a" /></mesh>
+      <mesh position={[0, 1.75, -1.2]}><planeGeometry args={[6, 3]} /><meshBasicMaterial ref={sky} color="#1b1f4a" /></mesh>
       <mesh position={[1.2, 2.6, -1.19]}><circleGeometry args={[0.12, 24]} /><meshBasicMaterial color="#fff6d5" /></mesh>
       {data.months.map((n, i) => {
         const hgt = 0.08 + (n / max) * 0.95
@@ -311,42 +333,50 @@ function WindowSkyline({ data }: { data: YearData }) {
   )
 }
 
-function Shelf({ data }: { data: YearData }) {
-  const max = Math.max(1, ...data.shelf.map((s) => s.commits))
+/** One box lands on the shelf for every dozen releases shipped. Blockspell's silver medal sits on the end. */
+function Shelf() {
+  const boxes = useLive(() => Math.min(21, Math.ceil(live.shipped / 12)))
+  const medal = useLive(() => live.medal)
+  const colors = ['#e06c75', '#61afef', '#c678dd', '#98c379', '#e5c07b', '#56b6c2']
   return (
-    <group position={[-2.1, 1.45, -2.85]}>
-      <mesh><boxGeometry args={[1.0, 0.03, 0.25]} /><meshStandardMaterial color="#6d5240" /></mesh>
-      {data.shelf.map((s, i) => {
-        const h = 0.1 + (s.commits / max) * 0.2
-        return (
-          <group key={s.repo} position={[-0.3 + i * 0.3, h / 2 + 0.015, 0]}>
-            <mesh><boxGeometry args={[0.16, h, 0.16]} /><meshStandardMaterial color={['#e06c75', '#61afef', '#c678dd'][i % 3]} /></mesh>
-            <Label text={`${s.repo}\n${s.commits}`} width={0.14} position={[0, h / 2 + 0.06, 0.09]} />
-          </group>
-        )
-      })}
+    <group position={[-1.62, 1.78, -2.85]} scale={0.8}>
+      <mesh><boxGeometry args={[1.0, 0.03, 0.25]} /><meshStandardMaterial color="#8a6648" /></mesh>
+      {Array.from({ length: boxes }, (_, i) => (
+        <mesh key={i} position={[-0.42 + (i % 7) * 0.12, 0.065 + Math.floor(i / 7) * 0.1, (i % 2) * 0.03]} rotation-y={((i * 31) % 7 - 3) * 0.05}>
+          <boxGeometry args={[0.1, 0.1, 0.1]} /><meshStandardMaterial color={colors[i % colors.length]} />
+        </mesh>
+      ))}
+      {medal && (
+        <mesh position={[0.44, 0.08, 0.05]} rotation-x={Math.PI / 2}>
+          <cylinderGeometry args={[0.055, 0.055, 0.015, 24]} /><meshStandardMaterial color="#d8dde6" metalness={0.8} roughness={0.25} emissive="#8892a6" emissiveIntensity={0.4} />
+        </mesh>
+      )}
     </group>
   )
 }
 
-/** The second chair: the AI share of the year, as a glowing orb sized by agent commits. */
-function SecondChair({ data }: { data: YearData }) {
-  const orb = useRef<THREE.Mesh>(null!)
-  const share = data.totals.aiCommits / Math.max(1, data.totals.commits)
-  useFrame((st) => { orb.current.position.y = 0.72 + Math.sin(st.clock.elapsedTime * 1.4) * 0.025 })
+/** The second chair. Empty until the first AI-signed commit of the year, then the robot sits in it. */
+function SecondChair() {
+  const here = useLive(() => live.robot)
+  const bot = useRef<THREE.Group>(null!)
+  useFrame((st) => { if (bot.current) bot.current.position.y = 0.7 + Math.sin(st.clock.elapsedTime * 1.4) * 0.02 })
   return (
     <group position={[1.45, 0, -1.85]} rotation-y={-0.5}>
-      <mesh position={[0, 0.45, 0]}><boxGeometry args={[0.45, 0.05, 0.45]} /><meshStandardMaterial color="#3d3950" /></mesh>
-      <mesh position={[0, 0.75, -0.2]}><boxGeometry args={[0.45, 0.55, 0.05]} /><meshStandardMaterial color="#3d3950" /></mesh>
+      <mesh position={[0, 0.45, 0]}><boxGeometry args={[0.45, 0.05, 0.45]} /><meshStandardMaterial color="#5d5680" /></mesh>
+      <mesh position={[0, 0.75, -0.2]}><boxGeometry args={[0.45, 0.55, 0.05]} /><meshStandardMaterial color="#5d5680" /></mesh>
       {[[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]].map(([x, z], i) => (
         <mesh key={i} position={[x, 0.22, z]}><cylinderGeometry args={[0.015, 0.015, 0.44]} /><meshStandardMaterial color="#222" /></mesh>
       ))}
-      <mesh ref={orb} position={[0, 0.72, 0]}>
-        <sphereGeometry args={[0.06 + share * 0.3, 32, 24]} />
-        <meshStandardMaterial color="#d97757" emissive="#d97757" emissiveIntensity={1.4} />
-      </mesh>
-      <pointLight position={[0, 0.75, 0.1]} color="#d97757" intensity={0.8} distance={1.4} />
-      <Label text={`the second chair\n${data.totals.aiCommits.toLocaleString('en-US')} agent commits`} width={0.42} position={[0, 1.12, -0.17]} />
+      {here && (
+        <group ref={bot} position={[0, 0.7, 0]}>
+          <RoundedBox args={[0.3, 0.24, 0.24]} radius={0.05}><meshStandardMaterial color="#e8825c" /></RoundedBox>
+          <mesh position={[-0.07, 0.02, 0.125]}><sphereGeometry args={[0.04, 16, 12]} /><meshStandardMaterial color="#fff" emissive="#fff" emissiveIntensity={0.6} /></mesh>
+          <mesh position={[0.07, 0.02, 0.125]}><sphereGeometry args={[0.04, 16, 12]} /><meshStandardMaterial color="#fff" emissive="#fff" emissiveIntensity={0.6} /></mesh>
+          <mesh position={[0, 0.17, 0]}><cylinderGeometry args={[0.008, 0.008, 0.1]} /><meshStandardMaterial color="#3a2418" /></mesh>
+          <mesh position={[0, 0.23, 0]}><sphereGeometry args={[0.025, 12, 10]} /><meshStandardMaterial color="#fff27a" emissive="#fff27a" emissiveIntensity={1.5} /></mesh>
+          <pointLight position={[0, 0.1, 0.3]} color="#ffb089" intensity={0.6} distance={1.4} />
+        </group>
+      )}
     </group>
   )
 }
@@ -364,10 +394,10 @@ export function Room() {
           <Desk data={data} />
           <StickyNotes data={data} />
           <Heatmap data={data} />
-          <Clock data={data} />
+          <Clock />
           <WindowSkyline data={data} />
-          <Shelf data={data} />
-          <SecondChair data={data} />
+          <Shelf />
+          <SecondChair />
         </>
       )}
     </>
