@@ -4,8 +4,7 @@ import { Room } from './scene/Room'
 import { useGame } from './store'
 import { loadYear } from './data'
 import { Intro } from './ui/Intro'
-import { Game } from './ui/Game'
-import { Review } from './ui/Review'
+import { Story } from './ui/Story'
 import { Reveal } from './ui/Reveal'
 
 export default function App() {
@@ -24,8 +23,7 @@ export default function App() {
         {error && <div className="panel center"><h2>Couldn't load the year</h2><p>{error}</p></div>}
         {!error && phase === 'loading' && <div className="panel center"><p>Unlocking the office…</p></div>}
         {phase === 'intro' && <Intro />}
-        {phase === 'play' && <Game key={attempt} />}
-        {phase === 'review' && <Review />}
+        {phase === 'play' && <Story key={attempt} />}
         {phase === 'reveal' && <Reveal />}
       </div>
     </>

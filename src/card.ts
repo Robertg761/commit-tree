@@ -5,23 +5,6 @@ import type { RunResult } from './store'
 export const PLAY_URL = 'robertg761.github.io/desk-year'
 export const CARD_W = 1080, CARD_H = 1350
 
-/** Three reviewers on how the player kept up. A game rule for fun: none of this is a stat about the real year. */
-export function reviews(run: RunResult) {
-  const own = run.total - run.robot
-  const pct = own > 0 ? run.kept / own : 1
-  const score = Math.max(1, Math.min(10, Math.round(pct * 10)))
-  const manager = pct >= 0.97 ? 'Suspiciously perfect. Promote them.' : pct >= 0.85 ? 'Solid year. Meets expectations, loudly.' : pct >= 0.6 ? 'We should talk about October.' : 'Let us circle back on this.'
-  const robotScore = Math.max(1, Math.min(10, Math.round(4 + (run.bestFlow / 25) * 6)))
-  const robot = run.bestFlow >= 25 ? 'Flow like that is almost machine-like.' : run.bestFlow >= 10 ? 'Good rhythm, for a human.' : 'I handled my share. Just saying.'
-  const mugScore = run.refills >= 4 ? 9 : run.refills >= 2 ? 7 : run.refills === 1 ? 4 : 1
-  const mug = run.refills >= 4 ? 'Never once left me empty.' : run.refills >= 2 ? 'We had some dry spells.' : run.refills === 1 ? 'One refill. All year. One.' : 'You forgot I existed.'
-  return [
-    { who: 'Your manager', score, line: manager },
-    { who: 'The robot', score: robotScore, line: robot },
-    { who: 'The coffee mug', score: mugScore, line: mug },
-  ]
-}
-
 const NOTE = ['#ffd866', '#ff9e64', '#a9dc76', '#78dce8', '#ab9df2', '#ff6188', '#fce566', '#7bd88f']
 
 /** Draws the shareable 1080x1350 card. Every stat on it is the real year; only the last line is the player's. */
@@ -94,12 +77,7 @@ export function drawCard(canvas: HTMLCanvasElement, data: YearData, run: RunResu
   const y0 = 1096
   g.fillStyle = '#2b1d12'; rr(P, y0, CARD_W - P * 2, 96, 22)
   g.fillStyle = '#fff3dc'; g.font = font(800, 36)
-  g.fillText(run ? `I kept up with ${fmtNum(run.kept + run.robot)} of ${fmtNum(run.total)}` : `Can you keep up with ${fmtNum(t.commits)}?`, P + 28, y0 + 60)
-  if (run) {
-    const top = reviews(run)[0]
-    g.textAlign = 'right'; g.fillStyle = '#ffd84a'; g.font = font(900, 36)
-    g.fillText(`${top.score}/10`, CARD_W - P - 28, y0 + 60); g.textAlign = 'left'
-  }
+  g.fillText(run ? `I played it as ${run.persona}` : 'Play the year yourself', P + 28, y0 + 60)
 
   g.fillStyle = '#fff3dc'; g.font = font(600, 22)
   g.fillText(`Real data: git history of ${t.reposTouched} public repos, Newfoundland time. Private repos excluded.`, P, CARD_H - 84)

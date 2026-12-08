@@ -1,12 +1,9 @@
 import { create } from 'zustand'
 import type { YearData } from './data'
 
-export type Phase = 'loading' | 'intro' | 'play' | 'review' | 'reveal'
-/** How one playthrough went. Only `kept` and friends depend on the player; `total` and `robot` are the real year. */
-export interface RunResult {
-  total: number; kept: number; robot: number; missed: number
-  bestFlow: number; refills: number; shipsPressed: number; shipsTotal: number
-}
+export type Phase = 'loading' | 'intro' | 'play' | 'reveal'
+/** How one playthrough went: only the player's choices. None of it is a stat about the real year. */
+export interface RunResult { persona: string; line: string; picks: number }
 
 /** Things the 3D room reads every frame without React re-renders. Written by the game loop. */
 export const live = {
@@ -18,11 +15,9 @@ export const live = {
   crunch: false,   // a ship-lock countdown is running
   screen: '',      // text on the monitor
   medal: false,    // Blockspell's 2nd place
+  pose: 'desk',    // where the camera looks during the story
 }
-export function resetLive() { Object.assign(live, { mug: 1, hour: 9, day: -1, robot: false, shipped: 0, crunch: false, screen: '', medal: false }) }
-
-const SAVE_KEY = 'desk-year:best:v2'
-const loadBest = (): RunResult | null => { try { return JSON.parse(localStorage.getItem(SAVE_KEY) || 'null') } catch { return null } }
+export function resetLive() { Object.assign(live, { mug: 1, hour: 9, day: -1, robot: false, shipped: 0, crunch: false, screen: '', medal: false, pose: 'desk' }) }
 
 interface State {
   data: YearData | null
@@ -30,7 +25,6 @@ interface State {
   phase: Phase
   lightsOn: boolean
   run: RunResult | null
-  best: RunResult | null
   attempt: number
   setData: (d: YearData) => void
   setError: (e: string) => void
@@ -41,15 +35,11 @@ interface State {
 }
 
 export const useGame = create<State>((set) => ({
-  data: null, error: null, phase: 'loading', lightsOn: false, run: null, best: loadBest(), attempt: 0,
+  data: null, error: null, phase: 'loading', lightsOn: false, run: null, attempt: 0,
   setData: (data) => set({ data, phase: 'intro' }),
   setError: (error) => set({ error }),
   setPhase: (phase) => set({ phase }),
   turnOnLights: () => set({ lightsOn: true }),
   startRun: () => { resetLive(); set((s) => ({ phase: 'play', run: null, attempt: s.attempt + 1, lightsOn: true })) },
-  finishRun: (run) => set((s) => {
-    const best = !s.best || s.best.total !== run.total || run.kept >= s.best.kept ? run : s.best
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify(best)) } catch { /* private mode */ }
-    return { run, best, phase: 'review' }
-  }),
+  finishRun: (run) => set({ run, phase: 'reveal' }),
 }))

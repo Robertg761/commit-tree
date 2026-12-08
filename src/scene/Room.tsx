@@ -14,8 +14,14 @@ const NOTE_COLORS = ['#ffd866', '#ff9e64', '#a9dc76', '#78dce8', '#ab9df2', '#ff
 type Pose = { pos: [number, number, number]; look: [number, number, number] }
 const POSES: Record<string, Pose> = {
   intro: { pos: [0, 1.6, 2.6], look: [0, 1.3, -2.5] },
-  play: { pos: [0, 1.72, -0.2], look: [0, 1.36, -2.6] },
-  review: { pos: [0.5, 1.75, 0.9], look: [0, 1.4, -2.6] },
+  // story shots: each aims a little low so the subject sits above the text panel
+  desk: { pos: [0, 1.72, -0.2], look: [0, 1.2, -2.6] },
+  monitor: { pos: [0, 1.32, -1.35], look: [0, 0.98, -2.5] },
+  calendar: { pos: [0, 1.85, -1.55], look: [0, 1.62, -3] },
+  notes: { pos: [-0.35, 1.5, -1.5], look: [-0.8, 1.2, -3] },
+  chair: { pos: [0.35, 1.25, -0.5], look: [1.4, 0.35, -1.85] },
+  clock: { pos: [0.95, 1.72, -1.75], look: [1.42, 1.52, -3] },
+  shelf: { pos: [-1.15, 1.8, -1.55], look: [-1.62, 1.6, -2.85] },
   reveal: { pos: [0, 1.75, 2.2], look: [0, 1.25, -2.5] },
 }
 
@@ -74,7 +80,7 @@ function CameraRig() {
   const look = useRef(new THREE.Vector3(...POSES.intro.look))
   const key = phase === 'loading' ? 'intro' : phase
   useFrame((state, dt) => {
-    const p = POSES[key] ?? POSES.intro
+    const p = (phase === 'play' ? POSES[live.pose] : POSES[key]) ?? POSES.intro
     const k = 1 - Math.exp(-dt * 2.2)
     // gentle breathing so the seated view never feels frozen
     const t = state.clock.elapsedTime

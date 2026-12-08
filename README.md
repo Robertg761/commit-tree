@@ -1,33 +1,23 @@
 # Desk Year
 
-**Hackyard Yard #8 · Wrapped.** Live a developer's whole 2026 in about two and a half minutes. You sit at the desk, and everything that lands on it comes from [@Robertg761](https://github.com/Robertg761)'s real public commits.
+**Hackyard Yard #8 · Wrapped.** A short, funny story game about one developer's 2026. You play [@Robertg761](https://github.com/Robertg761)'s year at his desk, scene by scene. You make the calls. The git log keeps the receipts.
 
 **Play it:** https://robertg761.github.io/desk-year/
 
-1. **Clock in.** Flip the light switch and sit down. It is January 1 and the desk is clean.
-2. **The year at the desk.** One round per month. Tap bugs before they escape, press and hold lightbulbs to build them, clear the clutter, file the code. Keep the mug full, get into flow, and hit SHIP when a release lands. A robot takes the second chair on the day of the first AI-signed commit. Five Hackyard builds arrive as crunch weeks with a ship-lock countdown, and Hermit's lock cannot be beaten, because in real life it was missed by five minutes.
-3. **Year-end review.** The real stats count up, then three reviewers score how well you kept up.
-4. **The card.** A 1080×1350 PNG with the year's real numbers and one line for the player.
+1. **Clock in.** Flip the light switch and sit down.
+2. **Twelve scenes from the real year.** Three versions shipped in one day. A 29-day streak. The day an AI agent pulled up the second chair. 389 commits in one day. A silver medal. A ship lock missed by five minutes. Each scene asks you one question, and the story answers with what the git log actually says.
+3. **The ending.** Your choices decide which kind of developer you played the year as.
+4. **The card.** A 1080×1350 PNG with the year's real numbers and your ending.
 
-No coding knowledge needed. The game has one input: tap, or tap and hold.
+No coding knowledge needed, and no reflexes either. It takes about three minutes.
 
-## What is data and what is a game rule
+## What is data and what is story
 
-The data decides what arrives, how much, and when. The player only decides how much of it they keep up with.
+Every number, date, project name and commit message in the narration is read from `public/data/2026.json` when the page loads (`src/story.ts`). Nothing is typed in by hand, so regenerating the data keeps the story true. Facts appear as dashed "from the git log" chips, and real commit messages appear in the dark "actual commit" boxes.
 
-| On screen | Comes from |
-| --- | --- |
-| How much lands on the desk each month | Commits authored that month. Every item is worth a whole number of commits, and a month's items add up to its real count exactly. |
-| Bugs, lightbulbs, clutter, plain pages | The first word of each commit message: fix-type words are bugs, add-type words are ideas, upkeep words (merge, docs, test, bump, rename...) are clutter. Messages whose first word does not say arrive as plain pages of code. |
-| The tag under each item | A real commit message from that month. |
-| Orange items the robot takes | Commits authored as `Claude`, `Codex` or `Your Name` (agent sessions with an unset git name). |
-| When items arrive within a round | The real hour-of-day curve for that month, softened so mornings are not empty. Each round is one day on the wall clock. |
-| The giant bug in October | The single biggest day of the year. |
-| SHIP button, boxes on the shelf | Release tags created that month. |
-| Crunch weeks | All commits in a Hackyard build's repo during its build month. |
-| Wall calendar, sticky notes | Commits per day, and each project's first commit date. |
+The choices are the player's. They change the jokes and the ending title, and never a fact. Two facts are not in git and come from Robert: Blockspell placed 2nd in Yard #6, and Hermit missed the Yard #7 ship lock by five minutes.
 
-Game rules, for fun only and never shown as stats: coffee, flow, press-and-hold, item lifetimes, round lengths, and the review scores.
+The room follows the story: the wall calendar fills up to the scene's date, the clock shows its hour, sticky notes go up on each project's first commit, boxes land on the shelf as releases ship, and the robot takes the second chair on the day of the first AI-signed commit.
 
 ## Real data only
 
@@ -46,6 +36,6 @@ npm install
 npm run dev
 ```
 
-Stack: Vite, React, TypeScript, three.js via @react-three/fiber + drei, zustand. The room is built from primitives and the items are inline SVG. Sound is synthesised in the browser.
+Stack: Vite, React, TypeScript, three.js via @react-three/fiber + drei, zustand. The room is built from primitives. Sound is synthesised in the browser.
 
 All code written during Yard #8 build week (Dec 7–11, 2026), with AI assistance (Claude).

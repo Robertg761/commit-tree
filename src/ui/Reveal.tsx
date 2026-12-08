@@ -21,7 +21,7 @@ export function Reveal() {
     <div className="reveal">
       <canvas ref={ref} className="card" role="img" aria-label={`Desk Year ${data.year} share card: ${data.totals.commits} commits over ${data.totals.activeDays} days`} />
       <div className="row center">
-        <button onClick={startRun}>Live it again</button>
+        <button onClick={startRun}>Play it again</button>
         {url && <a className="button primary" href={url} download={`desk-year-${data.year}.png`}>Download card</a>}
         {canShareFile && <button onClick={() => navigator.share({ files: [file!], title: `Desk Year ${data.year}` }).catch(() => {})}>Share…</button>}
       </div>
