@@ -1,7 +1,7 @@
 import type { YearData } from './data'
 import { MONTHS, fmtDate, fmtHour, fmtNum, persona } from './data'
 
-export const PLAY_URL = 'github.com/Robertg761/desk-year'
+export const PLAY_URL = 'robertg761.github.io/desk-year'
 import { countedScore, type ShiftResult } from './store'
 
 export const CARD_W = 1080, CARD_H = 1350
