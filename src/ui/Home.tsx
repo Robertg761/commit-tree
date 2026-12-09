@@ -13,13 +13,13 @@ export function Home() {
   const loadRepo = useGame((s) => s.loadRepo)
   const loadRobert = useGame((s) => s.loadRobert)
   const [text, setText] = useState(error?.repo ?? '')
-  const [token, setToken] = useState(() => sessionStorage.getItem('desk-year:token') ?? '')
+  const [token, setToken] = useState(() => sessionStorage.getItem('commit-tree:token') ?? '')
   const [showToken, setShowToken] = useState(error?.kind === 'ratelimit')
   const parsed = parseRepo(text)
 
   const go = (name: string) => {
     sfx.unlock(); sfx.tick(660)
-    if (token.trim()) sessionStorage.setItem('desk-year:token', token.trim()); else sessionStorage.removeItem('desk-year:token')
+    if (token.trim()) sessionStorage.setItem('commit-tree:token', token.trim()); else sessionStorage.removeItem('commit-tree:token')
     loadRepo(name)
   }
 
@@ -27,7 +27,7 @@ export function Home() {
     <div className="home">
       <div className="topbar"><SoundToggle /></div>
       <p className="kicker">Hackyard Yard #8 · Wrapped</p>
-      <h1 aria-label="Desk Year">{'Desk Year'.split(' ').map((w, wi) => <span className="word" key={wi}>{[...w].map((ch, ci) => <span key={ci} style={{ animationDelay: `${0.15 + (wi * 4 + ci) * 0.07}s` }}>{ch}</span>)}</span>)}</h1>
+      <h1 aria-label="Commit Tree">{'Commit Tree'.split(' ').map((w, wi) => <span className="word" key={wi}>{[...w].map((ch, ci) => <span key={ci} style={{ animationDelay: `${0.15 + ('Commit Tree'.split(' ').slice(0, wi).join('').length + ci) * 0.07}s` }}>{ch}</span>)}</span>)}</h1>
       <p className="tagline">Plant any GitHub repo and scroll through its {year}.<br />Watch a year of real commits grow into a tree.</p>
       <form className="paste glass" onSubmit={(e) => { e.preventDefault(); if (parsed) go(parsed) }}>
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder="github.com/owner/repo" aria-label="GitHub repo URL or owner/name" autoFocus spellCheck={false} autoCapitalize="off" autoCorrect="off" />

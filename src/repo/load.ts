@@ -6,7 +6,7 @@ import type { YearData } from '../data'
 /** Pre-baked with scripts/prebake.ts: instant, and they never touch the visitor's rate limit. */
 export const EXAMPLES = ['Robertg761/HA-Desktop-Widget', 'Robertg761/Repo-City', 'Robertg761/haunted-tabs', 'Robertg761/hermit']
 const CACHE_HOURS = 6
-const key = (name: string) => `desk-year:${name.toLowerCase()}`
+const key = (name: string) => `commit-tree:${name.toLowerCase()}`
 
 async function example(name: string): Promise<RawRepo | null> {
   const hit = EXAMPLES.find((e) => e.toLowerCase() === name.toLowerCase())
@@ -23,7 +23,7 @@ function cached(name: string): RawRepo | null {
 }
 
 export async function loadRepoYear(name: string, onStep: (s: string) => void): Promise<YearData> {
-  const token = sessionStorage.getItem('desk-year:token') || undefined
+  const token = sessionStorage.getItem('commit-tree:token') || undefined
   let raw = (!token && await example(name)) || cached(name)
   if (!raw) {
     try {

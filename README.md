@@ -1,8 +1,8 @@
-# Desk Year
+# Commit Tree
 
 **Hackyard Yard #8 · Wrapped.** Paste any public GitHub repo and watch its year grow into a tree, one real day at a time.
 
-**Play it:** https://robertg761.github.io/desk-year/ · a repo link looks like `?repo=owner/name`
+**Play it:** https://robertg761.github.io/commit-tree/ · a repo link looks like `?repo=owner/name`
 
 1. **Paste a repo.** Any public GitHub repo, as a URL or `owner/name`. Or pick an example, or grow Robert's whole 2026.
 2. **Plant the seed.** The year plays forward day by day. Each week of commits grows a branch (busier weeks grow bigger ones), commits are leaves, releases are flowers, people arriving for the first time are birds, the busiest day is a golden fruit, and a long quiet stretch brings snow and a bare trunk.

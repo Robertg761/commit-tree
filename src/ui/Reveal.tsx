@@ -22,7 +22,7 @@ export function Reveal() {
       if (!live) return
       drawCard(c, data)
       setUrl(c.toDataURL('image/png')); sfx.sprout()
-      c.toBlob((b) => b && setFile(new File([b], `desk-year-${slug}.png`, { type: 'image/png' })), 'image/png')
+      c.toBlob((b) => b && setFile(new File([b], `commit-tree-${slug}.png`, { type: 'image/png' })), 'image/png')
     })
     return () => { live = false }
   }, [data, run, slug])
@@ -31,11 +31,11 @@ export function Reveal() {
   return (
     <div className="reveal">
       <div className={`cardwrap ${url ? 'ready' : ''}`}>
-        <canvas ref={ref} className="card" role="img" aria-label={`${run?.persona ?? 'Desk Year'} share card: ${data.totals.commits} commits over ${data.totals.activeDays} days`} />
+        <canvas ref={ref} className="card" role="img" aria-label={`${run?.persona ?? 'Commit Tree'} share card: ${data.totals.commits} commits over ${data.totals.activeDays} days`} />
       </div>
       <div className="row center actions">
-        {url && <a className="button primary" href={url} download={`desk-year-${slug}.png`} onClick={() => sfx.tick(880)}>⬇ Download card</a>}
-        {canShareFile && <button className="primary" onClick={() => navigator.share({ files: [file!], title: `Desk Year ${data.year}`, url: location.href }).catch(() => {})}>Share…</button>}
+        {url && <a className="button primary" href={url} download={`commit-tree-${slug}.png`} onClick={() => sfx.tick(880)}>⬇ Download card</a>}
+        {canShareFile && <button className="primary" onClick={() => navigator.share({ files: [file!], title: `Commit Tree ${data.year}`, url: location.href }).catch(() => {})}>Share…</button>}
         <button className="glass pill" onClick={copy}>{copied ? '✓ Link copied' : '🔗 Copy link'}</button>
         <button className="glass pill" onClick={startRun}>↻ Grow it again</button>
         <button className="glass pill" onClick={goHome}>🌱 Plant another</button>

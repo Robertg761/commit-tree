@@ -36,14 +36,14 @@ canvas.backdrop { position: fixed; inset: 0; width: 100%; height: 100%; }
 .overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; overflow-y: auto; }
 .overlay.ph-loading, .overlay.ph-reveal { justify-content: center; }
 .topbar { position: fixed; top: 14px; right: 16px; display: flex; gap: .5rem; z-index: 4; }
-.home { width: min(92vw, 640px); text-align: center; padding: 9vh 0 28vh; color: #fff; }
+.home { width: min(94vw, 760px); text-align: center; padding: 9vh 0 28vh; color: #fff; }
 .home .kicker { color: #ffe2b8; text-shadow: 0 1px 8px rgba(40,20,60,.5); }
 .home h1 .word { display: inline-block; margin: 0 .12em; white-space: nowrap; }
 .home h1 .word span { display: inline-block; animation: letter 1s cubic-bezier(.2,.9,.25,1.2) backwards; }
 .home .tagline { animation: rise .9s ease-out .9s backwards; }
 .home .paste { animation: rise .9s ease-out 1.1s backwards; }
 .home .examples, .home .fine { animation: rise .9s ease-out 1.3s backwards; }
-.home h1 { font-size: clamp(3.2rem, 11vw, 6.4rem); font-weight: 800; line-height: .95; margin: .15em 0 .2em; letter-spacing: -.03em; text-shadow: 0 4px 40px rgba(60, 30, 90, .45); font-variation-settings: "SOFT" 100, "WONK" 1; }
+.home h1 { font-size: clamp(2.7rem, 12vw, 6rem); font-weight: 800; line-height: .95; margin: .15em 0 .2em; letter-spacing: -.03em; text-shadow: 0 4px 40px rgba(60, 30, 90, .45); font-variation-settings: "SOFT" 100, "WONK" 1; }
 .tagline { font-size: clamp(1.02rem, 2.6vw, 1.25rem); line-height: 1.5; color: #fff7ec; text-shadow: 0 1px 12px rgba(40,20,60,.6); margin: 0 0 1.4rem; }
 .paste { display: flex; gap: .4rem; padding: .4rem; border-radius: 999px; background: rgba(255,255,255,.85); }
 .paste input { flex: 1; min-width: 0; font: inherit; font-size: 1.05rem; color: var(--ink); background: transparent; border: 0; padding: .6em 1em; border-radius: 999px; }

@@ -4,8 +4,8 @@ import { buildTree } from './tree/model'
 import { drawTree, fit } from './tree/draw'
 import { drawPost } from './tree/scene'
 
-export const PLAY_URL = 'robertg761.github.io/desk-year'
-export const APP_NAME = 'Desk Year'
+export const PLAY_URL = 'robertg761.github.io/commit-tree'
+export const APP_NAME = 'Commit Tree'
 export const CARD_W = 1080, CARD_H = 1350
 
 const SERIF = '"Fraunces Variable", "Iowan Old Style", Georgia, serif'
@@ -84,7 +84,7 @@ export function drawCard(canvas: HTMLCanvasElement, data: YearData) {
   const maxW = Math.max(1, ...wk.map((x) => x.commits))
   const bw = sw / Math.max(1, wk.length)
   g.fillStyle = 'rgba(255,244,214,.55)'; g.font = sans(700, 14)
-  g.letterSpacing = '2px'; g.fillText("THE YEAR, WEEK BY WEEK", sx, sy - 8); g.letterSpacing = '0px'
+  g.letterSpacing = '2px'; g.fillText(wk[0]?.len === 1 ? "THE YEAR, DAY BY DAY" : "THE YEAR, WEEK BY WEEK", sx, sy - 8); g.letterSpacing = '0px'
   wk.forEach((x, i) => {
     const h = x.commits ? 3 + (sh - 3) * Math.pow(x.commits / maxW, 0.8) : 2
     g.fillStyle = x.commits ? (model.fruit && x.start <= model.fruit.date && model.fruit.date < addDaysISO(x.start, x.len) ? '#ffd84a' : 'rgba(255,214,170,.9)') : 'rgba(255,255,255,.25)'
