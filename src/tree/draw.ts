@@ -439,7 +439,8 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   // the squirrel's knothole and the things at the foot of the tree sit on the trunk, under the limbs in front
   const unit = leafK * 0.035
   const tintC = (c: HTMLCanvasElement) => SP.tinted(c, `critters|${detail > 1 ? 2 : 1}`, tint)
-  drawCritters(g, m, t, X, Y, unit, time, still, tintC, 'trunk')
+  const air = { cold: seasonMix(st).winter, wet: wth.rain }
+  drawCritters(g, m, t, X, Y, unit, time, still, tintC, 'trunk', air)
   paintWood(g, front, false)
 
   // two baby leaves at the tip, until the first real ones arrive
@@ -455,9 +456,9 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     leavesOf(g, 2, X, Y, leafK, time, L ? L.settled : -Infinity, t, screen)
   } else leavesOf(g, 2, X, Y, leafK, time, -Infinity, t, screen)
 
-  drawCritters(g, m, t, X, Y, unit, time, still, tintC, 'front')
+  drawCritters(g, m, t, X, Y, unit, time, still, tintC, 'front', air)
 
-  // flowers: releases
+  // flowers: releases, each in the colours of the season it shipped in
   {
     const atlas = SP.blossoms(tint), glow = SP.glow(), C = SP.blossomCell()
     for (const fl of m.flowers) {
@@ -470,7 +471,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       const px = X(fl.x, fl.y), py = Y(fl.y)
       if (age < 1.5 && !still) { g.globalAlpha = 0.8 * (1 - age / 1.5); g.drawImage(glow, px - r * 4, py - r * 4, r * 8, r * 8); g.globalAlpha = 1 }
       const d = (r * 2) / 0.8
-      g.drawImage(atlas, fl.v * C, 0, C, C, px - d / 2, py - d / 2, d, d)
+      g.drawImage(atlas, fl.v * C, fl.s * C, C, C, px - d / 2, py - d / 2, d, d)
     }
   }
 

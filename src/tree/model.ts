@@ -2,7 +2,7 @@
 // with commits grows a branch off the limb of its stretch of the year (longer for busier weeks),
 // commits are leaves, releases are flowers, the people (or projects) arriving for the first time
 // are birds, the busiest day is a golden fruit, and a long stretch with no commits leaves the
-// trunk bare and brings snow. Every element carries the day it appears and the real fact it
+// trunk bare and brings the weather of its season (weather.ts). Every element carries the day it appears and the real fact it
 // stands for. Only the shapes are invented; the counts and dates are the data.
 //
 // Geometry is in "tree space": the base of the trunk at (0, 0), y up, the finished tree about 1
@@ -12,6 +12,7 @@ import type { YearData } from '../data'
 import { MONTHS, fmtDate, fmtHour, fmtNum } from '../data'
 import { addDays, dayOfYear, runsAndGaps } from '../sim'
 import { placeCritters, type Critter } from './critters'
+import { SEASONS, seasonOf } from './weather'
 
 export type Species = 'cherry' | 'oak' | 'willow' | 'evergreen' | 'sapling'
 
@@ -47,7 +48,11 @@ export interface Leaf {
   bx: number; by: number; limb: number
 }
 export interface Posed { x: number; y: number; bx: number; by: number; limb: number }
-export interface Flower extends Posed { t: number; label: string; date: string; v: number }
+export interface Flower extends Posed {
+  t: number; label: string; date: string; v: number
+  /** The season it was released in (0 winter, 1 spring, 2 summer, 3 autumn): its colours. */
+  s: number
+}
 export interface Bird extends Posed { t: number; name: string; date: string; color: string; flip: boolean }
 export interface Fruit extends Posed { t: number; date: string; n: number }
 export interface Week { start: string; len: number; commits: number; days: number; msgs: string[] }
@@ -550,12 +555,13 @@ export function buildTree(data: YearData): TreeModel {
     : data.shifts.flatMap((s) => s.tags.map((t) => ({ date: t.date, label: `${s.name} ${t.name}` })))
   const flowers: Flower[] = rel.filter((r) => r.date >= startDate && r.date <= last).map((r) => {
     const k = nearestWeek(r.date, leafOf)
-    if (k < 0) { const p = trunkTop(); return { x: p.x, y: p.y, bx: p.x, by: p.y, limb: -1, t: dayOfYear(r.date), label: r.label, date: r.date, v: Math.floor(rand() * 4) } }
+    const s = SEASONS.indexOf(seasonOf(dayOfYear(r.date)))
+    if (k < 0) { const p = trunkTop(); return { x: p.x, y: p.y, bx: p.x, by: p.y, limb: -1, t: dayOfYear(r.date), label: r.label, date: r.date, v: Math.floor(rand() * 4), s } }
     const l = leaves[leafOf[k][Math.floor(rand() * leafOf[k].length)]]
     // out toward the light, so blossoms sit on the crown's surface
     const [ox, oy] = norm(l.x - st.cx, l.y - st.cy + 0.15)
     const x = l.x + ox * l.r * 0.6, y = l.y + oy * l.r * 0.6
-    return { x, y, bx: x, by: y, limb: l.limb, t: Math.max(dayOfYear(r.date), l.t), label: r.label, date: r.date, v: Math.floor(rand() * 4) }
+    return { x, y, bx: x, by: y, limb: l.limb, t: Math.max(dayOfYear(r.date), l.t), label: r.label, date: r.date, v: Math.floor(rand() * 4), s }
   })
 
   // birds: each person (or project) arrives on their first commit of the year

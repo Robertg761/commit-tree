@@ -2,6 +2,11 @@
 // leaves shaken loose by a tap, lanterns rising at the end of the year.
 import { glowSprite, hash } from './scene'
 
+// a release's petals are the colours of its flower, which are the colours of its season
+// (rows as weather.ts SEASONS: winter, spring, summer, autumn), and so is the ring
+const PETALS = [['#ffffff', '#e1eeff', '#d8424c', '#fbe6ee'], ['#ffd1e3', '#ffe4ef', '#f6a6c8', '#ffffff'], ['#ffab52', '#fff5c4', '#ff7a9c', '#ffdf5e'], ['#e2772e', '#e9a82b', '#b8405a', '#9a78d8']]
+const RINGS = ['226,236,255', '255,210,230', '255,214,150', '240,170,110']
+
 interface P { x: number; y: number; vx: number; vy: number; life: number; max: number; kind: 'petal' | 'spark' | 'leaf' | 'lantern' | 'ring'; color: string; rot: number; vr: number; size: number }
 
 export class Fx {
@@ -10,13 +15,13 @@ export class Fx {
   private n = 0
   private r() { return hash(++this.n * 1.618) }
 
-  petals(x: number, y: number, count = 16) {
-    const cols = ['#ffd1e3', '#ffe4ef', '#f6a6c8', '#ffffff']
+  petals(x: number, y: number, count = 16, season = 1) {
+    const cols = PETALS[season] ?? PETALS[1]
     for (let i = 0; i < count; i++) {
       const a = this.r() * Math.PI * 2, sp = 40 + this.r() * 120
       this.ps.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60, life: 0, max: 1.6 + this.r() * 1.2, kind: 'petal', color: cols[i % 4], rot: this.r() * 6, vr: (this.r() - 0.5) * 10, size: 3 + this.r() * 3 })
     }
-    this.ps.push({ x, y, vx: 0, vy: 0, life: 0, max: 0.8, kind: 'ring', color: '255,210,230', rot: 0, vr: 0, size: 70 })
+    this.ps.push({ x, y, vx: 0, vy: 0, life: 0, max: 0.8, kind: 'ring', color: RINGS[season] ?? RINGS[1], rot: 0, vr: 0, size: 70 })
   }
   sparks(x: number, y: number, count = 36, color = '#ffe27a') {
     for (let i = 0; i < count; i++) {

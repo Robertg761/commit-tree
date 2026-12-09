@@ -138,15 +138,25 @@ function leafAtlas(fam: number, form: Form) {
   return c
 }
 
-/** Release blossoms: four kinds of five-petal flower. */
+// Petal, its lit centre, its edge, the stamens and the heart, for each kind of flower in each
+// season (rows as weather.ts SEASONS: winter, spring, summer, autumn). A release keeps the
+// colours of the season it shipped in: pale and crimson in winter, pink blossom in spring, warm
+// in summer, rust, gold and purple in autumn.
+const BLOOMS: [string, string, string, string, string][][] = [
+  [['#ffffff', '#ffffff', '#cbd9ec', '#ffd34d', '#e08a2c'], ['#e1eeff', '#f6faff', '#a6c0e6', '#ffd34d', '#e08a2c'], ['#d8424c', '#f08c92', '#a32530', '#ffd34d', '#8a2a1a'], ['#fbe6ee', '#ffffff', '#e0b0c2', '#ffd34d', '#e08a2c']],
+  [['#ffc6dc', '#ffe6f0', '#f28bb6', '#ffd34d', '#e08a2c'], ['#fff1f6', '#ffffff', '#f6b8d0', '#ffd34d', '#e08a2c'], ['#ff9fc5', '#ffd3e4', '#e0679a', '#ffd34d', '#e08a2c'], ['#ffd9e6', '#fff6f9', '#f4a3c2', '#ffd34d', '#e08a2c']],
+  [['#ffab52', '#ffd7a0', '#ec8424', '#8a4a12', '#5e2f0a'], ['#fff5c4', '#ffffff', '#f0d066', '#e9a21e', '#b5651d'], ['#ff7a9c', '#ffc0d0', '#de4d78', '#ffd34d', '#e08a2c'], ['#ffdf5e', '#fff2ac', '#f0ac1a', '#8a4a12', '#5e2f0a']],
+  [['#e2772e', '#f6a55e', '#b5501a', '#ffd34d', '#7a3410'], ['#e9a82b', '#f8cf6a', '#bd7c10', '#7a3410', '#4f2208'], ['#b8405a', '#dd7f93', '#882440', '#ffd34d', '#e08a2c'], ['#9a78d8', '#c9b3f0', '#6d4db3', '#ffd34d', '#e08a2c']],
+]
+
+/** Release blossoms: four kinds of five-petal flower, in each season's colours. */
 function blossomAtlas() {
   let c = baseAtlas.get(`blossom|${K}`)
   if (c) return c
-  const [cv, g] = atlasCanvas(BLOSSOM_CELL, VARIANTS, 1)
+  const [cv, g] = atlasCanvas(BLOSSOM_CELL, VARIANTS, BLOOMS.length)
   c = cv
-  const kinds: [string, string, string][] = [['#ffc6dc', '#ffe6f0', '#f28bb6'], ['#fff1f6', '#ffffff', '#f6b8d0'], ['#ff9fc5', '#ffd3e4', '#e0679a'], ['#ffd9e6', '#fff6f9', '#f4a3c2']]
-  kinds.forEach(([petal, light, edge], v) => {
-    const cx = v * BLOSSOM_CELL + BLOSSOM_CELL / 2, cy = BLOSSOM_CELL / 2, R = BLOSSOM_CELL * 0.4
+  BLOOMS.forEach((kinds, row) => kinds.forEach(([petal, light, edge, stamen, heart], v) => {
+    const cx = v * BLOSSOM_CELL + BLOSSOM_CELL / 2, cy = row * BLOSSOM_CELL + BLOSSOM_CELL / 2, R = BLOSSOM_CELL * 0.4
     const rot = v * 0.6
     for (const [col, k, off] of [[edge, 1.04, 1.2], [petal, 1, 0], [light, 0.62, -1]] as [string, number, number][]) {
       g.fillStyle = col
@@ -155,10 +165,10 @@ function blossomAtlas() {
         g.beginPath(); g.ellipse(cx + Math.cos(a) * R * 0.5 * k, cy + Math.sin(a) * R * 0.5 * k + off * 0.5, R * 0.5 * k, R * 0.36 * k, a, 0, Math.PI * 2); g.fill()
       }
     }
-    g.fillStyle = '#ffd34d'
+    g.fillStyle = stamen
     for (let i = 0; i < 6; i++) { const a = rot + i; g.beginPath(); g.arc(cx + Math.cos(a) * R * 0.16, cy + Math.sin(a) * R * 0.16, R * 0.07, 0, Math.PI * 2); g.fill() }
-    g.fillStyle = '#e08a2c'; g.beginPath(); g.arc(cx, cy, R * 0.1, 0, Math.PI * 2); g.fill()
-  })
+    g.fillStyle = heart; g.beginPath(); g.arc(cx, cy, R * 0.1, 0, Math.PI * 2); g.fill()
+  }))
   baseAtlas.set(`blossom|${K}`, c)
   return c
 }

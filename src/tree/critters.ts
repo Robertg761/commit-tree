@@ -7,6 +7,7 @@ import type { YearData } from '../data'
 import { fmtDate, fmtHour, fmtNum } from '../data'
 import { dayOfYear } from '../sim'
 import type { TreeModel } from './model'
+import { seasonMix } from './weather'
 
 export type CritterKind = 'squirrel' | 'owl' | 'ladybug' | 'butterfly' | 'nest' | 'hive' | 'swing' | 'mushroom' | 'sign'
 export interface Critter {
@@ -153,7 +154,9 @@ export function hitCritter(m: TreeModel, t: number, x: number, y: number, pxPerU
     const d = Math.hypot(cx - x, cy - y)
     if (d < rad && d < bd) { bd = d; best = c }
   }
-  return best ? { kicker: best.kicker, title: best.title, quote: best.quote } : null
+  if (!best) return null
+  const wrapped = best.kind === 'butterfly' && seasonMix(t).winter > 0.5
+  return { kicker: best.kicker, title: wrapped ? `${best.title}, wrapped up until spring` : best.title, quote: best.quote }
 }
 
 // ---------- sprites ----------
@@ -162,7 +165,7 @@ const CELL = 128
 // The atlas is painted at 1 or 2 pixels per unit: 2 for the close camera (set by draw.ts each frame).
 let KC = 1
 export function setCritterDetail(k: number) { KC = k }
-const KINDS = ['hole', 'squirrel', 'owl', 'ladybug', 'wing', 'nest', 'egg', 'seat', 'mushroom', 'hive', 'bee', 'mushroom2'] as const
+const KINDS = ['hole', 'squirrel', 'owl', 'ladybug', 'wing', 'nest', 'egg', 'seat', 'mushroom', 'hive', 'bee', 'mushroom2', 'chrysalis'] as const
 type Cell = (typeof KINDS)[number]
 const atlases = new Map<number, HTMLCanvasElement>()
 const cellOf = (k: Cell) => KINDS.indexOf(k)
@@ -249,6 +252,16 @@ function paintAtlas() {
     ell(0, 30, 9, 7, '#3a2410')
     ell(-12, -24, 8, 5, 'rgba(255,255,255,.25)', -0.3)
   })
+  // a cocoon on its thread: what a butterfly is in winter (pale silk, so it shows against the leaves)
+  at('chrysalis', () => {
+    g.strokeStyle = '#6b5a44'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, -58); g.lineTo(0, -32); g.stroke()
+    ell(0, -30, 6, 5, '#7a6248')
+    g.fillStyle = '#b89a6a'; g.beginPath(); g.moveTo(-15, -27); g.quadraticCurveTo(-26, 6, 0, 50); g.quadraticCurveTo(26, 6, 15, -27); g.closePath(); g.fill()
+    g.fillStyle = '#ead9b4'; g.beginPath(); g.moveTo(-13, -26); g.quadraticCurveTo(-23, 6, 0, 46); g.quadraticCurveTo(20, 6, 12, -26); g.closePath(); g.fill()
+    g.fillStyle = '#fbf2dc'; g.beginPath(); g.moveTo(-9, -22); g.quadraticCurveTo(-17, 4, -4, 34); g.quadraticCurveTo(-6, 4, -3, -22); g.closePath(); g.fill()
+    g.strokeStyle = 'rgba(140,108,64,.6)'; g.lineWidth = 2
+    for (const y of [-12, 0, 12, 25]) { const w = 17 - Math.max(0, y) * 0.4; g.beginPath(); g.moveTo(-w, y); g.quadraticCurveTo(0, y + 6, w, y); g.stroke() }
+  })
   at('bee', () => { ell(-6, -18, 14, 10, 'rgba(230,244,255,.85)', -0.5); ell(6, -18, 14, 10, 'rgba(230,244,255,.85)', 0.5); ell(0, 0, 24, 17, '#f2c230'); for (const x of [-8, 4]) { g.fillStyle = '#21160e'; g.fillRect(x, -17, 6, 34) } ell(22, 0, 8, 8, '#21160e') })
   return c
 }
@@ -276,7 +289,7 @@ function signSprite(text: string) {
 }
 
 /** Draw the critters that sit in front of the wood (everything but the squirrel's hole, see drawKnots). */
-export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, unit: number, time: number, still: boolean, tinted: (c: HTMLCanvasElement) => CanvasImageSource, layer: 'trunk' | 'front') {
+export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, unit: number, time: number, still: boolean, tinted: (c: HTMLCanvasElement) => CanvasImageSource, layer: 'trunk' | 'front', air: { cold: number; wet: number } = { cold: 0, wet: 0 }) {
   if (!m.critters.length) return
   let atlas = atlases.get(KC)
   if (!atlas) atlases.set(KC, (atlas = paintAtlas()))
@@ -310,6 +323,14 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
       case 'owl': { const blink = !still && Math.sin(tm * 0.9 + c.seed * 7) > 0.985; stamp('owl', x, y - u * 0.75, u * 1.5 * e, u * 1.5 * e * (blink ? 0.96 : 1)); break }
       case 'ladybug': { const a = still ? 0 : Math.sin(tm * 0.7 + c.seed * 20) * 0.08; stamp('ladybug', x + a * u, y, u * 0.42 * e); break }
       case 'butterfly': {
+        // no butterfly flies in winter: it hangs where it was as a chrysalis, and is out again in spring
+        const tucked = Math.max(0, Math.min(1, (air.cold - 0.3) / 0.4))
+        if (tucked > 0.02) {
+          const sway = still ? 0 : Math.sin(tm * 1.1 + c.seed * 12) * 0.1, w = u * 0.8 * e
+          g.save(); g.translate(x, y); g.rotate(sway); stamp('chrysalis', 0, w * 0.45, w, w, false, tucked); g.restore()
+        }
+        if (tucked > 0.98) break
+        g.globalAlpha = 1 - tucked
         const ph = tm * 0.8 + c.seed * 30
         const bx = x + Math.sin(ph) * u * 1.6, by = y - u * 0.8 + Math.sin(ph * 2.3) * u * 0.6
         const flap = still ? 0.8 : 0.25 + 0.75 * Math.abs(Math.sin(tm * 9 + c.seed * 5))
@@ -319,6 +340,7 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
         g.scale(-1, 1); g.drawImage(A, cellOf('wing') * C, 0, C, C, 0, -w / 2, (w * flap) / 2, w)
         g.restore()
         g.fillStyle = '#3a2416'; g.fillRect(bx - 1, by - w * 0.25, 2, w * 0.5)
+        g.globalAlpha = 1
         break
       }
       case 'nest': {
@@ -330,9 +352,11 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
       case 'hive': {
         const w = u * 1.1 * e
         stamp('hive', x, y + w * 0.35, w)
-        if (!still) for (let i = 0; i < c.n; i++) {
+        // the bees stay in when it is cold or raining
+        const out = 1 - Math.max(air.cold, air.wet)
+        if (!still && out > 0.05) for (let i = 0; i < c.n; i++) {
           const ph = tm * (1.3 + i * 0.17) + i * 2.1 + c.seed * 10
-          stamp('bee', x + Math.cos(ph) * w * (0.6 + 0.15 * i), y + w * 0.4 + Math.sin(ph * 1.7) * w * 0.45, u * 0.22, u * 0.22, Math.cos(ph) > 0)
+          stamp('bee', x + Math.cos(ph) * w * (0.6 + 0.15 * i), y + w * 0.4 + Math.sin(ph * 1.7) * w * 0.45, u * 0.22, u * 0.22, Math.cos(ph) > 0, out)
         }
         break
       }

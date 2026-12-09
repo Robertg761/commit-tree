@@ -20,7 +20,7 @@ const PLANT_SECONDS = 3.4
 /** How tightly the year follows the scroll (rad/s): about 0.4 s to settle after a wheel step. */
 const SPRING = 10
 
-interface Tip { x: number; y: number; kicker: string; title: string; quote?: string }
+interface Tip { x: number; y: number; kicker: string; title: string; quote?: string; /** a flower's season, for its petals */ petal?: number }
 
 const SEASON = { winter: ['❄', 'Winter'], spring: ['🌱', 'Spring'], summer: ['☀', 'Summer'], autumn: ['🍂', 'Autumn'] }
 /** How strong the veil over the stage gets for each weather (index.css .veil). */
@@ -33,7 +33,7 @@ function hitTest(m: TreeModel, t: number, x: number, y: number, year: number, px
   if (critter) return critter
   for (const b of m.birds) if (t >= b.t + 3 && near(b.x, b.y + 0.012, 0.035)) return { kicker: fmtDate(b.date), title: `${b.name} arrives` }
   if (m.fruit && t >= m.fruit.t && near(m.fruit.x, m.fruit.y, 0.04)) return { kicker: fmtDate(m.fruit.date), title: `The golden day: ${fmtNum(m.fruit.n)} commits` }
-  for (const f of m.flowers) if (t >= f.t && near(f.x, f.y, 0.022)) return { kicker: fmtDate(f.date), title: `Released ${f.label}` }
+  for (const f of m.flowers) if (t >= f.t && near(f.x, f.y, 0.022)) return { kicker: fmtDate(f.date), title: `Released ${f.label}`, petal: f.s }
   let best = -1, bd = 0.03 * 0.03
   m.leaves.forEach((l, i) => { if (t >= l.t) { const d = (l.x - x) ** 2 + (l.y - y) ** 2; if (d < bd) { bd = d; best = i } } })
   if (best < 0) {
@@ -150,7 +150,7 @@ export function Grow() {
         if (day !== s.lastDay) { const n = data.days[dateOf(data.year, day)] || 0; if (s.lastDay >= 0 && n) sfx.pluck(Math.sqrt(n / maxDay)); s.lastDay = day }
         let bells = 0, bursts = 0
         const v0 = s.view
-        for (const f of model.flowers) if (f.t > was && f.t <= s.t) { if (bells++ < 2) sfx.bell(); if (v0 && bursts++ < 4) { const [x, y] = toPx(v0, f.x, f.y); s.fx.petals(x, y, 12) } }
+        for (const f of model.flowers) if (f.t > was && f.t <= s.t) { if (bells++ < 2) sfx.bell(); if (v0 && bursts++ < 4) { const [x, y] = toPx(v0, f.x, f.y); s.fx.petals(x, y, 12, f.s) } }
         for (const b of model.birds) if (b.t > was && b.t <= s.t) sfx.chirp()
         if (model.fruit && model.fruit.t > was && model.fruit.t <= s.t) { sfx.fruit(); s.fx.flash = 1; if (v0) { const [x, y] = toPx(v0, model.fruit.x, model.fruit.y); s.fx.sparks(x, y) } }
         if (!s.endAt && s.t >= model.end - 0.5) { s.endAt = now; sfx.finale(); s.fx.lanterns(c.clientWidth, c.clientHeight) }
@@ -227,7 +227,7 @@ export function Grow() {
       s.shook = 1; sfx.rustle()
       const near = model.leaves.filter((l) => l.t <= s.t).sort((a, b) => (a.x - x) ** 2 + (a.y - y) ** 2 - ((b.x - x) ** 2 + (b.y - y) ** 2)).slice(0, 7)
       for (const l of near) { const [px, py] = toPx(v, l.x, l.y); s.fx.leaf(px, py, `hsl(${l.hue}, 55%, ${l.light}%)`) }
-      if (h && h.title.startsWith('Released')) s.fx.petals(e.clientX - r.left, e.clientY - r.top, 10)
+      if (h && h.petal !== undefined) s.fx.petals(e.clientX - r.left, e.clientY - r.top, 10, h.petal)
       if (h && h.title.includes('arrives')) sfx.chirp()
       if (h && h.title.startsWith('The golden')) { sfx.fruit(); s.fx.sparks(e.clientX - r.left, e.clientY - r.top, 24) }
     }
