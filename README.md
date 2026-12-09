@@ -5,7 +5,7 @@
 **Play it:** https://robertg761.github.io/commit-tree/ · a repo link looks like `?repo=owner/name`
 
 1. **Paste a repo.** Any public GitHub repo, as a URL or `owner/name`. Or pick an example, or grow Robert's whole 2026.
-2. **Plant the seed.** The year plays forward day by day. Each week of commits grows a branch (busier weeks grow bigger ones), commits are leaves, releases are flowers, people arriving for the first time are birds, the busiest day is a golden fruit, and a long quiet stretch brings snow and a bare trunk.
+2. **Plant the seed.** The year plays forward day by day. Each week of commits grows a branch (busier weeks grow bigger ones), commits are leaves, releases are flowers, people arriving for the first time are birds, the busiest day is a golden fruit, and a long quiet stretch (a week or more with no commits) turns the weather, in keeping with the season: snow in winter, rain in spring, a dry spell in summer, fog in autumn. Clear sky always means commits are landing.
 3. **The big moments.** The growth stops at the year's real moments (the first commit, the longest silence, the longest streak, a release spree, the biggest day, the crew, the clock, the robots, the words) and tells you what happened. You keep it going.
 4. **Tap anything.** A leaf shows that week's commit count and a real commit message, a flower its release, a bird its arrival.
 5. **The card.** The finished tree, named from the data (a *Moonlit Cherry* commits late and releases often), on a 1080×1350 PNG.

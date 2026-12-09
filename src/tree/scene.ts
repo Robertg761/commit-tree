@@ -372,7 +372,7 @@ function blades(W: number) {
 }
 
 let glow: HTMLCanvasElement | null = null
-/** A soft warm glow, for fireflies and lanterns. Drawn once, stamped many times. */
+/** A soft warm glow, for the lanterns at the year's end. Drawn once, stamped many times. */
 export function glowSprite() {
   if (glow) return glow
   glow = document.createElement('canvas'); glow.width = glow.height = 48
