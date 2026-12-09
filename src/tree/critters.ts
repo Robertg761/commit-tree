@@ -173,7 +173,7 @@ export function placeCritters(m: TreeModel, data: YearData): Critter[] {
   const shoots = m.branches.filter((b) => b.kind === 2).sort((a, b) => a.ts[0] - b.ts[0])
   // what already sits in the tree: a keepsake goes where it won't be hidden behind a bird or a flower
   // (birds and the fruit are big: they count as closer than they are)
-  const taken: { bx: number; by: number; k: number }[] = [...m.flowers.map((f) => ({ bx: f.bx, by: f.by, k: 1 })), ...[...m.birds, ...(m.fruit ? [m.fruit] : [])].map((b) => ({ bx: b.bx, by: b.by + 0.012, k: 0.4 }))]
+  const crowd: { bx: number; by: number; k: number }[] = [...m.flowers.map((f) => ({ bx: f.bx, by: f.by, k: 1 })), ...[...m.birds, ...(m.fruit ? [m.fruit] : [])].map((b) => ({ bx: b.bx, by: b.by + 0.012, k: 0.4 }))]
   m.gaps.slice(0, 8).forEach((g) => {
     // the last few shoots to start before the quiet began; on a bare young trunk, the trunk itself
     const recent = shoots.filter((b) => b.ts[0] <= g.t0).slice(-3).reverse()
@@ -187,7 +187,7 @@ export function placeCritters(m: TreeModel, data: YearData): Critter[] {
           for (const fr of [0.3, 0.5, 0.7, 0.88]) {
             const [x, y] = along(b.xs, b.ys, fr)
             let d = Infinity
-            for (const o of taken) d = Math.min(d, Math.hypot(o.bx - x, o.by - y) * o.k)
+            for (const o of crowd) d = Math.min(d, Math.hypot(o.bx - x, o.by - y) * o.k)
             for (const o of out) d = Math.min(d, Math.hypot(o.bx - x, o.by - y) * 0.7)
             d = Math.min(d, 0.05) * (1 - 0.12 * age)
             if (d > best) { best = d; bx = x; by = y; limb = b.limb }
