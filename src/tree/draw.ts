@@ -224,6 +224,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   // limbs reaching away from us go behind the trunk, the rest in front of it
   const back = woodSet(snow), front = woodSet(snow), pTrunk = new Path2D()
   let trunkTopX = bx0, trunkTopY = by0, nT = 0
+  let bwX0 = Infinity, bwX1 = -Infinity, bwY0 = Infinity, bwY1 = -Infinity
   for (let bi = 0; bi < bs.length; bi++) {
     const b = bs[bi]
     // base radius from the commits flowing through it
@@ -282,10 +283,11 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       while (skip < cnt - 2 && Math.hypot(PX[skip] - PX[0], PY[skip] - PY[0]) < pr * 1.05) skip++
     }
     const w = b.z < -0.2 ? back : front
+    if (w === back) for (let i = 0; i < cnt; i++) { const r = PR[i] * 1.3 + 1; if (PX[i] - r < bwX0) bwX0 = PX[i] - r; if (PX[i] + r > bwX1) bwX1 = PX[i] + r; if (PY[i] - r < bwY0) bwY0 = PY[i] - r; if (PY[i] + r > bwY1) bwY1 = PY[i] + r }
     // a limb in front of the trunk comes out of its bark rather than being drawn across it
     addTube(b, cnt, w.shadow, b.kind >= 2 ? w.inner : w.body, w.light, w.snow, lx, ly, skip, w === front && b.parent === 0 ? Math.max(0, skip - 1) : 0)
   }
-  const paintWood = (w: WoodSet) => {
+  const paintWood = (g: CanvasRenderingContext2D, w: WoodSet) => {
     g.fillStyle = rgb(shadow); g.fill(w.shadow)
     g.fillStyle = rgb(inner); g.fill(w.inner)
     g.fillStyle = rgb(body); g.fill(w.body)
@@ -294,10 +296,16 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   }
 
   // back to front: the far side of the crown, the limbs behind the trunk, the shaded leaves,
-  // the trunk, the limbs in front of it, then the lit leaves
-  const now = drawLeaves(g, m, t, st, leafK, S, X, Y, tint, sunR, time, still, quality, snow, 0)
-  paintWood(back)
-  drawLeaves(g, m, t, st, leafK, S, X, Y, tint, sunR, time, still, quality, snow, 1)
+  // the trunk, the limbs in front of it, then the lit leaves.
+  // On dense screens the back of the crown, mostly hidden, is painted at half resolution: a
+  // quarter of the pixels to fill, and a softness that reads as depth.
+  const tf = g.getTransform(), dev = Math.hypot(tf.a, tf.b)
+  const half = dev > 1.3 && !still ? backLayer(m, t, X, Y, leafK, W, H, dev * 0.5, bwX0, bwX1, bwY0, bwY1) : null
+  const bg = half ? half.g : g
+  const now = drawLeaves(bg, m, t, st, leafK, S, X, Y, tint, sunR, time, still, quality, snow, 0)
+  paintWood(bg, back)
+  drawLeaves(bg, m, t, st, leafK, S, X, Y, tint, sunR, time, still, quality, snow, 1)
+  if (half) g.drawImage(half.g.canvas, 0, 0, half.cw, half.ch, half.x, half.y, half.cw / half.k, half.ch / half.k)
   // the trunk: lit on the sun's side, with bark grain and the crown's shade near the top
   if (nT > 1) {
     const j = Math.min(nT - 1, Math.floor(nT * 0.25))
@@ -318,7 +326,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       g.restore()
     }
   }
-  paintWood(front)
+  paintWood(g, front)
 
   // two baby leaves at the tip, until the first real ones arrive
   if (now === 0) {
@@ -446,6 +454,30 @@ function normal(i: number, n: number): [number, number] {
   const l = Math.hypot(tx, ty) || 1
   tx /= l; ty /= l
   return [-ty, tx]
+}
+
+/** A half-resolution canvas covering the crown (and the limbs behind the trunk), ready to paint in CSS pixels. */
+let halfCv: HTMLCanvasElement | null = null
+function backLayer(m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, leafK: number, W: number, H: number, k: number, x0: number, x1: number, y0: number, y1: number) {
+  for (const l of m.leaves) {
+    if (t < l.t) continue
+    const px = X(l.x, l.y), py = Y(l.y), r = l.r * leafK * 1.5 + 2
+    if (px - r < x0) x0 = px - r
+    if (px + r > x1) x1 = px + r
+    if (py - r < y0) y0 = py - r
+    if (py + r > y1) y1 = py + r
+  }
+  x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0)); x1 = Math.min(W, Math.ceil(x1)); y1 = Math.min(H, Math.ceil(y1))
+  if (!(x1 > x0 && y1 > y0)) return null
+  const cw = Math.ceil((x1 - x0) * k) + 1, ch = Math.ceil((y1 - y0) * k) + 1
+  if (!halfCv) halfCv = document.createElement('canvas')
+  // grow only, so the canvas isn't reallocated every frame
+  if (halfCv.width < cw || halfCv.height < ch) { halfCv.width = Math.max(halfCv.width, cw + 32); halfCv.height = Math.max(halfCv.height, ch + 32) }
+  const g = halfCv.getContext('2d')!
+  g.setTransform(1, 0, 0, 1, 0, 0)
+  g.clearRect(0, 0, cw + 1, ch + 1)
+  g.setTransform(k, 0, 0, k, -x0 * k, -y0 * k)
+  return { g, x: x0, y: y0, cw, ch, k }
 }
 
 interface WoodSet { shadow: Path2D; body: Path2D; inner: Path2D; light: Path2D; snow: Path2D | null }

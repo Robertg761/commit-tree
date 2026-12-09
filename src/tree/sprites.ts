@@ -4,7 +4,7 @@
 import { FAM } from './model'
 
 /** Sprite cell size in pixels, and the radius a clump is painted to inside it. */
-export const CELL = 96, CLUMP_R = 38
+export const CELL = 84, CLUMP_R = 38
 export const SHADES = 5, VARIANTS = 4
 export const BLOSSOM_CELL = 64
 export type Form = 'broad' | 'needle' | 'weep'
