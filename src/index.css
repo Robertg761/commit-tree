@@ -68,12 +68,24 @@ input.token { width: 100%; font: inherit; font-size: .9rem; color: var(--ink); b
 .stage { position: sticky; top: 0; height: 100vh; height: 100dvh; overflow: hidden; }
 canvas.sky, canvas.tree { position: absolute; inset: 0; width: 100%; height: 100%; }
 canvas.tree { touch-action: pan-y; cursor: crosshair; }
-/* grain, vignette and frost: blended by the compositor, never repainted */
+/* grain, vignette and the weather's veil: blended by the compositor, never repainted */
 .post, .post > div { position: absolute; inset: 0; pointer-events: none; }
 .post { overflow: hidden; }
 .vignette { background: radial-gradient(circle at 50% 47%, rgba(10, 8, 30, 0) 35vmin, rgba(10, 8, 30, .55) 80vmax); opacity: .69; transition: opacity 1.2s ease; }
 .grow.ended .vignette { opacity: 1; }
-.frost { background: radial-gradient(circle at 50% 50%, rgba(235, 245, 255, 0) 30vmin, rgba(235, 245, 255, .55) 75vmax); opacity: 0; will-change: opacity; }
+/* a quiet stretch veils the stage in its season's weather: frost at the edges in winter, a cool dark
+   wash in spring rain, an amber heat haze in a summer dry spell, a pale blanket in autumn fog */
+.veil { opacity: 0; will-change: opacity; }
+.veil.snow { background: radial-gradient(circle at 50% 50%, rgba(235, 245, 255, 0) 30vmin, rgba(235, 245, 255, .55) 75vmax); }
+.veil.rain { background: linear-gradient(rgba(44, 62, 96, .42), rgba(52, 72, 104, .2) 45%, rgba(30, 46, 78, .4)); }
+.veil.dry { background: radial-gradient(circle at 50% 38%, rgba(255, 206, 110, .13) 18vmin, rgba(240, 160, 60, .46) 85vmax); }
+.veil.fog { background: linear-gradient(rgba(232, 233, 234, .6), rgba(232, 233, 234, .3) 42%, rgba(232, 233, 234, .7)); }
+/* fog banks drift across in front of the tree (two soft bands, moved by the compositor) */
+.post > .fogbank { display: none; opacity: 0; will-change: opacity; }
+.fogbank i { position: absolute; left: -60%; width: 220%; height: 52%; background: radial-gradient(ellipse 50% 50% at 50% 50%, rgba(244, 245, 246, .78), rgba(244, 245, 246, 0) 70%); animation: fogdrift 41s ease-in-out infinite alternate; will-change: transform; }
+.fogbank i:first-child { top: 2%; }
+.fogbank i:last-child { top: 46%; animation-duration: 57s; animation-direction: alternate-reverse; }
+@keyframes fogdrift { from { transform: translateX(-14%); } to { transform: translateX(14%); } }
 .post > .grain { inset: -64px; background-repeat: repeat; animation: grain .42s steps(1, end) infinite; will-change: transform; }
 @keyframes grain {
   0% { transform: translate(0, 0); } 10% { transform: translate(-37px, 52px); } 20% { transform: translate(61px, -18px); } 30% { transform: translate(-45px, -59px); }
@@ -89,6 +101,8 @@ canvas.tree { touch-action: pan-y; cursor: crosshair; }
 .hud b { font-family: var(--serif); font-size: clamp(1.5rem, 3.6vmin, 2.2rem); line-height: 1.05; font-weight: 700; letter-spacing: -.01em; }
 .hud span { font-weight: 600; font-size: .88rem; display: flex; gap: .5rem; align-items: center; font-variant-numeric: tabular-nums; }
 .hud span i { font-style: normal; background: rgba(255,255,255,.22); border-radius: 99px; padding: .05em .55em; font-size: .78rem; }
+.hud .spell { margin-top: .3rem; animation: fade .4s; }
+.hud .spell i { background: rgba(255,255,255,.9); color: #33261c; text-shadow: none; }
 .tip { position: absolute; z-index: 5; max-width: 290px; background: rgba(30, 20, 14, .92); color: #fff3dc; border-radius: 14px; padding: .6em .85em; display: flex; flex-direction: column; gap: .15rem; pointer-events: none; box-shadow: 0 10px 30px rgba(0,0,0,.35); font-size: .9rem; animation: fade .15s; }
 .tip small { color: #ffb88a; text-transform: uppercase; letter-spacing: .08em; font-weight: 800; font-size: .66rem; }
 .tip code { font: 500 .8rem/1.35 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: #ffe9b8; margin-top: .25rem; }

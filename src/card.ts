@@ -30,7 +30,7 @@ export function drawCard(canvas: HTMLCanvasElement, data: YearData) {
 
   // the tree, at the end of its year, on a golden evening
   const v = fit(model, CARD_W - 80, CARD_H * 0.765, 0.985, 0.36)
-  drawTree(g, model, model.end + 3, CARD_W, CARD_H, v, { snow: false, sceneT: 312 })
+  drawTree(g, model, model.end + 3, CARD_W, CARD_H, v, { weather: false, sceneT: 312 })
 
   // a soft shade at the top and bottom, so the words sit well
   const topShade = g.createLinearGradient(0, 0, 0, 380)

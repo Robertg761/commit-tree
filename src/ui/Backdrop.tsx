@@ -22,7 +22,7 @@ export function Backdrop({ t, seed = false, busy = false }: { t: number; seed?: 
       prev = now
       const W = c.clientWidth, H = c.clientHeight
       if (!W || !H) { raf = requestAnimationFrame(loop); return }
-      const o = { t, time, W, H, gy: H * 0.84, cx: W / 2, snow: 0 }
+      const o = { t, time, W, H, gy: H * 0.84, cx: W / 2 }
       fitCanvas(sc, sg, W, H, gov.skyScale)
       drawBack(sg, o); drawGround(sg, o)
       fitCanvas(c, g, W, H, gov.dpr)

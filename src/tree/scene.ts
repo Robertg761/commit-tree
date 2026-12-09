@@ -1,6 +1,10 @@
 // The world around the tree. The year plays out as one long day: dawn in January, high noon in
 // summer, golden hour in autumn, dusk in December. Everything here is scenery; none of it is data,
-// except the snow, which only falls in real stretches with no commits.
+// except the weather (weather.ts): it only turns in real stretches with no commits, and it is
+// always the weather of the season: snow in winter, rain in spring, a dry spell in summer, fog in
+// autumn. The falling and drifting things are placed on the screen, not on the ground, so they
+// are still there when the camera has climbed far up the tree.
+import { CLEAR, seasonMix, type Weather } from './weather'
 
 type RGB = [number, number, number]
 const hex = (c: string): RGB => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) as RGB
@@ -41,7 +45,8 @@ export interface SceneOpts {
   t: number; time: number; W: number; H: number
   /** Ground line under the tree, and the tree's x on screen. */
   gy: number; cx: number
-  snow: number; still?: boolean
+  /** The weather of a quiet stretch (none when left out). */
+  wx?: Weather; still?: boolean
 }
 
 /** Where the ground is at screen x: a low hill that peaks under the tree. */
@@ -73,11 +78,21 @@ function cloud(g: CanvasRenderingContext2D, x: number, y: number, s: number, c: 
   g.beginPath(); g.ellipse(x - 0.2 * s, y - 0.5 * s, s * 0.9, s * 0.35, 0, 0, Math.PI * 2); g.fill()
 }
 
+const BOW = ['255,96,96', '255,172,76', '255,236,112', '124,220,134', '112,172,255', '172,134,240']
+
 /** Sky, sun and moon, stars, clouds and the far hills. Painted before the tree. */
 export function drawBack(g: CanvasRenderingContext2D, o: SceneOpts) {
   const { W, H, t, time } = o
   const p = palette(t)
-  if (o.snow > 0) { const grey: RGB = [150, 160, 178]; p.top = mixc(p.top, grey, o.snow * 0.7); p.mid = mixc(p.mid, [190, 198, 212], o.snow * 0.7); p.horizon = mixc(p.horizon, [222, 226, 234], o.snow * 0.6); p.cloud = mixc(p.cloud, [205, 210, 222], o.snow) }
+  const wx = o.wx ?? CLEAR
+  // each weather has its own sky: flat grey for snow, darker and bluer for rain, pale and blank
+  // for fog, bleached and hazy for a dry spell
+  if (wx.snow > 0) { p.top = mixc(p.top, [150, 160, 178], wx.snow * 0.7); p.mid = mixc(p.mid, [190, 198, 212], wx.snow * 0.7); p.horizon = mixc(p.horizon, [222, 226, 234], wx.snow * 0.6); p.cloud = mixc(p.cloud, [205, 210, 222], wx.snow) }
+  if (wx.rain > 0) { p.top = mixc(p.top, [88, 102, 126], wx.rain * 0.78); p.mid = mixc(p.mid, [130, 144, 166], wx.rain * 0.78); p.horizon = mixc(p.horizon, [180, 190, 204], wx.rain * 0.68); p.cloud = mixc(p.cloud, [142, 152, 170], wx.rain); p.far = mixc(p.far, [120, 136, 150], wx.rain * 0.5); p.hill = mixc(p.hill, [92, 120, 110], wx.rain * 0.4) }
+  if (wx.fog > 0) { p.top = mixc(p.top, [188, 190, 194], wx.fog * 0.82); p.mid = mixc(p.mid, [206, 206, 206], wx.fog * 0.86); p.horizon = mixc(p.horizon, [226, 224, 220], wx.fog * 0.86); p.cloud = mixc(p.cloud, [224, 224, 224], wx.fog); p.far = mixc(p.far, [214, 214, 212], wx.fog * 0.75); p.hill = mixc(p.hill, [198, 200, 194], wx.fog * 0.65) }
+  if (wx.dry > 0) { p.top = mixc(p.top, [222, 198, 138], wx.dry * 0.45); p.mid = mixc(p.mid, [240, 220, 166], wx.dry * 0.55); p.horizon = mixc(p.horizon, [255, 236, 188], wx.dry * 0.65); p.far = mixc(p.far, [206, 186, 128], wx.dry * 0.5); p.hill = mixc(p.hill, [192, 176, 106], wx.dry * 0.55) }
+  /** how much of the sun the weather hides */
+  const over = Math.min(1, wx.snow + wx.rain + wx.fog)
   const hz = o.gy - H * 0.13
   const sky = g.createLinearGradient(0, 0, 0, hz + H * 0.05)
   sky.addColorStop(0, rgb(p.top)); sky.addColorStop(0.55, rgb(p.mid)); sky.addColorStop(1, rgb(p.horizon))
@@ -101,12 +116,14 @@ export function drawBack(g: CanvasRenderingContext2D, o: SceneOpts) {
   const sx = W * (0.06 + 0.88 * f), sy = hz + H * 0.06 - Math.pow(Math.sin(Math.PI * f), 1.4) * H * 0.66
   const low = 1 - p.noon
   const sunC: RGB = mixc([255, 250, 228], [255, 170, 110], low)
-  const glowR = H * (0.35 + 0.25 * low)
+  // (a dry spell is all sun: a bigger, harder glare)
+  const glowR = H * (0.35 + 0.25 * low) * (1 + wx.dry * 0.4)
+  const glare = (1 - over * 0.8) * (1 + wx.dry * 0.45)
   const glow = g.createRadialGradient(sx, sy, 0, sx, sy, glowR)
-  glow.addColorStop(0, rgb(sunC, 0.55 * (1 - o.snow * 0.8))); glow.addColorStop(0.25, rgb(sunC, 0.18 * (1 - o.snow * 0.8))); glow.addColorStop(1, rgb(sunC, 0))
+  glow.addColorStop(0, rgb(sunC, Math.min(1, 0.55 * glare))); glow.addColorStop(0.25, rgb(sunC, 0.18 * glare)); glow.addColorStop(1, rgb(sunC, 0))
   g.fillStyle = glow; g.fillRect(0, 0, W, H)
   // rays of light, turning slowly
-  const rayA = (1 - o.snow) * (0.06 + 0.06 * low)
+  const rayA = (1 - over) * (0.06 + 0.06 * low) * (1 + wx.dry * 0.8)
   if (rayA > 0.01) {
     g.save(); g.globalCompositeOperation = 'lighter'
     for (let i = 0; i < 9; i++) {
@@ -118,7 +135,7 @@ export function drawBack(g: CanvasRenderingContext2D, o: SceneOpts) {
     }
     g.restore()
   }
-  if (sy < hz + H * 0.06 && o.snow < 0.6) {
+  if (sy < hz + H * 0.06 && over < 0.6) {
     g.fillStyle = rgb(sunC); g.beginPath(); g.arc(sx, sy, Math.max(14, H * 0.035), 0, Math.PI * 2); g.fill()
   }
   // the moon comes up as the year ends
@@ -135,8 +152,16 @@ export function drawBack(g: CanvasRenderingContext2D, o: SceneOpts) {
     g.restore()
   }
 
-  // clouds drift with the clock and with the scroll
-  const cloudA = 0.8 - 0.45 * p.dusk + o.snow * 0.2
+  // the commits come back after a rainy spell, and so does the sun: a rainbow for a few days.
+  // It is drawn across the screen, not over the far hills, so a camera high in the tree sees it.
+  if (wx.bow > 0.02) {
+    const cx = W * 0.5, cy = H * 1.1, R = Math.max(W * 0.54, H * 0.88), bw = Math.max(5, H * 0.012)
+    g.lineWidth = bw + 0.8
+    BOW.forEach((c, i) => { g.strokeStyle = `rgba(${c},${0.36 * wx.bow})`; g.beginPath(); g.arc(cx, cy, R - i * bw, Math.PI, Math.PI * 2); g.stroke() })
+  }
+
+  // clouds drift with the clock and with the scroll (none in a dry spell)
+  const cloudA = (0.8 - 0.45 * p.dusk + over * 0.2) * (1 - wx.dry * 0.9)
   for (let i = 0; i < 4; i++) {
     const s = H * (0.028 + hash(i + 40) * 0.025)
     const speed = 6 + hash(i + 41) * 10
@@ -155,12 +180,24 @@ export function drawBack(g: CanvasRenderingContext2D, o: SceneOpts) {
   g.fillStyle = mist; g.fillRect(0, hz, W, H * 0.14)
 }
 
-/** The meadow the tree stands in, with snow when the repo goes quiet. */
+/** How the ground and the grass take the weather: straw in a dry spell, dark and lush in the rain, faded in fog. */
+function weathered(c: RGB, wx: Weather): RGB {
+  if (wx.dry > 0) c = mixc(c, [206, 184, 106], wx.dry * 0.66)
+  if (wx.rain > 0) c = mixc(c, [52, 96, 66], wx.rain * 0.32)
+  if (wx.fog > 0) c = mixc(c, [182, 188, 176], wx.fog * 0.52)
+  return c
+}
+/** How white the ground is: snowed under in a quiet winter stretch, a touch of frost in any winter. */
+const whiteness = (wx: Weather, t: number) => Math.max(wx.snow, seasonMix(t).winter * 0.42)
+
+/** The meadow the tree stands in, in the season's weather when the repo goes quiet. */
 export function drawGround(g: CanvasRenderingContext2D, o: SceneOpts) {
   const { W, H, t } = o
   const p = palette(t)
+  const wx = o.wx ?? CLEAR, white = whiteness(wx, t)
+  const ground = weathered(p.ground, wx)
   const snowC: RGB = mixc([238, 243, 250], p.top, 0.25 * p.dusk + 0.1)
-  const top = mixc(p.ground, snowC, o.snow), bottom = mixc(mixc(p.ground, [20, 30, 25], 0.35), mixc(snowC, [150, 160, 190], 0.4), o.snow)
+  const top = mixc(ground, snowC, white), bottom = mixc(mixc(ground, [20, 30, 25], 0.35), mixc(snowC, [150, 160, 190], 0.4), white)
   const grad = g.createLinearGradient(0, o.gy - H * 0.02, 0, H)
   grad.addColorStop(0, rgb(top)); grad.addColorStop(1, rgb(bottom))
   g.fillStyle = grad
@@ -186,12 +223,15 @@ export function drawGround(g: CanvasRenderingContext2D, o: SceneOpts) {
 export function drawFront(g: CanvasRenderingContext2D, o: SceneOpts) {
   const { W, H, t, time } = o
   const p = palette(t)
+  const wx = o.wx ?? CLEAR, mix = seasonMix(t), white = whiteness(wx, t)
+  const over = Math.min(1, wx.snow + wx.rain + wx.fog)
   const k = Math.min(1.4, Math.max(0.7, H / 800))
-  const wind = (x: number) => o.still ? 0 : Math.sin(time * 1.7 + x * 0.02) * 3 + Math.sin(time * 0.6 + x * 0.004) * 2
-  const grass = mixc(p.grass, [236, 241, 248], o.snow * 0.85)
+  // (in a dry spell the air is dead still: not a blade moves)
+  const wind = (x: number) => o.still ? 0 : (Math.sin(time * 1.7 + x * 0.02) * 3 + Math.sin(time * 0.6 + x * 0.004) * 2) * (1 - wx.dry)
+  const grass = mixc(weathered(p.grass, wx), [236, 241, 248], white * 0.85)
   const dark = mixc(grass, [20, 40, 20], 0.35)
   g.lineCap = 'round'
-  const bl = blades(W), hk = k * (1 - o.snow * 0.6)
+  const bl = blades(W), hk = k * (1 - wx.snow * 0.6) * (1 - wx.dry * 0.18)
   for (let b = 0; b < SHADES * 2; b++) {
     g.strokeStyle = rgb(mixc(dark, grass, ((b % SHADES) + 0.5) / SHADES))
     g.lineWidth = b < SHADES ? 1.65 : 2.15
@@ -203,8 +243,8 @@ export function drawFront(g: CanvasRenderingContext2D, o: SceneOpts) {
     }
     g.stroke()
   }
-  // wildflowers in spring and summer
-  const bloom = clamp01((t - 85) / 20) * clamp01((260 - t) / 25) * (1 - o.snow)
+  // wildflowers in spring and summer (they shrivel in a dry spell)
+  const bloom = clamp01((t - 85) / 20) * clamp01((260 - t) / 25) * (1 - Math.max(wx.snow, wx.dry * 0.85))
   if (bloom > 0) {
     const cols = ['#fff4f8', '#ffd84d', '#f6a6c8', '#c9b6ff', '#ffffff']
     const n = Math.floor(W / 22)
@@ -226,46 +266,90 @@ export function drawFront(g: CanvasRenderingContext2D, o: SceneOpts) {
   }
   if (o.still) return
 
-  // drifting motes: pollen by day, fireflies at dusk
-  const motes = 0.4 + 0.6 * Math.max(clamp01((t - 90) / 40) * clamp01((290 - t) / 40), clamp01((t - 320) / 30))
-  const fire = clamp01((t - 320) / 30)
-  for (let i = 0; i < 26; i++) {
-    const x = (hash(i + 300) * W + Math.sin(time * 0.3 + i) * 40 + time * 8) % W
-    const y = o.gy - H * (0.05 + hash(i + 301) * 0.5) + Math.sin(time * 0.7 + i * 2) * 14
-    const a = motes * (0.35 + 0.35 * Math.sin(time * 2 + i * 3))
-    if (a <= 0.02) continue
-    const r = fire ? 2.2 : 1.6
-    const c = fire ? `rgba(255,226,120,${a})` : `rgba(255,252,230,${a * 0.8})`
-    if (fire) { g.globalAlpha = clamp01(a); g.drawImage(glowSprite(), x - 10, y - 10, 20, 20); g.globalAlpha = 1 }
-    g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill()
+  // Everything below drifts or falls across the screen. It slides a little as the camera pans
+  // (nearer things more), so climbing the tree feels like moving through the air, not past a sticker.
+  const panX = o.cx, panY = o.gy
+  const wrap = (v: number, n: number) => ((v % n) + n) % n
+
+  // pollen on the air in spring and summer, when the weather is clear
+  const motes = clamp01(mix.spring + mix.summer) * (1 - over) * (1 - wx.dry)
+  if (motes > 0.02) {
+    for (let i = 0; i < 26; i++) {
+      const x = wrap(hash(i + 300) * W + Math.sin(time * 0.3 + i) * 40 + time * 8 + panX * 0.25, W)
+      const y = wrap(hash(i + 301) * H + Math.sin(time * 0.7 + i * 2) * 14 + panY * 0.25, H)
+      const a = motes * (0.35 + 0.35 * Math.sin(time * 2 + i * 3))
+      if (a <= 0.02) continue
+      g.fillStyle = `rgba(255,252,230,${a * 0.8})`; g.beginPath(); g.arc(x, y, 1.6, 0, Math.PI * 2); g.fill()
+    }
   }
   // autumn leaves blow across the meadow
-  const fall = clamp01((t - 255) / 20) * clamp01((350 - t) / 20)
+  // (more of them come down in the fog, and none once the snow has them)
+  const fall = clamp01((t - 255) / 20) * clamp01((350 - t) / 20) * (1 + wx.fog * 0.7) * (1 - wx.snow)
   for (let i = 0; i < Math.round(14 * fall); i++) {
-    const sp = 40 + hash(i + 600) * 50
-    const x = ((hash(i + 601) * (W + 200) + time * sp) % (W + 200)) - 100
-    const y = ((hash(i + 602) * H * 0.8 + time * (25 + hash(i + 603) * 25)) % (H * 0.95))
+    // every fourth one is close to the camera: as big as a leaf on the tree, and faster
+    const near = i % 4 === 3, z = near ? 2.6 : 1, par = near ? 0.9 : 0.4
+    const sp = (40 + hash(i + 600) * 50) * (near ? 1.5 : 1)
+    const x = wrap(hash(i + 601) * (W + 200) + time * sp + panX * par, W + 200) - 100
+    const y = wrap(hash(i + 602) * H * 0.8 + time * (25 + hash(i + 603) * 25) * (near ? 1.5 : 1) + panY * par, H * 0.95)
     const a = time * (1.5 + hash(i + 604) * 2) + i
-    g.save(); g.translate(x, y + Math.sin(time * 2 + i) * 20); g.rotate(a); g.scale(1, Math.abs(Math.sin(a * 0.7)) + 0.2)
+    g.save(); g.translate(x, y + Math.sin(time * 2 + i) * 20); g.rotate(a); g.scale(z, z * (Math.abs(Math.sin(a * 0.7)) + 0.2))
     g.fillStyle = ['#d9642b', '#e8a43a', '#b8452a', '#c98a2e'][i % 4]
     g.beginPath(); g.moveTo(-6, 0); g.quadraticCurveTo(0, -5, 6, 0); g.quadraticCurveTo(0, 5, -6, 0); g.fill()
     g.restore()
   }
-  // snow, in real quiet stretches only
-  if (o.snow > 0.01) {
+  // snow: a quiet stretch in winter
+  if (wx.snow > 0.01) {
     for (let b = 0; b < 4; b++) {
-      g.fillStyle = `rgba(255,255,255,${o.snow * (0.45 + 0.5 * (0.4 + (b + 0.5) * 0.225))})`
+      g.fillStyle = `rgba(255,255,255,${wx.snow * (0.45 + 0.5 * (0.4 + (b + 0.5) * 0.225))})`
       g.beginPath()
       for (let i = 0; i < 160; i++) {
         const depth = 0.4 + hash(i + 700) * 0.9
         if (Math.min(3, Math.floor((depth - 0.4) / 0.225)) !== b) continue
-        const x = ((hash(i + 701) * W + Math.sin(time * 0.8 + i) * 18 * depth + time * 12 * depth) % W + W) % W
-        const y = ((hash(i + 702) * H + time * 38 * depth) % H)
+        const x = wrap(hash(i + 701) * W + Math.sin(time * 0.8 + i) * 18 * depth + time * 12 * depth + panX * 0.45 * depth, W)
+        const y = wrap(hash(i + 702) * H + time * 38 * depth + panY * 0.45 * depth, H)
         const r = 0.9 + depth * 1.9
         g.moveTo(x + r, y); g.arc(x, y, r, 0, Math.PI * 2)
       }
       g.fill()
     }
+    // a few big soft flakes close to the camera
+    g.fillStyle = `rgba(255,255,255,${wx.snow * 0.5})`
+    g.beginPath()
+    for (let i = 0; i < 12; i++) {
+      const x = wrap(hash(i + 741) * W + Math.sin(time * 0.6 + i * 2.3) * 40 + time * 22 + panX * 0.9, W)
+      const y = wrap(hash(i + 742) * H + time * (86 + hash(i + 743) * 30) + panY * 0.9, H + 20) - 10
+      const r = 4 + hash(i + 744) * 3.5
+      g.moveTo(x + r, y); g.arc(x, y, r, 0, Math.PI * 2)
+    }
+    g.fill()
+  }
+  // rain: a quiet stretch in spring. Sheets of slanted streaks, the nearer ones longer and brighter.
+  if (wx.rain > 0.01) {
+    const n = Math.round(70 * Math.min(1.7, Math.max(0.6, (W * H) / 9e5)))
+    for (let b = 0; b < 3; b++) {
+      const depth = [0.6, 1, 2.2][b]
+      g.strokeStyle = `rgba(222,234,248,${wx.rain * [0.3, 0.5, 0.34][b]})`; g.lineWidth = [1, 1.5, 2.4][b]
+      g.beginPath()
+      for (let i = 0; i < (b === 2 ? Math.round(n / 5) : n); i++) {
+        const sp = (780 + hash(i + 811 + b * 97) * 360) * depth, len = (18 + hash(i + 812 + b * 31) * 18) * depth
+        const y = wrap(hash(i + 813 + b * 53) * (H + 80) + time * sp + panY * 0.5 * depth, H + 80) - 40
+        const x = wrap(hash(i + 814 + b * 71) * (W + 160) - time * sp * 0.2 + panX * 0.5 * depth, W + 160) - 80
+        g.moveTo(x + len * 0.2, y - len); g.lineTo(x, y)
+      }
+      g.stroke()
+    }
+  }
+  // a dry spell: a quiet stretch in summer. Dust hangs in the heat and drifts up.
+  if (wx.dry > 0.01) {
+    g.fillStyle = `rgba(255,232,170,${0.5 * wx.dry})`
+    g.beginPath()
+    for (let i = 0; i < 38; i++) {
+      const x = wrap(hash(i + 851) * W + Math.sin(time * 0.22 + i * 1.7) * 36 + time * 5 + panX * 0.3, W)
+      const y = wrap(hash(i + 852) * H - time * (6 + hash(i + 853) * 9) + panY * 0.3, H)
+      const r = 0.9 + hash(i + 854) * 1.5
+      g.moveTo(x + r, y); g.arc(x, y, r, 0, Math.PI * 2)
+    }
+    g.fill()
   }
 }
 

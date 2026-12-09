@@ -64,7 +64,7 @@ const SCALE = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.5, 156
 let lastNote = 0
 
 // ---- ambience: wind through the meadow and a slow pad ----
-let amb: { wind: GainNode; windF: BiquadFilterNode; pad: GainNode; padF: BiquadFilterNode; oscs: OscillatorNode[] } | null = null
+let amb: { wind: GainNode; windF: BiquadFilterNode; pad: GainNode; padF: BiquadFilterNode; oscs: OscillatorNode[]; rain: GainNode; cicada: GainNode; stop: () => void } | null = null
 function startAmbience() {
   const a = ac(); if (!a || amb) return
   const len = a.sampleRate * 4, buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0)
@@ -82,24 +82,45 @@ function startAmbience() {
     const g = a.createGain(); g.gain.value = 0.035 / (1 + i * 0.4)
     o.connect(g).connect(pad); o.start(); return o
   })
-  amb = { wind, windF, pad, padF, oscs }
+  // the weather of a quiet stretch: a hiss of rain in spring, cicadas in a summer dry spell (both
+  // filtered from one loop of white noise, silent until wanted)
+  const wlen = a.sampleRate * 2, wbuf = a.createBuffer(1, wlen, a.sampleRate), wd = wbuf.getChannelData(0)
+  for (let i = 0; i < wlen; i++) wd[i] = Math.random() * 2 - 1
+  const white = a.createBufferSource(); white.buffer = wbuf; white.loop = true
+  const rainHi = a.createBiquadFilter(); rainHi.type = 'highpass'; rainHi.frequency.value = 1400
+  const rainLo = a.createBiquadFilter(); rainLo.type = 'lowpass'; rainLo.frequency.value = 6500
+  const rain = a.createGain(); rain.gain.value = 0
+  white.connect(rainHi).connect(rainLo).connect(rain).connect(master!)
+  const cicF = a.createBiquadFilter(); cicF.type = 'bandpass'; cicF.frequency.value = 4700; cicF.Q.value = 14
+  const trem = a.createGain(); trem.gain.value = 0.5
+  const lfo = a.createOscillator(); lfo.type = 'square'; lfo.frequency.value = 13
+  const depth = a.createGain(); depth.gain.value = 0.5
+  lfo.connect(depth).connect(trem.gain)
+  const cicada = a.createGain(); cicada.gain.value = 0
+  white.connect(cicF).connect(trem).connect(cicada).connect(master!)
+  white.start(); lfo.start()
+  amb = { wind, windF, pad, padF, oscs, rain, cicada, stop: () => { src.stop(); white.stop(); lfo.stop() } }
   pad.gain.setTargetAtTime(1, a.currentTime, 2)
   wind.gain.setTargetAtTime(0.05, a.currentTime, 2)
 }
-/** Shape the ambience to the day: windier in quiet snowy stretches, a darker pad at dusk. */
-export function ambience(snow: number, dusk: number) {
+/** Shape the ambience to the day: a darker pad at dusk, and in a quiet stretch the sound of its
+ *  weather: wind in the snow, a hiss of rain, cicadas in still heat, a muffled hush in fog. */
+export function ambience(wx: { quiet: number; snow: number; rain: number; dry: number; fog: number }, dusk: number) {
   if (!amb || !ctx) return
   const t = ctx.currentTime
-  amb.wind.gain.setTargetAtTime(0.04 + snow * 0.16, t, 0.4)
-  amb.windF.frequency.setTargetAtTime(350 + snow * 900, t, 0.4)
-  amb.padF.frequency.setTargetAtTime(1400 - dusk * 800 - snow * 500, t, 0.6)
-  amb.oscs[3].frequency.setTargetAtTime(snow > 0.5 ? 311.13 : 329.63, t, 0.8) // minor in the quiet weeks
+  amb.wind.gain.setTargetAtTime(Math.max(0.005, 0.04 + wx.snow * 0.16 + wx.rain * 0.03 - wx.dry * 0.035 - wx.fog * 0.015), t, 0.4)
+  amb.windF.frequency.setTargetAtTime(350 + wx.snow * 900 - wx.fog * 170, t, 0.4)
+  amb.padF.frequency.setTargetAtTime(1400 - dusk * 800 - wx.quiet * 500 - wx.fog * 250, t, 0.6)
+  amb.oscs[3].frequency.setTargetAtTime(wx.quiet > 0.5 ? 311.13 : 329.63, t, 0.8) // minor in the quiet weeks
+  amb.rain.gain.setTargetAtTime(wx.rain * 0.05, t, 0.5)
+  amb.cicada.gain.setTargetAtTime(wx.dry * 0.02, t, 0.7)
 }
 export function stopAmbience() {
   if (!amb || !ctx) return
   const a = amb; amb = null
   a.pad.gain.setTargetAtTime(0, ctx.currentTime, 0.5); a.wind.gain.setTargetAtTime(0, ctx.currentTime, 0.5)
-  setTimeout(() => a.oscs.forEach((o) => o.stop()), 2500)
+  a.rain.gain.setTargetAtTime(0, ctx.currentTime, 0.3); a.cicada.gain.setTargetAtTime(0, ctx.currentTime, 0.3)
+  setTimeout(() => { a.oscs.forEach((o) => o.stop()); try { a.stop() } catch { /* already stopped */ } }, 2500)
 }
 
 export const sfx = {
@@ -117,7 +138,12 @@ export const sfx = {
   plantFall: () => noise(0.7, 3000, 400, 0.06),
   plantLand: () => { tone(110, 0.25, 'sine', 0.14, -50, 0, false); noise(0.25, 800, 200, 0.08) },
   sprout: () => [0, 2, 4, 7].forEach((n, i) => tone(SCALE[n], 1.4, 'triangle', 0.04, 0, i * 0.11)),
-  snow: () => noise(1.6, 400, 1600, 0.05),
+  /** The weather turning as a quiet stretch sets in: a gust for snow, far thunder for rain, a low hush for fog. A dry spell just goes still. */
+  weather: (kind: 'snow' | 'rain' | 'dry' | 'fog') => {
+    if (kind === 'snow') noise(1.6, 400, 1600, 0.05)
+    else if (kind === 'rain') { noise(2.4, 140, 50, 0.16); noise(1.2, 90, 45, 0.1, 0.5) }
+    else if (kind === 'fog') noise(2.2, 260, 160, 0.04)
+  },
   rustle: () => { noise(0.5, 2500, 5000, 0.05); noise(0.35, 1800, 3500, 0.03, 0.12) },
   whoosh: () => noise(0.9, 300, 2400, 0.05),
   flip: () => tone(880, 0.08, 'sine', 0.04),

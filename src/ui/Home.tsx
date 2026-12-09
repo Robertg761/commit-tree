@@ -45,7 +45,7 @@ export function Home() {
         <button className="glass pill star" onClick={() => { sfx.unlock(); sfx.tick(660); loadRobert() }}>✦ Robert's whole {year}</button>
       </div>
       <p className="fine">
-        🍃 leaves are commits · 🌸 flowers are releases · 🐦 birds are new people · ❄ snow is a quiet week
+        🍃 leaves are commits · 🌸 flowers are releases · 🐦 birds are new people · 🌦 the weather turns in a quiet week
       </p>
       <p className="fine">
         Reads the default branch from the GitHub API, right in your browser. No sign-in.{' '}

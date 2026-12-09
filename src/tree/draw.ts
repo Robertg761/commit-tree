@@ -6,6 +6,7 @@ import { FAM } from './model'
 import { drawBack, drawFront, drawGround, clamp01, hash, palette, mixc, rgb, type SceneOpts } from './scene'
 import * as SP from './sprites'
 import { drawCritters } from './critters'
+import { CLEAR, seasonMix, weatherAt } from './weather'
 
 export interface View { s: number; x0: number; gy: number }
 
@@ -80,15 +81,9 @@ function bark(g: CanvasRenderingContext2D) {
 export const toPx = (v: View, x: number, y: number) => [v.x0 + x * v.s, v.gy - y * v.s] as const
 export const toTree = (v: View, px: number, py: number) => [(px - v.x0) / v.s, (v.gy - py) / v.s] as const
 
-/** How snowy it is on day t: 1 inside a long quiet stretch, easing in and out over two days. */
-export function snowAt(m: TreeModel, t: number) {
-  let s = 0
-  for (const gp of m.gaps) s = Math.max(s, clamp01((t - gp.t0) / 2) * clamp01((gp.t1 - t) / 2))
-  return s
-}
-
 export interface DrawOpts {
-  snow?: boolean; time?: number; hover?: { x: number; y: number } | null; background?: boolean
+  /** false: no weather, whatever the day (the share card). */
+  weather?: boolean; time?: number; hover?: { x: number; y: number } | null; background?: boolean
   /** 0..1: the seed falls, lands, then sprouts */ plant?: number
   /** Freeze the wind and the weather (for the share card). */ still?: boolean
   /** Paint the sky and seasons as if it were this day (the card uses a golden evening). */ sceneT?: number
@@ -108,9 +103,15 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   const st = o.sceneT ?? t
   const still = o.still || o.time === undefined
   const quality = o.quality ?? 1
-  const snow = o.snow === false ? 0 : snowAt(m, t)
+  // The weather of a quiet stretch (weather.ts). Only snow lies on the tree itself: rain, fog and a
+  // dry spell are in the air, the light and the bark. Snow comes on in three steps, so the leaf
+  // sprites and the cached crown are re-tinted three times and not on every frame of the fade.
+  const wth = o.weather === false ? CLEAR : weatherAt(m, t)
+  const snow = Math.round(wth.snow * 3) / 3
+  // a thin line of frost on the limbs in any winter, deep snow when the winter is quiet too
+  const frost = Math.max(wth.snow, seasonMix(st).winter * 0.3)
   const pal = palette(st)
-  const scene: SceneOpts = { t: st, time, W, H, gy: v.gy, cx: v.x0, snow, still }
+  const scene: SceneOpts = { t: st, time, W, H, gy: v.gy, cx: v.x0, wx: wth, still }
   if (o.background !== false) { drawBack(g, scene); drawGround(g, scene) }
 
   const plant = o.plant ?? 1
@@ -158,7 +159,8 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   const thick = v.s * Math.pow(G, WOOD_EXP) * (0.4 + 0.6 * ease)
   const leafK = v.s * Math.pow(G, LEAF_EXP)
   // wind: the higher up, the more it moves
-  const gust = 0.6 + 0.4 * Math.sin(time * 0.45) + 0.25 * Math.sin(time * 1.3) + (o.gust ?? 0) * 3
+  // (a dry spell is dead still: only a tap or the scroll stirs the tree)
+  const gust = (0.6 + 0.4 * Math.sin(time * 0.45) + 0.25 * Math.sin(time * 1.3)) * (1 - wth.dry) + (o.gust ?? 0) * 3
   const windA = still ? 0 : 0.0055 * gust
   const wph = time * 1.5
   const wx = (y: number) => windA * y * y * Math.sin(wph + y * 3.1)
@@ -185,7 +187,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   for (const l of m.leaves) if (l.t <= t) visible++
   const cache = !still && visible >= 400
   const turnQ = m.style.autumn.length ? Math.round(8.6 * clamp01((st - 258) / 62)) : 0
-  const key = `${Math.round(dim / 0.04)}|${Math.round(snow / 0.25)}|${Math.round(sunR / 0.1)}|${turnQ}|${quality.toFixed(2)}`
+  const key = `${Math.round(dim / 0.04)}|${Math.round(snow * 3)}|${Math.round(sunR / 0.1)}|${turnQ}|${quality.toFixed(2)}`
   const kWant = [dev > 1.3 ? dev * 0.5 : dev, dev]
   const need = [0, 1].map((i) => {
     const L = layers[i]
@@ -211,7 +213,11 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   let shadow = mixc([50, 34, 28], [22, 18, 34], dim)
   let light = mixc(mixc([182, 140, 98], warm, 0.25), [74, 60, 84], dim * 0.7)
   body = mixc(body, pal.horizon, 0.07); shadow = mixc(shadow, pal.top, 0.08)
-  if (snow) { body = mixc(body, [196, 202, 214], snow * 0.18); light = mixc(light, [236, 240, 248], snow * 0.3) }
+  if (wth.snow > 0) { body = mixc(body, [196, 202, 214], wth.snow * 0.18); light = mixc(light, [236, 240, 248], wth.snow * 0.3) }
+  // wet bark is dark with a cool sheen; in fog it fades; in a dry spell it bakes pale
+  if (wth.rain > 0) { body = mixc(body, [44, 38, 44], wth.rain * 0.5); shadow = mixc(shadow, [14, 14, 24], wth.rain * 0.4); light = mixc(light, [150, 164, 184], wth.rain * 0.45) }
+  if (wth.fog > 0) { body = mixc(body, [150, 150, 152], wth.fog * 0.42); shadow = mixc(shadow, [112, 114, 120], wth.fog * 0.42); light = mixc(light, [198, 198, 198], wth.fog * 0.42) }
+  if (wth.dry > 0) { body = mixc(body, [156, 126, 88], wth.dry * 0.32); light = mixc(light, [236, 206, 150], wth.dry * 0.4) }
   const inner = mixc(body, shadow, 0.35)
 
   // how much of each week has grown in, as commits: that flow is what thickens the wood below it
@@ -256,7 +262,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
 
   // the wood, as three batched layers: a dark silhouette, the body, and the lit edge
   // limbs reaching away from us go behind the trunk, the rest in front of it
-  const back = woodSet(snow), front = woodSet(snow), pTrunk = new Path2D()
+  const back = woodSet(frost), front = woodSet(frost), pTrunk = new Path2D()
   let trunkTopX = bx0, trunkTopY = by0, nT = 0
   for (let bi = 0; bi < bs.length; bi++) {
     const b = bs[bi]
@@ -331,7 +337,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     g.fillStyle = rgb(inner); g.fill(w.inner)
     g.fillStyle = rgb(body); g.fill(w.body)
     g.fillStyle = rgb(light, 0.85); g.fill(w.light)
-    if (w.snow) { g.fillStyle = `rgba(246,249,255,${0.92 * snow})`; g.fill(w.snow) }
+    if (w.snow) { g.fillStyle = `rgba(246,249,255,${0.92 * frost})`; g.fill(w.snow) }
   }
 
   // back to front: the far side of the crown, the limbs behind the trunk, the shaded leaves,

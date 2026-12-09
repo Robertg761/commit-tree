@@ -5,12 +5,13 @@ import { addDays, dayOfYear } from '../sim'
 import { buildStory, type Scene } from '../story'
 import { buildRepoStory } from '../repo/story'
 import { buildTree, type TreeModel } from '../tree/model'
-import { boundsTimeline, drawTree, fitBox, snowAt, toPx, toTree, treeView, type DrawOpts, type View } from '../tree/draw'
+import { boundsTimeline, drawTree, fitBox, toPx, toTree, treeView, type DrawOpts, type View } from '../tree/draw'
 import { followTarget } from '../tree/camera'
 import { hitCritter } from '../tree/critters'
 import { drawBack, drawFront, drawGround, palette, type SceneOpts } from '../tree/scene'
 import { Governor, Meter, clear, fitCanvas, grainTile } from '../tree/stage'
 import { Fx } from '../tree/fx'
+import { WEATHER, gapAt, kindOf, seasonOf, weatherAt, type WeatherKind } from '../tree/weather'
 import { sfx, ambience, stopAmbience } from '../sfx'
 import { SoundToggle } from './SoundToggle'
 
@@ -21,7 +22,9 @@ const SPRING = 10
 
 interface Tip { x: number; y: number; kicker: string; title: string; quote?: string }
 
-const season = (t: number) => t < 59 ? ['❄', 'Winter'] : t < 151 ? ['🌱', 'Spring'] : t < 243 ? ['☀', 'Summer'] : t < 334 ? ['🍂', 'Autumn'] : ['✦', 'Winter']
+const SEASON = { winter: ['❄', 'Winter'], spring: ['🌱', 'Spring'], summer: ['☀', 'Summer'], autumn: ['🍂', 'Autumn'] }
+/** How strong the veil over the stage gets for each weather (index.css .veil). */
+const VEIL: Record<WeatherKind, number> = { snow: 0.6, rain: 0.85, dry: 0.9, fog: 0.9 }
 
 /** What's under the pointer: a bird, flower, the fruit, or a leaf, and the real thing behind it. */
 function hitTest(m: TreeModel, t: number, x: number, y: number, year: number, pxPerUnit: number): Omit<Tip, 'x' | 'y'> | null {
@@ -35,7 +38,7 @@ function hitTest(m: TreeModel, t: number, x: number, y: number, year: number, px
   m.leaves.forEach((l, i) => { if (t >= l.t) { const d = (l.x - x) ** 2 + (l.y - y) ** 2; if (d < bd) { bd = d; best = i } } })
   if (best < 0) {
     const g = m.gaps.find((gp) => t >= gp.t0 && Math.abs(y - m.trunkAt(gp.t0)) < 0.04 && Math.abs(x) < 0.08)
-    return g ? { kicker: `${fmtDate(dateOf(year, g.t0))} to ${fmtDate(dateOf(year, g.t1 - 1))}`, title: `${g.len} quiet days: no commits, no branch` } : null
+    return g ? { kicker: `${fmtDate(dateOf(year, g.t0))} to ${fmtDate(dateOf(year, g.t1 - 1))}`, title: `${g.len} quiet days: ${WEATHER[kindOf(g.t0)].phrase}` } : null
   }
   const l = m.leaves[best], w = m.weeks[l.week]
   const q = w.msgs.length ? w.msgs[best % w.msgs.length] : undefined
@@ -69,10 +72,11 @@ export function Grow() {
   const scroller = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const sky = useRef<HTMLCanvasElement>(null)
-  const frost = useRef<HTMLDivElement>(null)
+  const veil = useRef<HTMLDivElement>(null)
+  const fogbank = useRef<HTMLDivElement>(null)
   const barFill = useRef<HTMLElement>(null)
   const barSeed = useRef<HTMLElement>(null)
-  const st = useRef({ t: model.start, target: model.start, plant: 0, view: null as View | null, cam: null as View | null, camW: 0, camH: 0, lastDay: -1, endAt: 0, snowWas: 0, gust: 0, lastTarget: model.start, fx: new Fx(), shook: 0, finWas: false, v: 0 })
+  const st = useRef({ t: model.start, target: model.start, plant: 0, view: null as View | null, cam: null as View | null, camW: 0, camH: 0, lastDay: -1, endAt: 0, quietWas: 0, gust: 0, lastTarget: model.start, fx: new Fx(), shook: 0, finWas: false, v: 0 })
   const boundsAt = useMemo(() => boundsTimeline(model), [model])
   const [ended, setEnded] = useState(false)
   const [t, setT] = useState(model.start)
@@ -112,7 +116,7 @@ export function Grow() {
     const c = canvas.current!, g = c.getContext('2d')!
     const sc = sky.current!, sg = sc.getContext('2d', { alpha: false })!
     const gov = new Governor(), meter = new Meter(c.parentElement)
-    let raf = 0, frame = 0, prev = 0, shownDay = NaN, shownAt = 0, shownBar = NaN, shownFrost = NaN
+    let raf = 0, frame = 0, prev = 0, shownDay = NaN, shownAt = 0, shownBar = NaN, shownVeil = NaN, shownKind = '', shownFog = NaN
     const loop = (now: number) => {
       if (!gov.due(now)) { raf = requestAnimationFrame(loop); return }
       const s = st.current
@@ -151,10 +155,11 @@ export function Grow() {
         if (model.fruit && model.fruit.t > was && model.fruit.t <= s.t) { sfx.fruit(); s.fx.flash = 1; if (v0) { const [x, y] = toPx(v0, model.fruit.x, model.fruit.y); s.fx.sparks(x, y) } }
         if (!s.endAt && s.t >= model.end - 0.5) { s.endAt = now; sfx.finale(); s.fx.lanterns(c.clientWidth, c.clientHeight) }
       }
-      const snow = snowAt(model, s.t)
-      if (snow > 0.5 && s.snowWas <= 0.5) sfx.snow()
-      s.snowWas = snow
-      if (frame % 10 === 0) ambience(snow, palette(s.t).dusk)
+      // a quiet stretch turns on the weather of its season (weather.ts)
+      const wx = weatherAt(model, s.t)
+      if (wx.quiet > 0.5 && s.quietWas <= 0.5) sfx.weather(wx.kind)
+      s.quietWas = wx.quiet
+      if (frame % 10 === 0) ambience(wx, palette(s.t).dusk)
 
       const W = c.clientWidth, H = c.clientHeight
       if (!W || !H) { raf = requestAnimationFrame(loop); return } // not laid out (hidden): nothing to paint
@@ -174,7 +179,7 @@ export function Grow() {
       if (s.shook > 0) s.shook = Math.max(0, s.shook - dt * 1.2)
       const time = now / 1000
       const sceneT = fin ? Math.min(366, model.end + (now - s.endAt) / 1000 * 6) : undefined
-      const scene: SceneOpts = { t: sceneT ?? s.t, time, W, H, gy: v.gy, cx: v.x0, snow }
+      const scene: SceneOpts = { t: sceneT ?? s.t, time, W, H, gy: v.gy, cx: v.x0, wx }
       // the scenery: sky, sun, hills and ground
       meter.lap('logic')
       fitCanvas(sc, sg, W, H, gov.skyScale)
@@ -189,9 +194,12 @@ export function Grow() {
       drawFront(g, scene)
       s.fx.draw(g, W, H)
       meter.lap('front')
-      // frost is a CSS layer; only touch it when it changes
-      const fr = Math.round(snow * 60) / 100
-      if (fr !== shownFrost) { shownFrost = fr; frost.current!.style.opacity = String(fr) }
+      // the weather's veil (frost, rain haze, heat haze, fog) and the fog bank are CSS layers; only touch them when they change
+      const va = Math.round(wx.amt * VEIL[wx.kind] * 100) / 100
+      if (va > 0 && wx.kind !== shownKind) { shownKind = wx.kind; veil.current!.className = `veil ${wx.kind}` }
+      if (va !== shownVeil) { shownVeil = va; veil.current!.style.opacity = String(va) }
+      const fa = Math.round(wx.fog * 100) / 100
+      if (fa !== shownFog) { shownFog = fa; const el = fogbank.current!; el.style.opacity = String(fa); el.style.display = fa > 0 ? 'block' : 'none' }
       // the progress bar moves every frame without React; the HUD text re-renders once a day
       const bar = Math.round(((s.t - model.start) / span) * 2000) / 20
       if (bar !== shownBar) { shownBar = bar; barFill.current!.style.width = `${bar}%`; barSeed.current!.style.left = `${bar}%` }
@@ -233,7 +241,9 @@ export function Grow() {
   const tt = t >= model.end - 0.6 ? model.end : t
   const date = dateOf(data.year, tt)
   const r = data.repo
-  const [icon, seasonName] = season(tt)
+  const [icon, seasonName] = SEASON[seasonOf(tt)]
+  // in a quiet stretch the HUD says what the weather means
+  const quiet = gapAt(model.gaps, tt), spell = quiet ? WEATHER[kindOf(tt)] : null
   const dark = palette(tt).dusk > 0.45
   return (
     <div className={`grow ${dark ? 'dark' : ''} ${ended ? 'ended' : ''} ${lowFx ? 'lowfx' : ''}`} ref={scroller}>
@@ -242,13 +252,15 @@ export function Grow() {
         <canvas ref={canvas} className="tree" onPointerMove={onPointer} onPointerDown={onPointer} onPointerLeave={() => setTip(null)} />
         <div className="post" aria-hidden>
           <div className="vignette" />
-          <div className="frost" ref={frost} />
+          <div className="veil" ref={veil} />
+          <div className="fogbank" ref={fogbank}><i /><i /></div>
           <div className="grain" style={{ backgroundImage: grainTile() }} />
         </div>
         <div className="hud glass">
           <p className="kicker">{r ? r.fullName : `@${data.owner} · all public repos`}</p>
           <b>{fmtDate(date)}, {data.year}</b>
           <span><i>{icon} {seasonName}</i> {fmtNum(model.commitsBy(tt))} commits</span>
+          {quiet && spell && <span className="spell"><i>{spell.icon} {spell.name}</i> {quiet.len} quiet days</span>}
         </div>
         <div className="topbar">
           <SoundToggle />
@@ -305,7 +317,7 @@ const Track = memo(function Track({ data, model, moments, tops, trackVh, planted
           <li><b>🌸</b><span><strong>Flowers</strong> are releases.</span></li>
           <li><b>🐦</b><span><strong>Birds</strong> are {r ? 'people' : 'projects'} arriving.</span></li>
           <li><b>✨</b><span><strong>The golden fruit</strong> is the busiest day.</span></li>
-          <li><b>❄</b><span><strong>Snow</strong> falls when nothing is committed for a week or more.</span></li>
+          <li><b>🌦</b><span><strong>The weather turns</strong> when nothing is committed for a week or more: snow in winter, rain in spring, a dry spell in summer, fog in autumn.</span></li>
         </ul>
         <p className="scrollhint">Scroll to grow <span>↓</span></p>
       </section>
