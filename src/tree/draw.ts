@@ -1,7 +1,10 @@
 // Paints the tree as it stands on day `t`, in its meadow. Pure canvas 2D, so it also draws the share card.
-import type { TreeModel, Seg, Leaf } from './model'
-import { quad } from './model'
+// The wood is a handful of batched path fills (shadow, body, highlight); the leaves and blossoms are
+// pre-painted sprites (sprites.ts) stamped with drawImage, so a full crown stays cheap every frame.
+import type { TreeModel, Branch } from './model'
+import { FAM } from './model'
 import { drawBack, drawFront, drawGround, clamp01, hash, palette, mixc, rgb, type SceneOpts } from './scene'
+import * as SP from './sprites'
 
 export interface View { s: number; x0: number; gy: number }
 
@@ -18,20 +21,37 @@ export function fitBox(b: { minX: number; maxX: number; maxY: number }, W: numbe
   return { s, x0: xOff + W / 2 - s * (b.minX + b.maxX) / 2, gy: H * groundFrac }
 }
 
-/** How big the tree is on each day, for a camera that follows it as it grows. */
+// leaves and blossoms don't shrink with the tree as much as the wood does: a sapling's leaves are leaf-sized
+const LEAF_EXP = 0.3, WOOD_EXP = 0.45
+
+/** The view to use for tree-space positions on day t (hit tests, effects): the camera, scaled by how grown the tree is. */
+export function treeView(m: TreeModel, t: number, v: View): View {
+  return { s: v.s * m.scale(t), x0: v.x0, gy: v.gy }
+}
+
+/** How big the tree is on each day, in drawn units, for a camera that follows it as it grows. */
 export function boundsTimeline(m: TreeModel) {
   const n = Math.max(1, Math.ceil(m.end - m.start) + 3)
   const box = Array.from({ length: n }, () => ({ minX: -0.06, maxX: 0.06, maxY: 0 }))
-  const put = (t: number, x0: number, x1: number, y: number) => {
-    const i = Math.max(0, Math.min(n - 1, Math.ceil(t - m.start)))
-    const b = box[i]; b.minX = Math.min(b.minX, x0); b.maxX = Math.max(b.maxX, x1); b.maxY = Math.max(b.maxY, y)
+  const lam = new Float32Array(m.limbs.length)
+  let lr = 0
+  for (const l of m.leaves) lr = Math.max(lr, l.r)
+  for (let d = 0; d < n; d++) {
+    const t = m.start + d, b = box[d]
+    for (let i = 0; i < lam.length; i++) lam[i] = m.lam(i, t)
+    const put = (limb: number, x: number, y: number) => {
+      if (limb >= 0) { const L = m.limbs[limb], k = lam[limb]; x = L.ax + (x - L.ax) * k; y = L.ay + (y - L.ay) * k }
+      if (x < b.minX) b.minX = x
+      if (x > b.maxX) b.maxX = x
+      if (y > b.maxY) b.maxY = y
+    }
+    for (const br of m.branches) for (let i = 0; i < br.xs.length; i += 2) if (br.ts[i] <= t) put(br.limb, br.xs[i], br.ys[i])
+    for (const l of m.leaves) if (l.t <= t) put(l.limb, l.bx, l.by)
   }
-  for (const s of m.segs) put(s.t1, Math.min(s.x1, s.x2), Math.max(s.x1, s.x2), Math.max(s.y1, s.y2))
-  for (const l of m.leaves) put(l.t, l.x - l.r, l.x + l.r, l.y + l.r)
-  for (let i = 1; i < n; i++) { const a = box[i - 1], b = box[i]; b.minX = Math.min(a.minX, b.minX); b.maxX = Math.max(a.maxX, b.maxX); b.maxY = Math.max(a.maxY, b.maxY) }
   return (t: number) => {
     const b = box[Math.max(0, Math.min(n - 1, Math.floor(t - m.start)))]
-    return { minX: b.minX, maxX: b.maxX, maxY: Math.max(b.maxY, m.trunkAt(t) + 0.03) }
+    const G = m.scale(t), r = lr * Math.pow(G, LEAF_EXP)
+    return { minX: b.minX * G - r, maxX: b.maxX * G + r, maxY: Math.max(b.maxY, m.trunkAt(t) + 0.03) * G + r }
   }
 }
 
@@ -59,25 +79,11 @@ function bark(g: CanvasRenderingContext2D) {
 export const toPx = (v: View, x: number, y: number) => [v.x0 + x * v.s, v.gy - y * v.s] as const
 export const toTree = (v: View, px: number, py: number) => [(px - v.x0) / v.s, (v.gy - py) / v.s] as const
 
-function partial(s: Seg, p: number) {
-  // the first p of the quadratic curve, as a new quadratic (de Casteljau)
-  const cx = s.x1 + (s.cx - s.x1) * p, cy = s.y1 + (s.cy - s.y1) * p
-  const ex = quad(s.x1, s.cx, s.x2, p), ey = quad(s.y1, s.cy, s.y2, p)
-  return { cx, cy, ex, ey }
-}
-
 /** How snowy it is on day t: 1 inside a long quiet stretch, easing in and out over two days. */
 export function snowAt(m: TreeModel, t: number) {
   let s = 0
   for (const gp of m.gaps) s = Math.max(s, clamp01((t - gp.t0) / 2) * clamp01((gp.t1 - t) / 2))
   return s
-}
-
-const order = new WeakMap<TreeModel, Leaf[]>()
-const backToFront = (m: TreeModel) => {
-  let o = order.get(m)
-  if (!o) { o = [...m.leaves].sort((a, b) => a.light - b.light); order.set(m, o) }
-  return o
 }
 
 export interface DrawOpts {
@@ -86,23 +92,25 @@ export interface DrawOpts {
   /** Freeze the wind and the weather (for the share card). */ still?: boolean
   /** Paint the sky and seasons as if it were this day (the card uses a golden evening). */ sceneT?: number
   /** Extra wind, from scrolling fast or a tap on the tree. */ gust?: number
+  /** 0..1, default 1: lower skips some hidden detail (back leaves, bark grain) when frames run long. */ quality?: number
 }
+
+// scratch buffers for one branch's points, reused every frame
+let PX = new Float32Array(64), PY = new Float32Array(64), PR = new Float32Array(64), trunkR = new Float32Array(64), lamNow = new Float32Array(16)
+// the trunk's on-screen centre line and radius, for branches to find their way out of it
+let TX = new Float32Array(64), TY = new Float32Array(64), TW = new Float32Array(64)
+type RGBc = [number, number, number]
+const smooth = (x: number) => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x)
 
 export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W: number, H: number, v: View, o: DrawOpts = {}) {
   const time = o.time ?? 0
   const st = o.sceneT ?? t
   const still = o.still || o.time === undefined
+  const quality = o.quality ?? 1
   const snow = o.snow === false ? 0 : snowAt(m, t)
   const pal = palette(st)
   const scene: SceneOpts = { t: st, time, W, H, gy: v.gy, cx: v.x0, snow, still }
   if (o.background !== false) { drawBack(g, scene); drawGround(g, scene) }
-
-  // wind: the higher up, the more it moves
-  const gust = 0.6 + 0.4 * Math.sin(time * 0.45) + 0.25 * Math.sin(time * 1.3) + (o.gust ?? 0) * 3
-  const wx = (y: number) => still ? 0 : 0.006 * gust * y * y * Math.sin(time * 1.5 + y * 3.1)
-  const P = (x: number, y: number) => toPx(v, x + wx(y), y)
-  const dim = pal.dusk * 0.4
-  const f = clamp01(st / 366), sunLeft = f < 0.5
 
   const plant = o.plant ?? 1
   const LAND = 0.28
@@ -139,134 +147,217 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   }
   if (sprout <= 0) { if (o.background !== false) drawFront(g, scene); return }
 
-  // trunk: a tapered, shaded column up to today's height, flaring into roots
-  const th = m.trunkAt(t) * ease, tw = m.trunkWidth(t) * (0.3 + 0.7 * ease)
-  const bendX = (h: number) => 0.025 * Math.sin(h * 5.3) + 0.012 * Math.sin(h * 13.1)
-  const halfW = (h: number) => tw * (1 - 0.78 * (h / Math.max(th, 0.001))) + 0.003 + tw * 1.4 * Math.exp(-h / 0.025)
-  const barkC = mixc([108, 74, 50], [40, 30, 45], dim)
-  const barkLight = mixc(mixc([168, 122, 82], [255, 190, 130], pal.dusk * 0.5), [60, 50, 70], dim * 0.5)
-  const barkDark = mixc([66, 44, 30], [25, 20, 35], dim)
-  const N = 28
-  const left: [number, number][] = [], right: [number, number][] = []
-  for (let i = 0; i <= N; i++) {
-    const h = (th * i) / N, w = halfW(h)
-    left.push(P(bendX(h) - w, h) as [number, number]); right.push(P(bendX(h) + w, h) as [number, number])
+  // everything on a limb moves out with it as it lengthens through the year
+  m.pose(t)
+  if (lamNow.length < m.limbs.length) lamNow = new Float32Array(m.limbs.length)
+  for (let i = 0; i < m.limbs.length; i++) lamNow[i] = m.lam(i, t)
+  // scale: the whole tree grows; wood thickens a little slower, leaves stay leaf-sized
+  const G = m.scale(t) * (0.3 + 0.7 * ease)
+  const S = v.s * G
+  const thick = v.s * Math.pow(G, WOOD_EXP) * (0.4 + 0.6 * ease)
+  const leafK = v.s * Math.pow(G, LEAF_EXP)
+  // wind: the higher up, the more it moves
+  const gust = 0.6 + 0.4 * Math.sin(time * 0.45) + 0.25 * Math.sin(time * 1.3) + (o.gust ?? 0) * 3
+  const windA = still ? 0 : 0.0055 * gust
+  const wph = time * 1.5
+  const wx = (y: number) => windA * y * y * Math.sin(wph + y * 3.1)
+  const X = (x: number, y: number) => v.x0 + (x + wx(y)) * S
+  const Y = (y: number) => v.gy - y * S
+
+  // light: the sun crosses the sky over the year, so the lit side swings from left to right
+  const f = clamp01(st / 366)
+  const sunR = smooth((f - 0.3) / 0.4)
+  const [lx, ly] = (() => { const x = -0.8 + 1.6 * sunR, y = -1, l = Math.hypot(x, y); return [x / l, y / l] })()
+  const dim = pal.dusk * 0.4
+  const tint: SP.Tint = { dim: dim * 0.75, snow }
+
+  // wood colours for today
+  const warm = mixc([255, 190, 130], [255, 255, 255], 1 - pal.dusk * 0.6)
+  let body = mixc([112, 80, 56], [42, 32, 50], dim)
+  let shadow = mixc([50, 34, 28], [22, 18, 34], dim)
+  let light = mixc(mixc([182, 140, 98], warm, 0.25), [74, 60, 84], dim * 0.7)
+  body = mixc(body, pal.horizon, 0.07); shadow = mixc(shadow, pal.top, 0.08)
+  if (snow) { body = mixc(body, [196, 202, 214], snow * 0.18); light = mixc(light, [236, 240, 248], snow * 0.3) }
+  const inner = mixc(body, shadow, 0.35)
+
+  // how much of each week has grown in, as commits: that flow is what thickens the wood below it
+  const U = m.units, flow = new Float32Array(U.length)
+  let all = 0
+  for (let i = 0; i < U.length; i++) { const u = U[i]; flow[i] = u.commits * smooth((t - u.t0) / u.grow); all += flow[i] }
+  const k = m.style.trunkR / Math.sqrt(m.total)
+  const RMIN = 0.0016
+  const base = new Float32Array(m.branches.length)
+  const bs = m.branches
+  // the trunk carries everything that grows above each point of it, plus a little for its own leader
+  const trunk = bs[0], NT = trunk.xs.length
+  const above = new Float32Array(NT)
+  for (let bi = 1; bi < bs.length; bi++) {
+    const b = bs[bi]
+    if (b.kind !== 1 || b.parent !== 0) continue
+    let fl = 0
+    for (let i = b.u0; i < b.u1; i++) fl += flow[i]
+    above[b.at] += fl
   }
-  g.beginPath()
-  left.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)))
-  for (let i = N; i >= 0; i--) g.lineTo(right[i][0], right[i][1])
-  g.closePath()
-  const gw = halfW(th * 0.3) * v.s
-  const shade = g.createLinearGradient(bx0 - gw, 0, bx0 + gw, 0)
-  shade.addColorStop(0, rgb(sunLeft ? barkLight : barkDark)); shade.addColorStop(0.45, rgb(barkC)); shade.addColorStop(1, rgb(sunLeft ? barkDark : barkLight))
-  g.fillStyle = shade; g.fill()
-  // bark grain
-  if (tw * v.s > 4) {
-    g.save(); g.clip()
-    const pat = bark(g)
-    if (pat) { pat.setTransform(new DOMMatrix().translate(bx0, by0).scale(Math.max(0.5, tw * v.s / 22), Math.max(0.6, tw * v.s / 18))); g.globalAlpha = 0.55; g.fillStyle = pat; g.fillRect(bx0 - gw * 3, by0 - th * v.s - 20, gw * 6, th * v.s + 40); g.globalAlpha = 1 }
-    // rim light from the sun's side
-    const rim = g.createLinearGradient(bx0 - gw, 0, bx0 + gw, 0)
-    const rc = `rgba(255,${200 - pal.dusk * 40},${140 - pal.dusk * 40},`
-    if (sunLeft) { rim.addColorStop(0, rc + '.45)'); rim.addColorStop(0.25, rc + '0)'); rim.addColorStop(1, rc + '0)') } else { rim.addColorStop(0, rc + '0)'); rim.addColorStop(0.75, rc + '0)'); rim.addColorStop(1, rc + '.45)') }
-    g.fillStyle = rim; g.fillRect(bx0 - gw * 3, by0 - th * v.s - 20, gw * 6, th * v.s + 40)
-    g.strokeStyle = rgb(barkDark, 0.35); g.lineWidth = Math.max(1, tw * v.s * 0.12)
-    for (let k = 0; k < 5; k++) {
-      const off = (k / 4 - 0.5) * 1.4
-      g.beginPath()
-      for (let i = 0; i <= N; i++) { const h = (th * i) / N; const [x, y] = P(bendX(h) + off * halfW(h) + 0.002 * Math.sin(h * 40 + k), h); if (i) g.lineTo(x, y); else g.moveTo(x, y) }
-      g.stroke()
-    }
+  if (trunkR.length < NT) trunkR = new Float32Array(NT)
+  const TR = trunkR
+  const sapR = m.style.trunkR * (0.14 + 0.5 * m.sapling.size)
+  {
+    let acc = all * 0.06
+    for (let i = NT - 1; i >= 0; i--) { acc += above[i]; TR[i] = Math.max(sapR * (1 - 0.5 * i / NT), k * Math.sqrt(acc)) }
+    // smooth the steps where limbs leave
+    for (let pass = 0; pass < 3; pass++) for (let i = 1; i < NT - 1; i++) TR[i] = Math.max(TR[i + 1], (TR[i - 1] + TR[i] * 2 + TR[i + 1]) / 4)
+    for (let i = 0; i < NT; i++) TR[i] *= trunk.taper[i]
+  }
+
+  // the trunk's contact with the ground
+  {
+    const r0 = TR[0] * thick
+    const sx = bx0, sy = by0
+    const sh = g.createRadialGradient(sx, sy, 0, sx, sy, r0 * 4 + 6)
+    sh.addColorStop(0, `rgba(25,20,18,${0.35 * (1 - snow * 0.5)})`); sh.addColorStop(1, 'rgba(25,20,18,0)')
+    g.save(); g.translate(sx, sy); g.scale(1, 0.3); g.translate(-sx, -sy)
+    g.fillStyle = sh; g.beginPath(); g.arc(sx, sy, r0 * 4 + 6, 0, Math.PI * 2); g.fill()
     g.restore()
   }
 
-  // two baby leaves at the tip, so a sapling looks like one
-  {
-    const [px, py] = P(bendX(th), th)
-    const r = Math.max(6, 0.022 * v.s) * ease
-    const c = `hsl(105, 58%, ${46 * (1 - dim)}%)`
-    leafShape(g, px - r * 0.85, py - r * 0.3, r, -0.45 - (1 - ease) * 0.8, c)
-    leafShape(g, px + r * 0.85, py - r * 0.4, r, Math.PI + 0.55 + (1 - ease) * 0.8, c)
+  // the wood, as three batched layers: a dark silhouette, the body, and the lit edge
+  // limbs reaching away from us go behind the trunk, the rest in front of it
+  const back = woodSet(snow), front = woodSet(snow), pTrunk = new Path2D()
+  let trunkTopX = bx0, trunkTopY = by0, nT = 0
+  for (let bi = 0; bi < bs.length; bi++) {
+    const b = bs[bi]
+    // base radius from the commits flowing through it
+    let r: number
+    if (b.kind === 0) r = TR[0]
+    else if (b.kind === 4) r = TR[0] * 0.5 * Math.sqrt(b.share / 0.2)
+    else {
+      let fl = 0
+      for (let i = b.u0; i < b.u1; i++) fl += flow[i]
+      r = Math.max(RMIN, k * Math.sqrt(fl * b.share))
+      r = Math.min(r, (b.parent === 0 ? TR[b.at] : base[b.parent] * bs[b.parent].taper[b.at]) * 0.85)
+    }
+    base[bi] = r
+    // how far it has grown
+    const n = b.xs.length
+    if (t < b.ts[0]) continue
+    let end = 0
+    while (end < n - 1 && b.ts[end + 1] <= t) end++
+    let fr = 0
+    if (end < n - 1) { const d = b.ts[end + 1] - b.ts[end]; fr = d > 0 ? clamp01((t - b.ts[end]) / d) : 1 }
+    let cnt = 0
+    if (PX.length < n + 2) { PX = new Float32Array(n + 8); PY = new Float32Array(n + 8); PR = new Float32Array(n + 8) }
+    const lb = b.limb >= 0 ? m.limbs[b.limb] : null, lk = lb ? lamNow[b.limb] : 1
+    const ax = lb ? lb.ax : 0, ay = lb ? lb.ay : 0
+    for (let i = 0; i <= end; i++) {
+      const x = ax + (b.xs[i] - ax) * lk, y = ay + (b.ys[i] - ay) * lk
+      PX[cnt] = X(x, y); PY[cnt] = Y(y); PR[cnt] = (b.kind === 0 ? TR[i] : r * b.taper[i]) * thick; cnt++
+    }
+    if (end < n - 1 && fr > 0) {
+      const x0 = b.xs[end] + (b.xs[end + 1] - b.xs[end]) * fr, y0 = b.ys[end] + (b.ys[end + 1] - b.ys[end]) * fr
+      const x = ax + (x0 - ax) * lk, y = ay + (y0 - ay) * lk
+      PX[cnt] = X(x, y); PY[cnt] = Y(y); PR[cnt] = (b.kind === 0 ? TR[end] : r * b.taper[end]) * thick * 0.5; cnt++
+    } else if (end < n - 1) PR[cnt - 1] *= 0.5
+    if (cnt < 2) continue
+    if (b.kind === 0) {
+      trunkTopX = PX[cnt - 1]; trunkTopY = PY[cnt - 1]
+      if (TX.length < cnt) { TX = new Float32Array(cnt + 8); TY = new Float32Array(cnt + 8); TW = new Float32Array(cnt + 8) }
+      for (let i = 0; i < cnt; i++) { TX[i] = PX[i]; TY[i] = PY[i]; TW[i] = PR[i] }
+      nT = cnt
+    }
+    // the trunk and its roots are painted as one shaded column (below); branches are tubes
+    if (b.kind === 0 || b.kind === 4) { tubeOutline(pTrunk, cnt, 1); continue }
+    // a branch flares a little where it leaves its parent
+    PR[0] *= 1.25
+    // the part of a branch inside its parent gets no shading of its own
+    let skip = 0
+    if (b.parent === 0) {
+      while (skip < cnt - 2 && nT > 1 && PY[skip] > TY[nT - 1]) {
+        let j = 0
+        while (j < nT - 1 && TY[j + 1] > PY[skip]) j++
+        if (Math.abs(PX[skip] - TX[j]) > TW[j] * 0.92) break
+        skip++
+      }
+    } else {
+      const pr = base[b.parent] * bs[b.parent].taper[b.at] * thick
+      while (skip < cnt - 2 && Math.hypot(PX[skip] - PX[0], PY[skip] - PY[0]) < pr * 1.05) skip++
+    }
+    const w = b.z < -0.2 ? back : front
+    // a limb in front of the trunk comes out of its bark rather than being drawn across it
+    addTube(b, cnt, w.shadow, b.kind >= 2 ? w.inner : w.body, w.light, w.snow, lx, ly, skip, w === front && b.parent === 0 ? Math.max(0, skip - 1) : 0)
+  }
+  const paintWood = (w: WoodSet) => {
+    g.fillStyle = rgb(shadow); g.fill(w.shadow)
+    g.fillStyle = rgb(inner); g.fill(w.inner)
+    g.fillStyle = rgb(body); g.fill(w.body)
+    g.fillStyle = rgb(light, 0.85); g.fill(w.light)
+    if (w.snow) { g.fillStyle = `rgba(246,249,255,${0.92 * snow})`; g.fill(w.snow) }
   }
 
-  // branches, growing in over their week
-  const snowC = 'rgba(250,252,255,'
-  for (const s of m.segs) {
-    if (t <= s.t0) continue
-    const p = Math.min(1, (t - s.t0) / (s.t1 - s.t0))
-    const { cx, cy, ex, ey } = partial(s, p)
-    const [ax, ay] = P(s.x1, s.y1), [bx, by] = P(cx, cy), [qx, qy] = P(ex, ey)
-    const lw = Math.max(1.2, (s.w1 + (s.w2 - s.w1) * p * 0.5) * v.s)
-    g.lineCap = 'round'
-    g.strokeStyle = rgb(barkDark); g.lineWidth = lw
-    g.beginPath(); g.moveTo(ax, ay); g.quadraticCurveTo(bx, by, qx, qy); g.stroke()
-    if (lw > 2.5) {
-      g.strokeStyle = rgb(barkC); g.lineWidth = lw * 0.55
-      g.beginPath(); g.moveTo(ax, ay - lw * 0.15); g.quadraticCurveTo(bx, by - lw * 0.2, qx, qy - lw * 0.1); g.stroke()
-    }
-    if (snow > 0.05 && lw > 1.5) {
-      g.strokeStyle = snowC + snow * 0.9 + ')'; g.lineWidth = Math.max(1, lw * 0.45)
-      g.beginPath(); g.moveTo(ax, ay - lw * 0.45); g.quadraticCurveTo(bx, by - lw * 0.5, qx, qy - lw * 0.4); g.stroke()
+  // back to front: the far side of the crown, the limbs behind the trunk, the shaded leaves,
+  // the trunk, the limbs in front of it, then the lit leaves
+  const now = drawLeaves(g, m, t, st, leafK, S, X, Y, tint, sunR, time, still, quality, snow, 0)
+  paintWood(back)
+  drawLeaves(g, m, t, st, leafK, S, X, Y, tint, sunR, time, still, quality, snow, 1)
+  // the trunk: lit on the sun's side, with bark grain and the crown's shade near the top
+  if (nT > 1) {
+    const j = Math.min(nT - 1, Math.floor(nT * 0.25))
+    const cx = TX[j], w = Math.max(2, TW[j] * 1.05)
+    const gr = g.createLinearGradient(cx - w, 0, cx + w, 0)
+    const sunLeft = lx < 0
+    const stops: [number, RGBc][] = [[0, mixc(light, body, 0.35)], [0.22, light], [0.5, body], [0.8, mixc(body, shadow, 0.55)], [1, shadow]]
+    for (const [u, c] of stops) gr.addColorStop(sunLeft ? u : 1 - u, rgb(c))
+    g.fillStyle = gr; g.fill(pTrunk)
+    if (quality > 0.4 && TW[0] > 3) {
+      g.save(); g.clip(pTrunk)
+      const pat = bark(g)
+      const tw = TW[j]
+      if (pat) { pat.setTransform(new DOMMatrix().translate(bx0, by0).scale(Math.max(0.4, tw / 26), Math.max(0.5, tw / 20))); g.globalAlpha = 0.45; g.fillStyle = pat; g.fillRect(bx0 - tw * 8, trunkTopY - tw * 2, tw * 16 + Math.abs(trunkTopX - bx0), by0 - trunkTopY + tw * 4); g.globalAlpha = 1 }
+      const sh = g.createLinearGradient(0, trunkTopY, 0, by0)
+      sh.addColorStop(0, rgb(shadow, 0.6)); sh.addColorStop(0.45, rgb(shadow, 0.15)); sh.addColorStop(0.85, rgb(shadow, 0)); sh.addColorStop(1, rgb(shadow, 0.4))
+      g.fillStyle = sh; g.fillRect(Math.min(bx0, trunkTopX) - tw * 8, trunkTopY - 2, tw * 16 + Math.abs(trunkTopX - bx0), by0 - trunkTopY + 6)
+      g.restore()
     }
   }
+  paintWood(front)
 
-  // leaves pop in on their day, darker ones first so the canopy has depth
-  const turn = 0.8 * clamp01((st - 262) / 55)
-  for (const l of backToFront(m)) {
-    if (t < l.t) continue
-    const age = t - l.t
-    const pop = Math.min(1, age / 1.5)
-    const k = pop < 1 ? 1 + 2.7 * Math.pow(pop - 1, 3) + 1.7 * Math.pow(pop - 1, 2) : 1 // ease out, with a little overshoot
-    const seedA = hash(l.a * 1000)
-    const flutter = still ? 0 : 0.003 * Math.sin(time * 3 + seedA * 30) * l.y
-    const [px, py] = P(l.x + flutter, l.y)
-    const r = l.r * v.s * Math.max(0, k)
-    if (r < 0.4) continue
-    let hue = l.hue, sat = 52, li = l.light
-    if (seedA < turn) { hue = 8 + hash(l.a * 77) * 40; sat = 72; li = 44 + hash(l.a * 31) * 12 }
-    if (snow) { sat *= 1 - snow * 0.6; li += snow * 14 }
-    li *= 1 - dim
-    leafShape(g, px, py, r, l.a, `hsl(${hue}, ${sat}%, ${li}%)`, r > 4 ? `hsla(${hue}, ${sat}%, ${Math.min(90, li + 22)}%, .55)` : undefined, r > 2.5 ? `hsla(${hue - 8}, ${sat + 10}%, ${Math.min(92, li + 16)}%, .5)` : undefined)
-    if (!still && age < 0.9 && seedA < 0.35) sparkle(g, px, py - r, (1 - age / 0.9) * 0.9, r * 1.6)
+  // two baby leaves at the tip, until the first real ones arrive
+  if (now === 0) {
+    const r = Math.max(5, 0.02 * leafK) * ease
+    const c = `hsl(100, 56%, ${44 * (1 - dim)}%)`
+    babyLeaf(g, trunkTopX - r * 0.85, trunkTopY - r * 0.3, r, -0.45 - (1 - ease) * 0.8, c)
+    babyLeaf(g, trunkTopX + r * 0.85, trunkTopY - r * 0.4, r, Math.PI + 0.55 + (1 - ease) * 0.8, c)
   }
+  drawLeaves(g, m, t, st, leafK, S, X, Y, tint, sunR, time, still, quality, snow, 2)
 
   // flowers: releases
-  for (const fl of m.flowers) {
-    if (t < fl.t) continue
-    const age = t - fl.t
-    const pop = Math.min(1, age / 2)
-    const [px, py] = P(fl.x, fl.y)
-    const r = Math.max(3.5, 0.012 * v.s) * (pop < 1 ? Math.sin(pop * Math.PI * 0.6) / Math.sin(Math.PI * 0.6) : 1)
-    if (age < 1.5 && !still) {
-      const gl = g.createRadialGradient(px, py, 0, px, py, r * 4)
-      gl.addColorStop(0, `rgba(255,220,240,${0.7 * (1 - age / 1.5)})`); gl.addColorStop(1, 'rgba(255,220,240,0)')
-      g.fillStyle = gl; g.beginPath(); g.arc(px, py, r * 4, 0, Math.PI * 2); g.fill()
+  {
+    const atlas = SP.blossoms(tint), glow = SP.glowSprite(), C = SP.BLOSSOM_CELL
+    for (const fl of m.flowers) {
+      if (t < fl.t) continue
+      const age = t - fl.t
+      const pop = Math.min(1, age / Math.max(0.2, Math.min(2, (m.end - m.start) / 30)))
+      const kk = pop < 1 ? Math.sin(pop * Math.PI * 0.6) / Math.sin(Math.PI * 0.6) : 1
+      const r = Math.max(4, 0.014 * leafK) * kk
+      if (r < 0.5) continue
+      const px = X(fl.x, fl.y), py = Y(fl.y)
+      if (age < 1.5 && !still) { g.globalAlpha = 0.8 * (1 - age / 1.5); g.drawImage(glow, px - r * 4, py - r * 4, r * 8, r * 8); g.globalAlpha = 1 }
+      const d = (r * 2) / 0.8
+      g.drawImage(atlas, fl.v * C, 0, C, C, px - d / 2, py - d / 2, d, d)
     }
-    const rot = hash(fl.x * 999) * 6
-    g.fillStyle = rgb(mixc([255, 214, 230], [120, 90, 140], dim))
-    for (let k = 0; k < 5; k++) {
-      const a = rot + (k / 5) * Math.PI * 2
-      g.beginPath(); g.ellipse(px + Math.cos(a) * r * 0.62, py + Math.sin(a) * r * 0.62, r * 0.62, r * 0.42, a, 0, Math.PI * 2); g.fill()
-    }
-    g.fillStyle = rgb(mixc([255, 240, 246], [150, 120, 170], dim))
-    for (let k = 0; k < 5; k++) { const a = rot + (k / 5) * Math.PI * 2; g.beginPath(); g.arc(px + Math.cos(a) * r * 0.45, py + Math.sin(a) * r * 0.45 - r * 0.08, r * 0.2, 0, Math.PI * 2); g.fill() }
-    g.fillStyle = '#ffc93c'; g.beginPath(); g.arc(px, py, r * 0.28, 0, Math.PI * 2); g.fill()
   }
 
   // the golden fruit: the busiest day
   if (m.fruit && t >= m.fruit.t) {
-    const [px, py] = P(m.fruit.x, m.fruit.y)
+    const px = X(m.fruit.x, m.fruit.y), py = Y(m.fruit.y)
     const pulse = still ? 1 : 1 + 0.12 * Math.sin(time * 2.4)
-    const r = Math.max(7, 0.024 * v.s) * Math.min(1, (t - m.fruit.t) / 2 + 0.2)
-    const glow = g.createRadialGradient(px, py, r * 0.3, px, py, r * 3.4 * pulse)
-    glow.addColorStop(0, 'rgba(255,215,90,.8)'); glow.addColorStop(1, 'rgba(255,215,90,0)')
-    g.fillStyle = glow; g.beginPath(); g.arc(px, py, r * 3.4 * pulse, 0, Math.PI * 2); g.fill()
+    const r = Math.max(7, 0.024 * leafK) * Math.min(1, (t - m.fruit.t) / 2 + 0.2)
+    g.globalAlpha = 0.85; g.drawImage(SP.glowSprite(), px - r * 3.4 * pulse, py - r * 3.4 * pulse, r * 6.8 * pulse, r * 6.8 * pulse); g.globalAlpha = 1
     g.strokeStyle = '#5a3d22'; g.lineWidth = Math.max(1.5, r * 0.18); g.lineCap = 'round'
     g.beginPath(); g.moveTo(px, py - r * 0.8); g.quadraticCurveTo(px + r * 0.1, py - r * 1.3, px + r * 0.25, py - r * 1.6); g.stroke()
-    leafShape(g, px + r * 0.75, py - r * 1.3, r * 0.6, -0.4, '#58a63c')
-    const body = g.createRadialGradient(px - r * 0.35, py - r * 0.35, r * 0.1, px, py, r)
-    body.addColorStop(0, '#fff3a8'); body.addColorStop(0.35, '#ffcc2e'); body.addColorStop(1, '#e08a0c')
-    g.fillStyle = body; g.beginPath(); g.arc(px, py, r, 0, Math.PI * 2); g.fill()
+    babyLeaf(g, px + r * 0.75, py - r * 1.3, r * 0.6, -0.4, '#58a63c')
+    const bodyG = g.createRadialGradient(px - r * 0.35, py - r * 0.35, r * 0.1, px, py, r)
+    bodyG.addColorStop(0, '#fff3a8'); bodyG.addColorStop(0.35, '#ffcc2e'); bodyG.addColorStop(1, '#e08a0c')
+    g.fillStyle = bodyG; g.beginPath(); g.arc(px, py, r, 0, Math.PI * 2); g.fill()
     if (!still) sparkle(g, px + r * 0.9 * Math.cos(time), py - r * 0.9 * Math.abs(Math.sin(time * 0.7)), 0.6 + 0.4 * Math.sin(time * 3), r * 0.9)
   }
 
@@ -275,9 +366,9 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     if (t < b.t) continue
     const fly = Math.min(1, (t - b.t) / 3)
     const e = 1 - Math.pow(1 - fly, 2)
-    const [tx, ty] = P(b.x, b.y)
+    const tx = X(b.x, b.y), ty = Y(b.y)
     const sx = tx + (1 - e) * (b.flip ? -1 : 1) * W * 0.3, sy = ty - (1 - e) * H * 0.25 - Math.sin(e * Math.PI) * H * 0.05
-    const r = Math.max(5.5, 0.017 * v.s)
+    const r = Math.max(5.5, 0.017 * leafK)
     const flap = fly < 1 ? Math.sin(time * 22 + b.t) : 0
     const bob = !still && fly >= 1 ? Math.abs(Math.sin(time * 1.3 + b.t)) * r * 0.12 : 0
     g.save(); g.translate(sx, sy - bob); if (b.flip) g.scale(-1, 1)
@@ -303,18 +394,114 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   if (o.background !== false) drawFront(g, scene)
 }
 
+/** Add one branch (its points are in PX/PY/PR) to the batched wood paths. */
+function addTube(b: Branch, n: number, pShadow: Path2D, pBody: Path2D, pLight: Path2D, pSnow: Path2D | null, lx: number, ly: number, skip: number, from = 0) {
+  tubeOutline(pShadow, n, 1, from)
+  // too thin to shade: a dark line is all a twig needs
+  let maxR = 0
+  for (let i = 0; i < n; i++) maxR = Math.max(maxR, PR[i])
+  if (maxR < 1.1) return
+  // the body sits toward the light, leaving a dark rim on the shaded side
+  band(pBody, n, lx, ly, 0.92, -0.45, false, Math.max(0, skip - 1))
+  if (maxR > 1.6) band(pLight, n, lx, ly, 0.78, 0.3, false, skip)
+  if (pSnow && b.kind !== 4 && maxR > 1.2) band(pSnow, n, 0, -1, 1.12, 0.45, true, skip)
+}
+
+function tubeOutline(p: Path2D, n: number, w: number, from = 0) {
+  for (let i = from; i < n; i++) {
+    const [nx, ny] = normal(i, n)
+    const x = PX[i] + nx * PR[i] * w, y = PY[i] + ny * PR[i] * w
+    if (i > from) p.lineTo(x, y); else p.moveTo(x, y)
+  }
+  for (let i = n - 1; i >= from; i--) {
+    const [nx, ny] = normal(i, n)
+    p.lineTo(PX[i] - nx * PR[i] * w, PY[i] - ny * PR[i] * w)
+  }
+  p.closePath()
+}
+
+/** A strip along the branch between two offsets (in radii) on the side facing (lx, ly). */
+function band(p: Path2D, n: number, lx: number, ly: number, a: number, b: number, flatOnly = false, from = 0) {
+  let started = false
+  const outer: number[] = []
+  for (let i = from; i < n; i++) {
+    let [nx, ny] = normal(i, n)
+    if (nx * lx + ny * ly < 0) { nx = -nx; ny = -ny }
+    if (flatOnly && Math.abs(nx) > 0.75) { if (started) break; continue }
+    const x = PX[i] + nx * PR[i] * a, y = PY[i] + ny * PR[i] * a
+    if (started) p.lineTo(x, y); else { p.moveTo(x, y); started = true }
+    outer.push(i, nx, ny)
+  }
+  if (!started) return
+  for (let j = outer.length - 3; j >= 0; j -= 3) {
+    const i = outer[j], nx = outer[j + 1], ny = outer[j + 2]
+    p.lineTo(PX[i] + nx * PR[i] * b, PY[i] + ny * PR[i] * b)
+  }
+  p.closePath()
+}
+
+function normal(i: number, n: number): [number, number] {
+  const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1)
+  let tx = PX[b] - PX[a], ty = PY[b] - PY[a]
+  const l = Math.hypot(tx, ty) || 1
+  tx /= l; ty /= l
+  return [-ty, tx]
+}
+
+interface WoodSet { shadow: Path2D; body: Path2D; inner: Path2D; light: Path2D; snow: Path2D | null }
+function woodSet(snow: number): WoodSet {
+  return { shadow: new Path2D(), body: new Path2D(), inner: new Path2D(), light: new Path2D(), snow: snow > 0.02 ? new Path2D() : null }
+}
+
+/** Stamp the leaf clumps of one layer: 0 the far side of the crown, 1 the shaded ones in the middle, 2 the lit ones in front. Returns how many showed (all layers). */
+function drawLeaves(g: CanvasRenderingContext2D, m: TreeModel, t: number, st: number, leafK: number, S: number, X: (x: number, y: number) => number, Y: (y: number) => number, tint: SP.Tint, sunR: number, time: number, still: boolean, quality: number, snow: number, layer: 0 | 1 | 2) {
+  const style = m.style
+  const form: SP.Form = style.kind === 'evergreen' ? 'needle' : style.kind === 'willow' ? 'weep' : 'broad'
+  const turn = style.autumn.length ? 0.86 * clamp01((st - 258) / 62) : 0
+  const C = SP.CELL, scaleK = 1 / SP.CLUMP_R
+  const atlases: (HTMLCanvasElement | undefined)[] = []
+  const caps = snow > 0.05 ? SP.snowCaps(tint) : null
+  let shown = 0
+  const fl = still ? 0 : 0.0028
+  // a leaf takes a day and a half to open, less in a year of only a few days
+  const popDur = Math.max(0.15, Math.min(1.5, (m.end - m.start) / 40))
+  for (const l of m.order) {
+    if (t < l.t) continue
+    shown++
+    const shade = l.sl + (l.sr - l.sl) * sunR
+    const row = Math.min(SP.SHADES - 1, Math.floor(shade * SP.SHADES))
+    if ((l.d < -0.3 ? 0 : row <= 1 ? 1 : 2) !== layer) continue
+    if (layer === 0 && quality < 1 && l.h1 > 0.65 + 0.35 * quality) continue
+    const age = t - l.t
+    const pop = Math.min(1, age / popDur)
+    const k = pop < 1 ? 1 + 2.7 * Math.pow(pop - 1, 3) + 1.7 * Math.pow(pop - 1, 2) : 1 // ease out, with a little overshoot
+    const rr = l.r * leafK * Math.max(0, k)
+    if (rr < 0.6) continue
+    // fresh growth is lime, it darkens as it matures, and turns in autumn
+    let fam = style.greens[Math.floor(l.h1 * style.greens.length)]
+    if (age < 9 && style.kind !== 'evergreen') fam = age < 4 ? FAM.lime : (l.h1 < 0.5 ? FAM.lime : fam)
+    if (l.h2 < turn) fam = style.autumn[Math.floor(l.h1 * 7) % style.autumn.length]
+    const atlas = atlases[fam] ?? (atlases[fam] = SP.leaves(fam, form, tint))
+    const flutter = fl * Math.sin(time * 2.3 + l.h1 * 40) * l.y
+    const px = X(l.x + flutter, l.y), py = Y(l.y)
+    const d = C * rr * scaleK
+    g.drawImage(atlas, l.v * C, row * C, C, C, px - d / 2, py - d / 2, d, d)
+    if (caps && row >= 2) { g.globalAlpha = snow; g.drawImage(caps, l.v * C, 0, C, C, px - d / 2, py - d / 2, d, d); g.globalAlpha = 1 }
+    if (!still && age < 0.9 && l.h1 < 0.3) sparkle(g, px, py - rr, (1 - age / 0.9) * 0.9, rr * 0.8)
+  }
+  void S
+  return shown
+}
+
 function hexRGB(c: string): [number, number, number] { return [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) as [number, number, number] }
 
-/** A pointed leaf with a midrib. */
-function leafShape(g: CanvasRenderingContext2D, x: number, y: number, r: number, a: number, fill: string, rib?: string, sheen?: string) {
+/** A single pointed leaf. */
+function babyLeaf(g: CanvasRenderingContext2D, x: number, y: number, r: number, a: number, fill: string) {
   const c = Math.cos(a), s = Math.sin(a)
   const p = (u: number, w: number) => [x + u * c - w * s, y + u * s + w * c] as const
   const [x0, y0] = p(-r, 0), [x1, y1] = p(r, 0), [ua, va] = p(0, -r * 0.62), [ub, vb] = p(0, r * 0.62)
   g.fillStyle = fill
   g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo(ua, va, x1, y1); g.quadraticCurveTo(ub, vb, x0, y0); g.fill()
-  // the half that catches the light
-  if (sheen) { g.fillStyle = sheen; g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo(ua, va, x1, y1); g.closePath(); g.fill() }
-  if (rib) { g.strokeStyle = rib; g.lineWidth = Math.max(0.6, r * 0.09); g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke() }
 }
 
 function sparkle(g: CanvasRenderingContext2D, x: number, y: number, a: number, s: number) {
@@ -336,6 +523,3 @@ function seed(g: CanvasRenderingContext2D, x: number, y: number, spin: number) {
   g.fillStyle = 'rgba(255,240,210,.6)'; g.beginPath(); g.ellipse(-2, -4, 2, 4, 0.3, 0, Math.PI * 2); g.fill()
   g.restore()
 }
-
-/** The view the tree is actually drawn in, for hit tests and effects. The camera view, until the tree scales itself. */
-export const treeView = (_m: TreeModel, _t: number, v: View): View => v

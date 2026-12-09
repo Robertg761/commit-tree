@@ -1,28 +1,88 @@
-// The year as a tree. January is at the roots and December at the crown. Each week with commits
-// grows a branch (longer for busier weeks), commits are leaves, releases are flowers, the people
-// (or projects) arriving for the first time are birds, the busiest day is a golden fruit, and a
-// week with no commits leaves the trunk bare. Every element carries the day it appears and the
-// real fact it stands for. Only the shapes are invented; the counts and dates are the data.
+// The year as a tree. The trunk rises through the year, forking into a few big limbs; each week
+// with commits grows a branch off the limb of its stretch of the year (longer for busier weeks),
+// commits are leaves, releases are flowers, the people (or projects) arriving for the first time
+// are birds, the busiest day is a golden fruit, and a long stretch with no commits leaves the
+// trunk bare and brings snow. Every element carries the day it appears and the real fact it
+// stands for. Only the shapes are invented; the counts and dates are the data.
+//
+// Geometry is in "tree space": the base of the trunk at (0, 0), y up, the finished tree about 1
+// tall. The whole tree grows from a sapling to that size over the year (`scale(t)`), the way a
+// real tree does, so positions here are where things sit on the finished tree.
 import type { YearData } from '../data'
 import { MONTHS, fmtDate, fmtHour, fmtNum } from '../data'
 import { addDays, dayOfYear, runsAndGaps } from '../sim'
 
-export interface Seg { x1: number; y1: number; cx: number; cy: number; x2: number; y2: number; w1: number; w2: number; t0: number; t1: number }
-export interface Leaf { x: number; y: number; r: number; a: number; t: number; hue: number; light: number; week: number }
-export interface Flower { x: number; y: number; t: number; label: string; date: string }
-export interface Bird { x: number; y: number; t: number; name: string; date: string; color: string; flip: boolean }
-export interface Fruit { x: number; y: number; t: number; date: string; n: number }
+export type Species = 'cherry' | 'oak' | 'willow' | 'evergreen' | 'sapling'
+
+/** A piece of wood: a polyline, the day each point is reached, and how it tapers. */
+export interface Branch {
+  xs: Float32Array; ys: Float32Array; ts: Float32Array
+  /** Radius along the branch as a share of its base radius. */
+  taper: Float32Array
+  /** 0 trunk, 1 limb, 2 a week's branch, 3 twig, 4 root */
+  kind: 0 | 1 | 2 | 3 | 4
+  /** The branch it grows from, and where along it (point index). */
+  parent: number; at: number
+  /** Which units feed this branch (their commits make it thick): [from, to) into `units`. */
+  u0: number; u1: number
+  /** Share of that flow (twigs carry part of their week's). */
+  share: number
+  /** The limb this belongs to (it lengthens through the year), or -1 for the trunk and roots. */
+  limb: number
+  /** Toward the viewer (+1) or away (-1): back branches are painted behind the trunk. */
+  z: number
+}
+/** A limb lengthens from `lam0` of its size when it appears to its full size at the year's end. */
+export interface Limb { ax: number; ay: number; tb: number; pb: number; lam0: number }
+export interface Leaf {
+  x: number; y: number; r: number; a: number; t: number; hue: number; light: number; week: number
+  /** How lit this clump is with the sun on the left / on the right, 0..1. */
+  sl: number; sr: number
+  /** Toward the viewer (+1) or away (-1). */
+  d: number
+  /** Fixed per-leaf randoms: colour family, autumn turn, sprite variant. */
+  h1: number; h2: number; v: number
+  /** Where it sits on the finished tree, and on which limb (x, y are where it is on the day last posed). */
+  bx: number; by: number; limb: number
+}
+export interface Posed { x: number; y: number; bx: number; by: number; limb: number }
+export interface Flower extends Posed { t: number; label: string; date: string; v: number }
+export interface Bird extends Posed { t: number; name: string; date: string; color: string; flip: boolean }
+export interface Fruit extends Posed { t: number; date: string; n: number }
 export interface Week { start: string; len: number; commits: number; days: number; msgs: string[] }
 export interface Gap { t0: number; t1: number; len: number }
+/** A week (or day) with commits: when it starts growing, for how long, and how much. */
+export interface Unit { week: number; t0: number; grow: number; commits: number }
+export interface Style {
+  kind: Species
+  /** The first and last limb heights on the trunk. */
+  zA: number; zB: number
+  /** The crown, an ellipse the limbs reach into. */
+  cx: number; cy: number; rx: number; ry: number
+  trunkR: number; shoot: number; droop: number; gnarl: number
+  /** Leaf colours: the green families used in spring and summer, and the autumn ones (empty: no autumn). */
+  greens: number[]; autumn: number[]
+}
 export interface TreeModel {
-  segs: Seg[]; leaves: Leaf[]; flowers: Flower[]; birds: Bird[]; fruit: Fruit | null
+  branches: Branch[]; units: Unit[]; limbs: Limb[]
+  /** How long each limb is on day t, as a share of its finished length. */
+  lam: (i: number, t: number) => number
+  /** Move the leaves, flowers, birds and fruit to where they are on day t (their x and y). */
+  pose: (t: number) => void
+  leaves: Leaf[]; flowers: Flower[]; birds: Bird[]; fruit: Fruit | null
+  /** Leaves in painting order, back (shaded) to front (lit). */
+  order: Leaf[]
   weeks: Week[]; gaps: Gap[]; start: number; end: number; height: number
+  /** The finished tree's extent, in tree space. */
   bounds: { minX: number; maxX: number; maxY: number }
-  /** Trunk height at a given day: the tree grows up through the year. */
+  /** How big the whole tree is on day t, 0..1 of its finished size. */
+  scale: (t: number) => number
+  /** How far up the trunk the year has reached on day t (tree space). */
   trunkAt: (t: number) => number
-  trunkWidth: (t: number) => number
   commitsBy: (t: number) => number
-  name: { title: string; why: string[] }
+  style: Style
+  total: number
+  name: { title: string; why: string[]; noun: string }
   /** How big the tree is on the first day, and why. */
   sapling: { size: number; date: string; line: string }
 }
@@ -32,52 +92,86 @@ function rng(seed: string) {
   for (let i = 0; i < seed.length; i++) { h = Math.imul(h ^ seed.charCodeAt(i), 3432918353); h = (h << 13) | (h >>> 19) }
   return () => { h = Math.imul(h ^ (h >>> 16), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296 }
 }
+const clamp01 = (x: number) => Math.max(0, Math.min(1, x))
+const lerp = (a: number, b: number, f: number) => a + (b - a) * f
 
 const BIRD_COLORS = ['#e8553e', '#3d7fd9', '#f2b632', '#8a4fd8', '#2fa37a', '#e27bb1', '#5b6b7a', '#ff8a3d']
+
+// leaf colour families (indices into the sprite palette in draw.ts)
+export const FAM = { lime: 0, green: 1, deep: 2, olive: 3, gold: 4, orange: 5, red: 6, crimson: 7, pine: 8 } as const
+
+function styleFor(noun: string): Style {
+  const base = { cx: 0, greens: [FAM.green, FAM.deep, FAM.green, FAM.olive], autumn: [FAM.gold, FAM.orange, FAM.red, FAM.orange] }
+  switch (noun) {
+    case 'Cherry': return { ...base, kind: 'cherry', zA: 0.25, zB: 0.5, cy: 0.66, rx: 0.52, ry: 0.31, trunkR: 0.05, shoot: 0.2, droop: 0, gnarl: 0.05, autumn: [FAM.orange, FAM.gold, FAM.red, FAM.orange, FAM.crimson] }
+    case 'Willow': return { ...base, kind: 'willow', zA: 0.27, zB: 0.48, cy: 0.66, rx: 0.48, ry: 0.32, trunkR: 0.054, shoot: 0.24, droop: 1, gnarl: 0.06, greens: [FAM.lime, FAM.green, FAM.olive, FAM.lime], autumn: [FAM.gold, FAM.olive, FAM.gold, FAM.orange] }
+    case 'Evergreen': return { ...base, kind: 'evergreen', zA: 0.13, zB: 0.66, cy: 0.56, rx: 0.32, ry: 0.46, trunkR: 0.044, shoot: 0.15, droop: 0.35, gnarl: 0.02, greens: [FAM.pine, FAM.deep, FAM.pine, FAM.pine], autumn: [] }
+    case 'Sapling': return { ...base, kind: 'sapling', zA: 0.3, zB: 0.5, cy: 0.68, rx: 0.38, ry: 0.3, trunkR: 0.036, shoot: 0.18, droop: 0, gnarl: 0.04, greens: [FAM.lime, FAM.green, FAM.lime, FAM.green] }
+    default: return { ...base, kind: 'oak', zA: 0.24, zB: 0.47, cy: 0.63, rx: 0.54, ry: 0.35, trunkR: 0.06, shoot: 0.22, droop: 0, gnarl: 0.08, autumn: [FAM.gold, FAM.orange, FAM.gold, FAM.red] }
+  }
+}
+
+/** Sample a cubic Bezier into n points. */
+function bezier(p0: [number, number], p1: [number, number], p2: [number, number], p3: [number, number], n: number) {
+  const xs = new Float32Array(n), ys = new Float32Array(n)
+  for (let i = 0; i < n; i++) {
+    const u = i / (n - 1), v = 1 - u
+    xs[i] = v * v * v * p0[0] + 3 * v * v * u * p1[0] + 3 * v * u * u * p2[0] + u * u * u * p3[0]
+    ys[i] = v * v * v * p0[1] + 3 * v * v * u * p1[1] + 3 * v * u * u * p2[1] + u * u * u * p3[1]
+  }
+  return { xs, ys }
+}
+const rot = (x: number, y: number, a: number): [number, number] => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)]
+const norm = (x: number, y: number): [number, number] => { const l = Math.hypot(x, y) || 1; return [x / l, y / l] }
+function taper(n: number, keep: number, pow = 1) {
+  const a = new Float32Array(n)
+  for (let i = 0; i < n; i++) a[i] = 1 - (1 - keep) * Math.pow(i / (n - 1), pow)
+  return a
+}
 
 export function buildTree(data: YearData): TreeModel {
   const rand = rng(data.repo?.fullName ?? data.owner)
   const y = data.year, last = data.sim.lastDay
   const days = data.days
-  const active = Object.keys(days).filter((d) => d.startsWith(String(y)) && d <= last).sort()
+  const active = Object.keys(days).filter((d) => d.startsWith(String(y)) && d <= last && days[d] > 0).sort()
   const firstActive = active[0] ?? `${y}-01-01`
   const born = data.repo && data.repo.createdAt.startsWith(String(y)) ? data.repo.createdAt : null
   const startDate = born && born < firstActive ? born : addDays(firstActive, -3) < `${y}-01-01` ? `${y}-01-01` : addDays(firstActive, -3)
   const start = dayOfYear(startDate), end = dayOfYear(last)
   const span = Math.max(1, end - start)
-  const total = data.totals.commits || 1
 
-  // cumulative commits by day, for trunk thickness and the counter
+  // cumulative commits by day, for the counter, the trunk's thickness and the tree's size
   const cum: number[] = []
   let acc = 0
   for (let t = 0; t <= end; t++) { acc += days[addDays(`${y}-01-01`, t)] || 0; cum[t] = acc }
   const commitsBy = (t: number) => cum[Math.max(0, Math.min(end, Math.floor(t)))] ?? 0
+  const before = commitsBy(start - 1)
+  const total = Math.max(1, commitsBy(end) - before)
 
-  const H = 1
   // the sapling: an older repo starts the year as a bigger sapling; one born this year starts as a seed
   const created = data.repo?.createdAt
   const ageDays = created && !born ? Math.max(0, dayOfYear(startDate) + (y - +created.slice(0, 4)) * 365 - dayOfYear(created)) : 0
-  const sap = born ? 0.02 : data.repo ? Math.min(0.16, 0.04 + 0.03 * Math.log2(1 + ageDays / 60)) : 0.12
+  const sap = born ? 0.05 : data.repo ? Math.min(0.2, 0.08 + 0.035 * Math.log2(1 + ageDays / 60)) : 0.16
   const years = Math.floor(ageDays / 365), months = Math.floor((ageDays % 365) / 30.4)
   const age = years ? `${years}-year${months ? `, ${months}-month` : ''}` : `${Math.max(1, months)}-month`
   const sapling = {
-    size: sap, date: startDate,
+    size: born ? 0.02 : sap, date: startDate,
     line: !data.repo ? `@${data.owner} starts ${y} with years of code already planted.`
       : born ? `${data.repo.name} doesn't exist yet. It's planted on ${fmtDate(created!)}.`
       : `${data.repo.name} was planted on ${fmtDate(created!)}, ${created!.slice(0, 4)}. On ${fmtDate(startDate)} it's a ${age}-old sapling.`,
   }
-  // trunk height: half by time, half by commits, so busy stretches stretch out and quiet ones stay short
-  const trunkAt = (t: number) => {
-    const tf = Math.max(0, Math.min(1, (t - start) / span))
+  // growth: a fifth by time, the rest by commits, so busy stretches shoot up and quiet ones rest
+  const progress = (t: number) => {
+    const tf = clamp01((t - start) / span)
     const lo = commitsBy(Math.floor(t)), hi = commitsBy(Math.floor(t) + 1), f = t - Math.floor(t)
-    const before = commitsBy(start - 1)
-    const cf = Math.max(0, Math.min(1, (lo + (hi - lo) * f - before) / Math.max(1, total - before)))
-    return H * (sap + (1 - sap) * (0.2 * tf + 0.8 * cf))
+    const cf = clamp01((lo + (hi - lo) * f - before) / total)
+    return 0.2 * tf + 0.8 * cf
   }
-  const trunkWidth = (t: number) => 0.016 + 0.046 * Math.sqrt(commitsBy(t) / total)
-  const sway = (h: number) => 0.025 * Math.sin(h * 5.3) + 0.012 * Math.sin(h * 13.1)
+  // most of the size comes early (a young tree shoots up, a mature one fills out), so the tree
+  // holds the screen all year instead of staying small until autumn
+  const scale = (t: number) => sap + (1 - sap) * Math.pow(progress(t), 0.55)
 
-  // weeks (Sunday-based, like GitHub), with the commit messages we can quote
+  // weeks (Sunday-based, like GitHub), with the commit messages we can quote; days for a short year
   const unit = span <= 100 ? 1 : 7
   const unitStart = (d: string) => (unit === 1 ? d : weekStart(d))
   const quotes = new Map<string, string[]>()
@@ -91,98 +185,434 @@ export function buildTree(data: YearData): TreeModel {
     weeks.push({ start: d, len: unit, commits, days: n, msgs: quotes.get(d) ?? [] })
   }
   const maxC = Math.max(1, ...weeks.map((w) => w.commits))
-
-  const segs: Seg[] = [], leaves: Leaf[] = []
-  const tips: { x: number; y: number; t: number }[][] = weeks.map(() => [])
-  let side = rand() < 0.5 ? -1 : 1
+  const units: Unit[] = []
   weeks.forEach((w, k) => {
     if (!w.commits) return
     const t0 = Math.max(start, dayOfYear(w.start))
-    const h = Math.max(0.01, (trunkAt(t0) + trunkAt(t0 + unit)) / 2 - rand() * 0.03)
-    const rel = Math.pow(w.commits / maxC, 0.4)
-    const crown = 1 - 0.45 * Math.pow(h / H, 2)
-    const len = (0.12 + 0.5 * rel) * crown * (0.85 + rand() * 0.3)
-    side = rand() < 0.75 ? -side : side
-    const ang = (0.6 + 0.45 * (1 - h) + (rand() - 0.5) * 0.35) * side // radians from vertical
-    const x1 = sway(h), y1 = h
-    // branches rise off the trunk, then reach outward (a bow, not a droop)
-    const x2 = x1 + Math.sin(ang) * len, y2 = y1 + Math.cos(ang) * len * 0.8 + 0.015
-    const cx = x1 + Math.sin(ang) * len * 0.3, cy = y1 + Math.cos(ang) * len * 0.62 + 0.01
-    const grow = unit === 1 ? 1 : Math.max(4, Math.min(10, w.days * 2))
-    const w1 = 0.004 + 0.016 * rel
-    segs.push({ x1, y1, cx, cy, x2, y2, w1, w2: w1 * 0.25, t0, t1: t0 + grow })
-    const ends = [{ x: x2, y: y2 }]
-    // twigs on busy weeks
-    const twigs = Math.round(rel * 3)
-    for (let j = 0; j < twigs; j++) {
-      const f = 0.45 + rand() * 0.4
-      const bx = quad(x1, cx, x2, f), by = quad(y1, cy, y2, f)
-      const ta = ang * 0.6 + (rand() < 0.5 ? -1 : 1) * (0.35 + rand() * 0.55)
-      const tl = len * (0.25 + rand() * 0.25)
-      const tx = bx + Math.sin(ta) * tl, ty = by + Math.cos(ta) * tl * 0.8 + 0.02
-      segs.push({ x1: bx, y1: by, cx: (bx + tx) / 2, cy: (by + ty) / 2 + 0.01, x2: tx, y2: ty, w1: w1 * 0.45, w2: w1 * 0.15, t0: t0 + grow, t1: t0 + grow * 1.6 })
-      ends.push({ x: tx, y: ty })
-    }
-    tips[k] = ends.map((e) => ({ ...e, t: t0 + grow * 1.6 }))
-    // leaves: more commits, more leaves; each appears on a day of that week weighted by its commits
-    const n = Math.max(2, Math.min(70, Math.round(2 + 3.2 * Math.sqrt(w.commits))))
-    const dayList: string[] = []
-    for (let i = 0; i < unit; i++) { const d = addDays(w.start, i); const v = d <= last ? days[d] || 0 : 0; for (let r = 0; r < Math.ceil(Math.sqrt(v)); r++) dayList.push(d) }
-    for (let i = 0; i < n; i++) {
-      const e = ends[i % ends.length]
-      const along = rand()
-      const bx = i % 3 === 0 ? quad(x1, cx, x2, 0.4 + along * 0.6) : e.x, by = i % 3 === 0 ? quad(y1, cy, y2, 0.4 + along * 0.6) : e.y
-      const rr = 0.025 + 0.06 * rel
-      const a = rand() * Math.PI * 2, d = Math.sqrt(rand()) * rr
-      const day = dayList[Math.floor(rand() * dayList.length)] ?? w.start
-      leaves.push({
-        x: bx + Math.cos(a) * d, y: by + Math.sin(a) * d * 0.8, r: 0.011 + rand() * 0.009 + rel * 0.005, a: rand() * Math.PI,
-        t: Math.max(t0 + grow * (i % 3 === 0 ? 0.8 : 1.6), dayOfYear(day) + 0.3), hue: 95 + rand() * 40, light: 32 + rand() * 18, week: k,
-      })
-    }
+    units.push({ week: k, t0, grow: unit === 1 ? 1.2 : Math.max(4, Math.min(10, w.days * 2)), commits: w.commits })
   })
+  // a young repo (a few busy days) would make a stick with two twigs: a big day grows several
+  // branches instead, so the tree still shows how much work went into it
+  if (units.length < 10) {
+    const split: Unit[] = []
+    for (const u of units) {
+      const parts = Math.max(1, Math.min(4, Math.round(u.commits / 30)))
+      for (let i = 0; i < parts; i++) split.push({ ...u, t0: u.t0 + (i / parts) * u.grow * 0.6, commits: u.commits / parts })
+    }
+    units.splice(0, units.length, ...split)
+  }
+  const relOf = (u: Unit) => Math.pow(u.commits / maxC, 0.4)
+  const leafCount = (u: Unit) => Math.max(2, Math.min(70, Math.round(2 + 3.2 * Math.sqrt(u.commits))))
+  const nLeaves = units.reduce((a, u) => a + leafCount(u), 0)
 
-  const weekOf = (d: string) => weeks.findIndex((w) => w.start === unitStart(d))
-  /** A branch tip in or before that week, for something to sit on. */
-  const perch = (d: string) => {
-    let k = weekOf(d)
-    while (k > 0 && !tips[k]?.length) k--
-    if (!tips[k]?.length) { k = tips.findIndex((x) => x.length); if (k < 0) k = 0 }
-    const list = tips[k] ?? []
-    if (!list.length) return { x: sway(trunkAt(dayOfYear(d))), y: trunkAt(dayOfYear(d)), t: dayOfYear(d) }
-    return list[Math.floor(rand() * list.length)]
+  // the shape of this kind of tree, a little narrower when there are fewer leaves to fill it
+  const name = treeName(data)
+  const st = styleFor(name.noun)
+  const fill = clamp01(Math.log(Math.max(2, nLeaves)) / Math.log(900))
+  st.rx *= 0.62 + 0.38 * fill
+  st.ry *= 0.85 + 0.15 * fill
+  st.trunkR *= 0.5 + 0.5 * fill
+  const lean = (rand() - 0.5) * 0.05
+
+  // limbs: the active weeks in a few unbroken stretches of the year, each stretch one limb
+  const L = units.length <= 2 ? 1 : Math.max(2, Math.min(st.kind === 'evergreen' ? 10 : 8, Math.round(1.2 * Math.sqrt(units.length))))
+  const groups: Unit[][] = Array.from({ length: L }, () => [])
+  {
+    const tot = units.reduce((a, u) => a + u.commits, 0) || 1
+    let c = 0
+    units.forEach((u, i) => {
+      const share = 0.55 * (c / tot) + 0.45 * (i / units.length)
+      let gi = Math.min(L - 1, Math.floor(share * L))
+      // never leave a limb empty
+      gi = Math.max(gi, L - (units.length - i))
+      for (let k = 0; k < gi; k++) if (!groups[k].length) { gi = k; break }
+      groups[gi].push(u)
+      c += u.commits
+    })
+  }
+  const live = groups.filter((g) => g.length)
+
+  // the trunk: it climbs through the year and on up into the crown as its leader; each limb leaves
+  // it at the height it had reached when that limb's stretch of the year began
+  const zEnd = live.length > 1 ? st.cy + st.ry * 0.95 : st.zA
+  const zOf = (t: number) => st.zA + (zEnd - st.zA) * progress(t)
+  // the leader shoot stays a little ahead of the newest limb
+  const LEAD = live.length > 1 ? 0.14 : 0
+  const zLead = (t: number) => Math.min(zEnd, zOf(t) + LEAD * clamp01((t - start) / 4))
+  const zTop = zEnd
+  const bendPh = rand() * 6, bendPh2 = rand() * 6
+  const trunkX = (z: number) => lean * z + 0.014 * Math.sin(z * 6 + bendPh) * Math.min(1, z * 8) + 0.006 * Math.sin(z * 17 + bendPh2) * Math.min(1, z * 8)
+  const branches: Branch[] = []
+  const NT = 32
+  {
+    const xs = new Float32Array(NT), ys = new Float32Array(NT), ts = new Float32Array(NT)
+    // the day the trunk reaches each height
+    let d = start
+    for (let i = 0; i < NT; i++) {
+      const z = (zTop * i) / (NT - 1)
+      xs[i] = trunkX(z); ys[i] = z
+      if (z <= st.zA + 1e-6) ts[i] = start - 1
+      else { while (d < end + 1 && zLead(d) < z) d += 0.25; ts[i] = d }
+    }
+    // the radius is worked out each frame from what grows above each point; this is only the flare at the foot
+    const tp = new Float32Array(NT)
+    for (let i = 0; i < NT; i++) tp[i] = (1 + 0.6 * Math.exp(-ys[i] / 0.035)) * (1 - (live.length > 1 ? 0.7 : 0.1) * Math.pow(clamp01((i / (NT - 1) - 0.75) / 0.25), 1.5))
+    branches.push({ xs, ys, ts, taper: tp, kind: 0, parent: -1, at: 0, u0: 0, u1: units.length, share: 1, limb: -1, z: 0 })
+  }
+  // roots, flaring into the ground
+  {
+    const nR = 4 + Math.floor(rand() * 2)
+    for (let i = 0; i < nR; i++) {
+      const side = i % 2 ? 1 : -1, k = Math.floor(i / 2)
+      const len = st.trunkR * (1.6 + rand() * 1.2) * (1 - k * 0.25)
+      const dx = side * (0.35 + 0.25 * k), x0 = dx * st.trunkR * 0.9
+      const { xs, ys } = bezier([x0 * 0.4, 0.05], [x0, 0.018], [x0 + side * len * 0.55, -0.002], [x0 + side * len, -0.012 - rand() * 0.01], 6)
+      branches.push({ xs, ys, ts: new Float32Array(6).fill(start - 1), taper: taper(6, 0.15, 0.8), kind: 4, parent: 0, at: 0, u0: 0, u1: units.length, share: 0.2 * (1 - k * 0.3), limb: -1, z: 0 })
+    }
   }
 
-  // flowers: real release dates (repo releases, or the tagged versions of Robert's projects)
+  // limbs, their week branches, and the twigs and leaves on those
+  const leaves: Leaf[] = []
+  const limbs: Limb[] = []
+  const unitIndex = new Map(units.map((u, i) => [u, i] as const))
+  type Anchor = { b: number; i: number }
+  const tipsOf: Anchor[][] = weeks.map(() => [])
+  const leafAnchor: Anchor[] = [], leafDay: number[] = []
+  const leafOf: number[][] = weeks.map(() => [])
+  const up: [number, number] = [0, 1]
+  const theta0 = rand() * Math.PI * 2
+  let side = rand() < 0.5 ? -1 : 1
+  const gMax = Math.max(1, ...live.map((g) => g.reduce((a, u) => a + u.commits, 0)))
+  const clumpR = Math.max(0.022, Math.min(0.05, Math.sqrt((Math.PI * st.rx * st.ry * 4.4) / (Math.PI * Math.max(1, nLeaves)))))
+  const phiMax = st.kind === 'evergreen' ? 1.8 : 1.5
+  live.forEach((grp, gi) => {
+    const solo = live.length === 1
+    const frac = live.length > 1 ? gi / (live.length - 1) : 1
+    const gC = grp.reduce((a, u) => a + u.commits, 0)
+    const size = Math.sqrt(gC / gMax)
+    const z = solo ? zTop : zOf(grp[0].t0)
+    const ai = Math.max(1, Math.min(NT - 1, Math.round((z / Math.max(zTop, 1e-6)) * (NT - 1))))
+    const A: [number, number] = [branches[0].xs[ai], branches[0].ys[ai]]
+    // limbs spiral round the trunk (the golden angle, as real ones do): some reach left or right,
+    // some toward us or away, which is what fills the middle of a crown seen from the side
+    const theta = theta0 + gi * 2.39996
+    const ct = Math.cos(theta), z3 = solo ? 0 : Math.sin(theta)
+    // sides still alternate, so a crown with few limbs stays balanced
+    side = -side
+    const s = solo ? (rand() - 0.5) * 0.4 : side
+    const px = solo ? 1 : side * Math.max(0.34, Math.abs(ct))
+    // the low, early limbs spread wide, later ones reach up
+    const phi = solo ? s * 0.3 : lerp(phiMax, 0.2, Math.pow(frac, 0.85)) + (rand() - 0.5) * 0.12
+    const reach = 0.6 + 0.3 * size + rand() * 0.06
+    const T: [number, number] = [st.cx + st.rx * Math.sin(phi) * reach * px, st.cy + st.ry * Math.cos(phi) * reach * (1 - 0.12 * Math.abs(z3))]
+    if (st.kind === 'evergreen') T[1] = Math.max(A[1] + 0.02, A[1] + (T[1] - A[1]) * 0.35)
+    if (T[1] < A[1] + 0.03) T[1] = A[1] + 0.03
+    const D = Math.hypot(T[0] - A[0], T[1] - A[1])
+    // they leave the trunk at a wide angle low down and a narrow one higher up, then curve toward the crown's edge
+    const a0 = s * lerp(0.85, 0.45, frac) * Math.max(0.45, Math.abs(px))
+    const d0 = rot(up[0], up[1], -a0)
+    const out = norm(T[0] - st.cx, T[1] - st.cy * 0.8)
+    const d1 = norm(out[0] * 0.6 + up[0] * 0.4, out[1] * 0.6 + up[1] * 0.4)
+    const NL = 16
+    const { xs, ys } = bezier(A, [A[0] + d0[0] * D * 0.42, A[1] + d0[1] * D * 0.42], [T[0] - d1[0] * D * 0.32, T[1] - d1[1] * D * 0.32], T, NL)
+    // a little wander, so no limb is a clean curve
+    const ph = rand() * 6, amp = D * st.gnarl
+    for (let i = 1; i < NL; i++) {
+      const u = i / (NL - 1)
+      const [tx, ty] = norm(xs[Math.min(NL - 1, i + 1)] - xs[i - 1], ys[Math.min(NL - 1, i + 1)] - ys[i - 1])
+      const w = amp * Math.sin(u * Math.PI * 2.2 + ph) * Math.sin(u * Math.PI)
+      xs[i] += -ty * w; ys[i] += tx * w
+    }
+    // the limb grows out over its stretch: it reaches each week's branch as that week begins
+    const m = grp.length
+    const att = grp.map((_, j) => Math.max(2, Math.min(NL - 2, Math.round(lerp(0.34, 0.9, m === 1 ? 0.6 : j / (m - 1)) * (NL - 1)))))
+    const ts = new Float32Array(NL)
+    const lastU = grp[m - 1]
+    const keys: [number, number][] = [[0, grp[0].t0 - 0.5], ...att.map((a, j) => [a, grp[j].t0] as [number, number]), [NL - 1, lastU.t0 + lastU.grow]]
+    for (let i = 0; i < NL; i++) {
+      let k = 0
+      while (k < keys.length - 2 && keys[k + 1][0] <= i) k++
+      const [i0, t0] = keys[k], [i1, t1] = keys[k + 1]
+      ts[i] = i1 === i0 ? Math.max(t0, t1) : lerp(t0, Math.max(t0, t1), clamp01((i - i0) / (i1 - i0)))
+      if (i && ts[i] < ts[i - 1]) ts[i] = ts[i - 1]
+    }
+    const limbIdx = branches.length
+    const trunkTs = branches[0].ts
+    for (let i = 0; i <= ai; i++) trunkTs[i] = Math.min(trunkTs[i], ts[0])
+    const u0 = unitIndex.get(grp[0])!
+    const li = limbs.length
+    limbs.push({ ax: A[0], ay: A[1], tb: 0, pb: 0, lam0: 0.32 })
+    branches.push({ xs, ys, ts, taper: taper(NL, 0.22, 0.85), kind: 1, parent: 0, at: ai, u0, u1: u0 + m, share: 1, limb: li, z: z3 })
+
+    // a branch for each week, off alternate sides of the limb
+    let wside = s >= 0 ? 1 : -1
+    grp.forEach((u, j) => {
+      const rel = relOf(u)
+      const a = att[j]
+      const [tx, ty] = norm(xs[Math.min(NL - 1, a + 1)] - xs[a - 1], ys[Math.min(NL - 1, a + 1)] - ys[a - 1])
+      wside = -wside
+      const isTip = j === m - 1 && m > 1 && rand() < 0.5
+      const beta = isTip ? (rand() - 0.5) * 0.4 : wside * (0.5 + rand() * 0.45)
+      let [dx, dy] = rot(tx, ty, beta)
+      ;[dx, dy] = norm(dx + up[0] * 0.3, dy + up[1] * 0.3 - st.droop * 0.25)
+      if (dy < -0.35) [dx, dy] = norm(dx, -0.35)
+      const len = st.shoot * (0.35 + 0.65 * rel) * (1 - 0.25 * (a / (NL - 1))) * (0.85 + 0.3 * rand()) * (0.75 + 0.25 * fill)
+      const B: [number, number] = [xs[a], ys[a]]
+      const K = 8
+      let bx: Float32Array, by: Float32Array
+      if (st.droop > 0.6) {
+        // a willow's branches arch up and out, then fall
+        const E: [number, number] = [B[0] + dx * len * 0.9, B[1] + dy * len * 0.2 - len * 0.55]
+        ;({ xs: bx, ys: by } = bezier(B, [B[0] + dx * len * 0.35, B[1] + Math.max(0.2, dy) * len * 0.5], [B[0] + dx * len * 0.85, B[1] + len * 0.12], E, K))
+      } else {
+        const E: [number, number] = [B[0] + dx * len, B[1] + dy * len]
+        const [cx1, cy1] = rot(dx, dy, wside * 0.12)
+        ;({ xs: bx, ys: by } = bezier(B, [B[0] + cx1 * len * 0.35, B[1] + cy1 * len * 0.35], [B[0] + dx * len * 0.7, B[1] + dy * len * 0.7 + len * 0.06], E, K))
+      }
+      const bts = new Float32Array(K)
+      for (let k = 0; k < K; k++) bts[k] = u.t0 + u.grow * (1 - Math.sqrt(1 - k / (K - 1)))
+      const ui = unitIndex.get(u)!
+      const shootIdx = branches.length
+      branches.push({ xs: bx, ys: by, ts: bts, taper: taper(K, 0.25), kind: 2, parent: limbIdx, at: a, u0: ui, u1: ui + 1, share: 1, limb: li, z: z3 })
+      const anchors: Anchor[] = []
+      for (let k = 1; k < K; k++) anchors.push({ b: shootIdx, i: k })
+      // the limb carries leaves too, near where this week's branch leaves it, which fills the crown's middle
+      for (let k = Math.max(3, a - 3); k <= Math.min(NL - 1, a + 1); k++) anchors.push({ b: limbIdx, i: k })
+      if (j === m - 1) for (let k = NL - 3; k < NL; k++) anchors.push({ b: limbIdx, i: k })
+      // the last stretch of the year also leafs out the top of the trunk
+      if (gi === live.length - 1 && !solo && j >= m - 2) for (let k = NT - 4; k < NT; k++) anchors.push({ b: 0, i: k })
+      // twigs on busier weeks
+      const nt = 1 + Math.round(rel * 2.2)
+      let tside = rand() < 0.5 ? -1 : 1
+      for (let q = 0; q < nt; q++) {
+        tside = -tside
+        const k = Math.min(K - 2, 2 + Math.floor(rand() * (K - 3)))
+        const [ttx, tty] = norm(bx[k + 1] - bx[k - 1], by[k + 1] - by[k - 1])
+        let [ex, ey] = rot(ttx, tty, tside * (0.55 + rand() * 0.4))
+        ;[ex, ey] = norm(ex, ey + 0.25 - st.droop * 0.5)
+        const tl = len * (0.3 + rand() * 0.3)
+        const P0: [number, number] = [bx[k], by[k]]
+        const E: [number, number] = [P0[0] + ex * tl, P0[1] + ey * tl - st.droop * tl * 0.5]
+        const tw = bezier(P0, [P0[0] + ex * tl * 0.4, P0[1] + ey * tl * 0.4], [P0[0] + ex * tl * 0.75, P0[1] + ey * tl * 0.75 + tl * 0.05 * (1 - st.droop)], E, 5)
+        const tts = new Float32Array(5)
+        for (let i = 0; i < 5; i++) tts[i] = bts[k] + u.grow * (0.15 + 0.6 * (i / 4))
+        branches.push({ xs: tw.xs, ys: tw.ys, ts: tts, taper: taper(5, 0.3), kind: 3, parent: shootIdx, at: k, u0: ui, u1: ui + 1, share: 0.22, limb: li, z: z3 })
+        for (let i = 2; i < 5; i++) anchors.push({ b: branches.length - 1, i })
+      }
+      tipsOf[u.week] = anchors.slice(-4)
+
+      // leaves: more commits, more leaves; each appears on a day of that week, weighted by its commits
+      const w = weeks[u.week]
+      const n = leafCount(u)
+      const dayList: string[] = []
+      for (let i = 0; i < unit; i++) { const d = addDays(w.start, i); const v = d <= last ? days[d] || 0 : 0; for (let r = 0; r < Math.ceil(Math.sqrt(v)); r++) dayList.push(d) }
+      const spread = clumpR * (1.1 + 1.6 * Math.sqrt(n / 70)) * (st.droop > 0.6 ? 0.8 : 1)
+      for (let i = 0; i < n; i++) {
+        // some of every week's leaves grow on the leader, wherever its tip was that week
+        const onLeader = live.length > 1 && i % 4 === 3 && zLead(u.t0 + u.grow) > st.cy - st.ry * 0.65
+        const an = onLeader ? { b: 0, i: Math.max(1, Math.min(NT - 1, Math.floor((zLead(u.t0 + u.grow) - 0.015) / zTop * (NT - 1)))) } : anchors[Math.floor(rand() * anchors.length)]
+        const ab = branches[an.b]
+        // leaves on the leader near the top round off the crown
+        const sp = onLeader ? spread * (an.i >= NT - 3 ? 1.5 : 1.3) : spread
+        const ang = rand() * Math.PI * 2, d = Math.sqrt(rand()) * sp
+        let lx = ab.xs[an.i] + Math.cos(ang) * d, ly = ab.ys[an.i] + Math.sin(ang) * d * 0.8 + sp * 0.25
+        if (st.droop > 0.6) ly -= rand() * spread * 1.6 // hanging curtains
+        // keep the crown's outline soft but never far past it
+        const ex = (lx - st.cx) / (st.rx * 1.12), ey = (ly - st.cy) / (st.ry * 1.18)
+        const e = Math.hypot(ex, ey)
+        if (e > 1 && ly > st.zA) { lx = st.cx + (lx - st.cx) / Math.pow(e, 0.6); ly = st.cy + (ly - st.cy) / Math.pow(e, 0.6) }
+        const day = dayList[Math.floor(rand() * dayList.length)] ?? w.start
+        leafOf[u.week].push(leaves.length)
+        leafAnchor.push(an); leafDay.push(dayOfYear(day) + 0.3)
+        leaves.push({
+          x: lx, y: ly, r: clumpR * (0.8 + rand() * 0.45) * (0.9 + 0.25 * rel), a: rand() * Math.PI * 2,
+          t: 0, hue: 98 + rand() * 30, light: 30 + rand() * 16, week: u.week,
+          sl: 0, sr: 0, d: Math.max(-1, Math.min(1, branches[an.b].z * 0.85 + (rand() - 0.5) * 0.5)), h1: rand(), h2: rand(), v: Math.floor(rand() * 4), bx: lx, by: ly, limb: branches[an.b].limb,
+        })
+      }
+    })
+  })
+
+  // the crown's inner foliage: bigger, darker clumps deeper in the tree, so a crown reads as one
+  // mass with depth instead of separate tufts with sky between them
+  const inner = new Set<number>()
+  if (live.length > 1 && st.droop < 0.6) {
+    const nOuter = leaves.length
+    const addInner = (i: number, x: number, y: number, k: number) => {
+      const l = leaves[i]
+      inner.add(leaves.length)
+      leafAnchor.push(leafAnchor[i]); leafDay.push(leafDay[i] + 0.5)
+      leaves.push({ ...l, x, y, bx: x, by: y, r: l.r * k, a: rand() * Math.PI * 2, d: -0.6 - rand() * 0.4, h1: rand(), h2: rand(), v: Math.floor(rand() * 4) })
+    }
+    for (let i = 0; i < nOuter; i++) {
+      if (rand() > 0.15) continue
+      const l = leaves[i], f = 0.25 + rand() * 0.35
+      const tx = st.cx + (rand() - 0.5) * st.rx * 0.7, ty = st.cy + (rand() - 0.3) * st.ry * 0.5
+      addInner(i, l.x + (tx - l.x) * f, l.y + (ty - l.y) * f, 1.05 + rand() * 0.2)
+    }
+    // and wherever the heart of the crown is still open, foliage from the nearest leaves fills it
+    let mnX = Infinity, mxX = -Infinity, mnY = Infinity, mxY = -Infinity
+    for (let i = 0; i < nOuter; i++) { const l = leaves[i]; mnX = Math.min(mnX, l.x); mxX = Math.max(mxX, l.x); mnY = Math.min(mnY, l.y); mxY = Math.max(mxY, l.y) }
+    const hx = (mnX + mxX) / 2, hy = (mnY + mxY) / 2 + (mxY - mnY) * 0.06, hrx = (mxX - mnX) * 0.36, hry = (mxY - mnY) * 0.34
+    const stepG = clumpR * 1.3, cap = Math.ceil(nOuter * 0.3), dome = 1.3
+    let added = 0
+    for (let gy = hy - hry * dome; gy <= hy + hry * dome && added < cap; gy += stepG) {
+      for (let gx = hx - hrx * dome; gx <= hx + hrx * dome && added < cap; gx += stepG) {
+        const px = gx + (rand() - 0.5) * stepG * 0.8, py = gy + (rand() - 0.5) * stepG * 0.8
+        // the heart of the crown always fills; further out, only notches between clumps close up
+        const e = ((px - hx) / hrx) ** 2 + ((py - hy) / hry) ** 2
+        if (e > dome * dome) continue
+        let best = -1, bd = Infinity
+        for (let i = 0; i < leaves.length; i++) { const d = (leaves[i].x - px) ** 2 + (leaves[i].y - py) ** 2; if (d < bd) { bd = d; best = i } }
+        if (bd < (clumpR * 1.5) ** 2 || (e > 1 && bd > (clumpR * 3) ** 2)) continue
+        addInner(best, px, py, 1.05 + rand() * 0.2)
+        added++
+      }
+    }
+  }
+
+  // nothing grows before the point it grows from is there, and a leaf waits for its twig
+  for (const b of branches) {
+    if (b.parent < 0) continue
+    const at = branches[b.parent].ts[b.at]
+    for (let i = 0; i < b.ts.length; i++) if (b.ts[i] < at) b.ts[i] = at
+  }
+  const anchorT = (a: Anchor) => branches[a.b].ts[a.i]
+  for (const b of branches) if (b.kind === 1) { const L = limbs[b.limb]; L.tb = b.ts[0]; L.pb = progress(b.ts[0]) }
+  const lam = (i: number, t: number) => {
+    if (i < 0) return 1
+    const L = limbs[i]
+    const q = clamp01((progress(t) - L.pb) / Math.max(0.04, 1 - L.pb))
+    return L.lam0 + (1 - L.lam0) * Math.pow(q, 0.75)
+  }
+  leaves.forEach((l, i) => { l.t = Math.max(anchorT(leafAnchor[i]) + 0.4, leafDay[i]) })
+
+  // light: each clump is lit on the sun's side of its own mass, and of the crown as a whole
+  {
+    const mass = new Map<number, { x: number; y: number; r: number }>()
+    for (const [k, list] of leafOf.entries()) {
+      if (!list.length) continue
+      let mx = 0, my = 0
+      for (const i of list) { mx += leaves[i].x; my += leaves[i].y }
+      mx /= list.length; my /= list.length
+      let r = 0
+      for (const i of list) r = Math.max(r, Math.hypot(leaves[i].x - mx, leaves[i].y - my))
+      mass.set(k, { x: mx, y: my, r: Math.max(r, clumpR) })
+    }
+    const lit = (l: Leaf, sx: number) => {
+      const m = mass.get(l.week)!
+      const [Lx, Ly] = norm(sx, 1.1)
+      const lx = (l.x - m.x) / m.r, ly = (l.y - m.y) / m.r
+      const cx = (l.x - st.cx) / st.rx, cy = (l.y - st.cy) / st.ry
+      const v = 0.5 + 0.34 * (lx * Lx + ly * Ly) + 0.28 * (cx * Lx + cy * Ly) + 0.16 * l.d + 0.1 * (rand() - 0.5)
+      return clamp01(v)
+    }
+    leaves.forEach((l, i) => {
+      const k = inner.has(i) ? 0.45 : 1
+      l.sl = lit(l, -0.75) * k; l.sr = lit(l, 0.75) * k; l.light = 26 + 26 * (l.sl + l.sr) / 2
+    })
+  // a week's leaves mostly share a colour and turn together, like a real branch does
+  {
+    const wk = weeks.map(() => [rand(), rand()])
+    for (const l of leaves) {
+      const [a, b] = wk[l.week]
+      if (rand() < 0.7) l.h1 = (a + (rand() - 0.5) * 0.15 + 1) % 1
+      l.h2 = Math.max(0, Math.min(0.999, b * 0.75 + l.h2 * 0.25))
+    }
+  }
+  }
+  // back to front: depth first, then shaded before lit
+  const order = [...leaves].sort((a, b) => a.d * 0.9 + (a.sl + a.sr) * 0.35 - (b.d * 0.9 + (b.sl + b.sr) * 0.35))
+
+  const weekOf = (d: string) => weeks.findIndex((w) => w.start === unitStart(d))
+  const nearestWeek = (d: string, list: unknown[][]) => {
+    let k = weekOf(d)
+    if (k < 0) k = d < (weeks[0]?.start ?? '') ? 0 : weeks.length - 1
+    let j = k
+    while (j > 0 && !list[j]?.length) j--
+    if (!list[j]?.length) { j = k; while (j < list.length - 1 && !list[j]?.length) j++ }
+    return list[j]?.length ? j : -1
+  }
+  const trunkTop = () => ({ x: trunkX(zTop), y: zTop, t: start, limb: -1 })
+  /** A branch tip in or near that week, for something to sit on. */
+  const perch = (d: string) => {
+    const k = nearestWeek(d, tipsOf)
+    if (k < 0) return trunkTop()
+    const list = tipsOf[k], a = list[Math.floor(rand() * list.length)]
+    return { x: branches[a.b].xs[a.i], y: branches[a.b].ys[a.i], t: anchorT(a), limb: branches[a.b].limb }
+  }
+
+  // flowers: real release dates (repo releases, or the tagged versions of Robert's projects), on the leaves of their week
   const rel = data.repo ? data.repo.releases.map((r) => ({ date: r.date, label: r.tag }))
     : data.shifts.flatMap((s) => s.tags.map((t) => ({ date: t.date, label: `${s.name} ${t.name}` })))
   const flowers: Flower[] = rel.filter((r) => r.date >= startDate && r.date <= last).map((r) => {
-    const p = perch(r.date), a = rand() * Math.PI * 2, d = rand() * 0.035
-    return { x: p.x + Math.cos(a) * d, y: p.y + Math.sin(a) * d, t: Math.max(dayOfYear(r.date), p.t), label: r.label, date: r.date }
+    const k = nearestWeek(r.date, leafOf)
+    if (k < 0) { const p = trunkTop(); return { x: p.x, y: p.y, bx: p.x, by: p.y, limb: -1, t: dayOfYear(r.date), label: r.label, date: r.date, v: Math.floor(rand() * 4) } }
+    const l = leaves[leafOf[k][Math.floor(rand() * leafOf[k].length)]]
+    // out toward the light, so blossoms sit on the crown's surface
+    const [ox, oy] = norm(l.x - st.cx, l.y - st.cy + 0.15)
+    const x = l.x + ox * l.r * 0.6, y = l.y + oy * l.r * 0.6
+    return { x, y, bx: x, by: y, limb: l.limb, t: Math.max(dayOfYear(r.date), l.t), label: r.label, date: r.date, v: Math.floor(rand() * 4) }
   })
 
   // birds: each person (or project) arrives on their first commit of the year
   const birds: Bird[] = data.shifts.filter((s) => s.first && s.first <= last).map((s, i) => {
     const p = perch(s.first!)
-    return { x: p.x, y: p.y + 0.012, t: Math.max(dayOfYear(s.first!), p.t), name: s.name, date: s.first!, color: BIRD_COLORS[i % BIRD_COLORS.length], flip: p.x < 0 }
+    return { x: p.x, y: p.y + 0.008, bx: p.x, by: p.y + 0.008, limb: p.limb, t: Math.max(dayOfYear(s.first!), p.t), name: s.name, date: s.first!, color: BIRD_COLORS[i % BIRD_COLORS.length], flip: p.x < 0 }
   })
 
-  // the golden fruit: the busiest day
+  // the golden fruit: the busiest day, hanging under its week's branch
   const big = data.totals.biggestDay
   const fp = data.totals.biggestDayCount ? perch(big) : null
-  const fruit = fp ? { x: fp.x, y: fp.y - 0.03, t: Math.max(dayOfYear(big), fp.t) + 0.5, date: big, n: data.totals.biggestDayCount } : null
+  const fruit = fp ? { x: fp.x, y: fp.y - 0.028, bx: fp.x, by: fp.y - 0.028, limb: fp.limb, t: Math.max(dayOfYear(big), fp.t) + 0.5, date: big, n: data.totals.biggestDayCount } : null
 
   const { gaps } = runsAndGaps(days, last)
   const winter = gaps.filter((g) => g.len >= 7 && g.start > firstActive).map((g) => ({ t0: dayOfYear(g.start), t1: dayOfYear(g.end) + 1, len: g.len }))
 
-  let minX = -0.1, maxX = 0.1, maxY = trunkAt(end)
-  for (const s of segs) { minX = Math.min(minX, s.x2); maxX = Math.max(maxX, s.x2); maxY = Math.max(maxY, s.y2) }
+  // the year ends on its last day, so whatever that last stretch grows has to have grown by then:
+  // the tail of the timeline is eased in to finish just before the end
+  {
+    let tmax = end
+    for (const u of units) tmax = Math.max(tmax, u.t0 + u.grow)
+    for (const b of branches) for (let i = 0; i < b.ts.length; i++) tmax = Math.max(tmax, b.ts[i])
+    for (const p of [...leaves, ...flowers, ...birds, ...(fruit ? [fruit] : [])]) tmax = Math.max(tmax, p.t)
+    const win = Math.max(1, Math.min(7, (end - start) * 0.1)), a = end - win
+    if (tmax > end - 0.05) {
+      const k = (win - 0.05) / (tmax - a)
+      const f = (t: number) => (t <= a ? t : a + (t - a) * k)
+      for (const u of units) { const e = f(u.t0 + u.grow); u.t0 = f(u.t0); u.grow = Math.max(0.05, e - u.t0) }
+      for (const b of branches) for (let i = 0; i < b.ts.length; i++) b.ts[i] = f(b.ts[i])
+      for (const p of [...leaves, ...flowers, ...birds, ...(fruit ? [fruit] : [])]) p.t = f(p.t)
+      for (const L of limbs) { L.tb = f(L.tb); L.pb = progress(L.tb) }
+    }
+  }
+
+  let minX = -0.1, maxX = 0.1, maxY = zTop
+  for (const b of branches) for (let i = 0; i < b.xs.length; i++) { minX = Math.min(minX, b.xs[i]); maxX = Math.max(maxX, b.xs[i]); maxY = Math.max(maxY, b.ys[i]) }
   for (const l of leaves) { minX = Math.min(minX, l.x - l.r); maxX = Math.max(maxX, l.x + l.r); maxY = Math.max(maxY, l.y + l.r) }
 
-  return { segs, leaves, flowers, birds, fruit, weeks, gaps: winter, start, end, height: H, bounds: { minX, maxX, maxY }, trunkAt, trunkWidth, commitsBy, name: treeName(data), sapling }
+  // pose: everything on a limb moves out with it as the limb lengthens
+  const posed: Posed[] = [...leaves, ...flowers, ...birds, ...(fruit ? [fruit] : [])]
+  const lamNow = new Float32Array(limbs.length)
+  let posedAt = NaN
+  const pose = (t: number) => {
+    if (t === posedAt) return
+    posedAt = t
+    for (let i = 0; i < limbs.length; i++) lamNow[i] = lam(i, t)
+    for (const p of posed) {
+      if (p.limb < 0) { p.x = p.bx; p.y = p.by; continue }
+      const L = limbs[p.limb], k = lamNow[p.limb]
+      p.x = L.ax + (p.bx - L.ax) * k; p.y = L.ay + (p.by - L.ay) * k
+    }
+  }
+  pose(end + 1)
+
+  return {
+    branches, units, limbs, lam, pose, leaves, order, flowers, birds, fruit, weeks, gaps: winter, start, end, height: 1,
+    bounds: { minX, maxX, maxY }, scale, trunkAt: (t) => Math.min(zTop, zOf(t)), commitsBy, style: st, total, name, sapling,
+  }
 }
 
-export const quad = (a: number, c: number, b: number, f: number) => (1 - f) * (1 - f) * a + 2 * (1 - f) * f * c + f * f * b
 function weekStart(d: string) { const day = new Date(d + 'T00:00:00Z').getUTCDay(); return addDays(d, -day) }
 
 /** A name for the finished tree, and the real numbers behind each word. */
@@ -201,7 +631,7 @@ export function treeName(data: YearData) {
     : t.longestStreak >= 14 ? ['Evergreen', `${t.longestStreak} days in a row`]
     : t.activeDays >= 100 ? ['Oak', `${t.activeDays} days of growth`]
     : ['Sapling', `${t.activeDays} days of growth`]
-  return { title: `The ${adj[0]} ${noun[0]}`, why: [`${adj[0]}: ${adj[1]}`, `${noun[0]}: ${noun[1]}`] }
+  return { title: `The ${adj[0]} ${noun[0]}`, why: [`${adj[0]}: ${adj[1]}`, `${noun[0]}: ${noun[1]}`], noun: noun[0] }
 }
 
 export const monthOf = (t: number, year: number) => MONTHS[new Date(Date.UTC(year, 0, 1) + t * 86400000).getUTCMonth()]

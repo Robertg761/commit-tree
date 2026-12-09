@@ -1,0 +1,199 @@
+// Pre-painted pieces of the tree: clumps of leaves in each colour and shade, blossoms, snow caps.
+// Each set is painted once into a small atlas; a tinted copy (dusk, snow) is made with one
+// drawImage and one fill, so the tree itself is just a few thousand drawImage stamps per frame.
+import { FAM } from './model'
+
+/** Sprite cell size in pixels, and the radius a clump is painted to inside it. */
+export const CELL = 96, CLUMP_R = 38
+export const SHADES = 5, VARIANTS = 4
+export const BLOSSOM_CELL = 64
+export type Form = 'broad' | 'needle' | 'weep'
+
+// hue, saturation, lightness of each leaf family (indexed by FAM)
+const FAMS: [number, number, number][] = []
+FAMS[FAM.lime] = [84, 60, 49]
+FAMS[FAM.green] = [102, 46, 37]
+FAMS[FAM.deep] = [124, 38, 28]
+FAMS[FAM.olive] = [70, 44, 39]
+FAMS[FAM.gold] = [43, 84, 52]
+FAMS[FAM.orange] = [26, 84, 50]
+FAMS[FAM.red] = [8, 70, 44]
+FAMS[FAM.crimson] = [350, 56, 36]
+FAMS[FAM.pine] = [152, 34, 23]
+export const FAMILY_COUNT = FAMS.length
+
+/** Small seeded random, so every sprite of a variant has the same arrangement whatever its colour. */
+function rng(seed: number) {
+  let s = seed >>> 0 || 1
+  return () => { s = Math.imul(s ^ (s >>> 15), 2246822507); s = Math.imul(s ^ (s >>> 13), 3266489909); s ^= s >>> 16; return (s >>> 0) / 4294967296 }
+}
+/** Move hue a toward hue b by f, the short way round. */
+function hueToward(a: number, b: number, f: number) {
+  const d = ((b - a + 540) % 360) - 180
+  return (a + d * f + 360) % 360
+}
+const hsl = (h: number, s: number, l: number, a = 1) => `hsla(${h.toFixed(1)},${Math.max(0, Math.min(100, s)).toFixed(1)}%,${Math.max(0, Math.min(100, l)).toFixed(1)}%,${a})`
+
+function canvas(w: number, h: number) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h
+  return c
+}
+
+/** One leaf: a pointed oval along angle a. */
+function leaf(g: CanvasRenderingContext2D, x: number, y: number, len: number, wid: number, a: number) {
+  const c = Math.cos(a), s = Math.sin(a)
+  const p = (u: number, w: number) => [x + u * c - w * s, y + u * s + w * c] as const
+  const [x0, y0] = p(0, 0), [x1, y1] = p(len, 0), [ua, va] = p(len * 0.45, -wid), [ub, vb] = p(len * 0.45, wid)
+  g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo(ua, va, x1, y1); g.quadraticCurveTo(ub, vb, x0, y0); g.fill()
+}
+
+/** A clump of leaves, lit from above, centred on (cx, cy). */
+function paintClump(g: CanvasRenderingContext2D, cx: number, cy: number, fam: number, shade: number, variant: number, form: Form) {
+  const [H, S, L] = FAMS[fam]
+  const r = rng(1013 + variant * 7919 + (form === 'needle' ? 31 : form === 'weep' ? 57 : 0))
+  // shadows lean blue, light leans warm
+  const k = shade / (SHADES - 1)
+  const lMul = 0.54 + 0.62 * k
+  const hue = k < 0.5 ? hueToward(H, 232, 0.16 * (1 - k * 2)) : hueToward(H, 52, 0.14 * (k * 2 - 1))
+  const sat = S * (0.86 + 0.22 * k)
+  const n = form === 'needle' ? 40 : form === 'weep' ? 26 : 20
+  const items: { x: number; y: number; a: number; len: number; wid: number; top: number; j: number }[] = []
+  for (let i = 0; i < n; i++) {
+    const ang = r() * Math.PI * 2, d = Math.sqrt(r()) * CLUMP_R * (form === 'weep' ? 0.5 : 0.66)
+    let x = cx + Math.cos(ang) * d, y = cy + Math.sin(ang) * d * 0.88
+    let a = Math.atan2(y - cy, x - cx) + (r() - 0.5) * 1.3
+    let len = CLUMP_R * (0.42 + r() * 0.2), wid = len * 0.38
+    if (form === 'needle') { len = CLUMP_R * (0.3 + r() * 0.14); wid = len * 0.13 }
+    if (form === 'weep') { a = Math.PI / 2 + (r() - 0.5) * 0.7; len = CLUMP_R * (0.42 + r() * 0.3); wid = len * 0.2; y -= CLUMP_R * 0.25 }
+    // leaves start inside the clump and point outward
+    x -= Math.cos(a) * len * 0.35; y -= Math.sin(a) * len * 0.35
+    items.push({ x, y, a, len, wid, top: (cy - y) / CLUMP_R, j: r() })
+  }
+  // a soft body of shade under the leaves, so overlapping clumps read as one mass
+  if (form !== 'weep') {
+    g.fillStyle = hsl(hueToward(hue, 232, 0.1), sat * 0.9, L * lMul * 0.62)
+    g.beginPath()
+    for (let i = 0; i <= 14; i++) {
+      const a = (i / 14) * Math.PI * 2, rr = CLUMP_R * (0.5 + 0.1 * Math.sin(a * 3 + variant * 2.1) + 0.06 * Math.sin(a * 5 + variant))
+      const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr * 0.9 + CLUMP_R * 0.06
+      if (i) g.lineTo(x, y); else g.moveTo(x, y)
+    }
+    g.fill()
+  }
+  // bottom (shaded) leaves first, top (lit) ones over them
+  items.sort((p, q) => q.y - p.y)
+  for (const it of items) {
+    const lit = Math.max(0, Math.min(1, 0.5 + it.top * 0.6))
+    const l = L * lMul * (0.78 + 0.36 * lit + (it.j - 0.5) * 0.14)
+    const h = hue + (it.j - 0.5) * 10
+    // a dark edge under each leaf gives the clump depth
+    g.fillStyle = hsl(h + 6, sat, l * 0.62, 0.9)
+    leaf(g, it.x + 0.6, it.y + 1.3, it.len, it.wid * 1.08, it.a)
+    g.fillStyle = hsl(h, sat, l)
+    leaf(g, it.x, it.y, it.len, it.wid, it.a)
+    if (form !== 'needle' && it.j > 0.55) {
+      // the lit half, and a vein
+      g.fillStyle = hsl(h - 6, sat, Math.min(92, l * 1.2 + 4), 0.55)
+      const c = Math.cos(it.a), s = Math.sin(it.a)
+      g.beginPath()
+      g.moveTo(it.x, it.y)
+      g.quadraticCurveTo(it.x + it.len * 0.45 * c + it.wid * s, it.y + it.len * 0.45 * s - it.wid * c, it.x + it.len * c, it.y + it.len * s)
+      g.closePath(); g.fill()
+    }
+  }
+}
+
+const baseAtlas = new Map<string, HTMLCanvasElement>()
+/** Atlas for a leaf family: rows are shades (dark to light), columns are variants. */
+function leafAtlas(fam: number, form: Form) {
+  const key = `${fam}|${form}`
+  let c = baseAtlas.get(key)
+  if (c) return c
+  c = canvas(CELL * VARIANTS, CELL * SHADES)
+  const g = c.getContext('2d')!
+  for (let s = 0; s < SHADES; s++) for (let v = 0; v < VARIANTS; v++) paintClump(g, v * CELL + CELL / 2, s * CELL + CELL / 2, fam, s, v, form)
+  baseAtlas.set(key, c)
+  return c
+}
+
+/** Release blossoms: four kinds of five-petal flower. */
+function blossomAtlas() {
+  let c = baseAtlas.get('blossom')
+  if (c) return c
+  c = canvas(BLOSSOM_CELL * VARIANTS, BLOSSOM_CELL)
+  const g = c.getContext('2d')!
+  const kinds: [string, string, string][] = [['#ffc6dc', '#ffe6f0', '#f28bb6'], ['#fff1f6', '#ffffff', '#f6b8d0'], ['#ff9fc5', '#ffd3e4', '#e0679a'], ['#ffd9e6', '#fff6f9', '#f4a3c2']]
+  kinds.forEach(([petal, light, edge], v) => {
+    const cx = v * BLOSSOM_CELL + BLOSSOM_CELL / 2, cy = BLOSSOM_CELL / 2, R = BLOSSOM_CELL * 0.4
+    const rot = v * 0.6
+    for (const [col, k, off] of [[edge, 1.04, 1.2], [petal, 1, 0], [light, 0.62, -1]] as [string, number, number][]) {
+      g.fillStyle = col
+      for (let i = 0; i < 5; i++) {
+        const a = rot + (i / 5) * Math.PI * 2
+        g.beginPath(); g.ellipse(cx + Math.cos(a) * R * 0.5 * k, cy + Math.sin(a) * R * 0.5 * k + off * 0.5, R * 0.5 * k, R * 0.36 * k, a, 0, Math.PI * 2); g.fill()
+      }
+    }
+    g.fillStyle = '#ffd34d'
+    for (let i = 0; i < 6; i++) { const a = rot + i; g.beginPath(); g.arc(cx + Math.cos(a) * R * 0.16, cy + Math.sin(a) * R * 0.16, R * 0.07, 0, Math.PI * 2); g.fill() }
+    g.fillStyle = '#e08a2c'; g.beginPath(); g.arc(cx, cy, R * 0.1, 0, Math.PI * 2); g.fill()
+  })
+  baseAtlas.set('blossom', c)
+  return c
+}
+
+/** Snow resting on the top of a clump. */
+function snowAtlas() {
+  let c = baseAtlas.get('snow')
+  if (c) return c
+  c = canvas(CELL * VARIANTS, CELL)
+  const g = c.getContext('2d')!
+  for (let v = 0; v < VARIANTS; v++) {
+    const r = rng(71 + v * 13)
+    const cx = v * CELL + CELL / 2, cy = CELL / 2
+    for (let i = 0; i < 9; i++) {
+      const x = cx + (r() - 0.5) * CLUMP_R * 1.2, y = cy - CLUMP_R * (0.15 + r() * 0.45)
+      g.fillStyle = i % 3 ? 'rgba(248,251,255,.95)' : 'rgba(214,226,242,.95)'
+      g.beginPath(); g.ellipse(x, y, CLUMP_R * (0.16 + r() * 0.14), CLUMP_R * (0.08 + r() * 0.06), (r() - 0.5) * 0.5, 0, Math.PI * 2); g.fill()
+    }
+  }
+  baseAtlas.set('snow', c)
+  return c
+}
+
+/** A soft glow, for blossoms opening and the fruit. */
+export function glowSprite() {
+  let c = baseAtlas.get('glow')
+  if (c) return c
+  c = canvas(64, 64)
+  const g = c.getContext('2d')!
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32)
+  gr.addColorStop(0, 'rgba(255,240,215,.9)'); gr.addColorStop(0.4, 'rgba(255,225,200,.35)'); gr.addColorStop(1, 'rgba(255,220,200,0)')
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64)
+  baseAtlas.set('glow', c)
+  return c
+}
+
+// tinted copies, made on demand and kept a while
+const tinted = new Map<string, HTMLCanvasElement>()
+export interface Tint { dim: number; snow: number }
+const q = (x: number, step: number) => Math.round(x / step) * step
+function tintOf(base: HTMLCanvasElement, key: string, tint: Tint) {
+  const dim = q(tint.dim, 0.02), snow = q(tint.snow, 0.1)
+  if (dim < 0.01 && snow < 0.05) return base
+  const k = `${key}|${dim.toFixed(2)}|${snow.toFixed(1)}`
+  let c = tinted.get(k)
+  if (c) { tinted.delete(k); tinted.set(k, c); return c }
+  c = canvas(base.width, base.height)
+  const g = c.getContext('2d')!
+  g.drawImage(base, 0, 0)
+  g.globalCompositeOperation = 'source-atop'
+  if (snow > 0) { g.fillStyle = `rgba(232,239,250,${0.4 * snow})`; g.fillRect(0, 0, c.width, c.height) }
+  if (dim > 0) { g.fillStyle = `rgba(36,28,58,${dim})`; g.fillRect(0, 0, c.width, c.height) }
+  tinted.set(k, c)
+  while (tinted.size > 48) tinted.delete(tinted.keys().next().value!)
+  return c
+}
+
+export const leaves = (fam: number, form: Form, tint: Tint) => tintOf(leafAtlas(fam, form), `${fam}|${form}`, tint)
+export const blossoms = (tint: Tint) => tintOf(blossomAtlas(), 'blossom', tint)
+export const snowCaps = (tint: Tint) => tintOf(snowAtlas(), 'snow', { dim: tint.dim, snow: 0 })
