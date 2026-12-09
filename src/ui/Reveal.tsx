@@ -21,7 +21,7 @@ export function Reveal() {
     void document.fonts.ready.then(() => Promise.all([document.fonts.load('800 80px "Fraunces Variable"'), document.fonts.load('600 24px "Inter Variable"')])).catch(() => {}).then(() => {
       if (!live) return
       drawCard(c, data)
-      setUrl(c.toDataURL('image/png'))
+      setUrl(c.toDataURL('image/png')); sfx.sprout()
       c.toBlob((b) => b && setFile(new File([b], `desk-year-${slug}.png`, { type: 'image/png' })), 'image/png')
     })
     return () => { live = false }
@@ -30,7 +30,9 @@ export function Reveal() {
   const copy = () => { void navigator.clipboard?.writeText(location.href).then(() => { setCopied(true); sfx.tick(880); setTimeout(() => setCopied(false), 1800) }) }
   return (
     <div className="reveal">
-      <canvas ref={ref} className="card" role="img" aria-label={`${run?.persona ?? 'Desk Year'} share card: ${data.totals.commits} commits over ${data.totals.activeDays} days`} />
+      <div className={`cardwrap ${url ? 'ready' : ''}`}>
+        <canvas ref={ref} className="card" role="img" aria-label={`${run?.persona ?? 'Desk Year'} share card: ${data.totals.commits} commits over ${data.totals.activeDays} days`} />
+      </div>
       <div className="row center actions">
         {url && <a className="button primary" href={url} download={`desk-year-${slug}.png`} onClick={() => sfx.tick(880)}>⬇ Download card</a>}
         {canShareFile && <button className="primary" onClick={() => navigator.share({ files: [file!], title: `Desk Year ${data.year}`, url: location.href }).catch(() => {})}>Share…</button>}

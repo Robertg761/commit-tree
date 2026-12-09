@@ -5,8 +5,9 @@ import { addDays, dayOfYear } from '../sim'
 import { buildStory, type Scene } from '../story'
 import { buildRepoStory } from '../repo/story'
 import { buildTree, type TreeModel } from '../tree/model'
-import { drawTree, fit, snowAt, toTree, type View } from '../tree/draw'
-import { hash, palette } from '../tree/scene'
+import { boundsTimeline, drawTree, fitBox, snowAt, toPx, toTree, type View } from '../tree/draw'
+import { drawPost, palette } from '../tree/scene'
+import { Fx } from '../tree/fx'
 import { sfx, ambience, stopAmbience } from '../sfx'
 import { SoundToggle } from './SoundToggle'
 
@@ -34,22 +35,6 @@ function hitTest(m: TreeModel, t: number, x: number, y: number, year: number): O
   return { kicker: w.len === 1 ? fmtDate(w.start) : `Week of ${fmtDate(w.start)}`, title: `${fmtNum(w.commits)} commits on ${w.days} ${w.days === 1 ? 'day' : 'days'}`, quote: q }
 }
 
-/** Petals drift down once the year is wrapped. */
-function petals(g: CanvasRenderingContext2D, W: number, H: number, k: number, time: number) {
-  const cols = ['#ffd1e3', '#ffe58a', '#ffffff', '#f6a6c8', '#c9b6ff']
-  for (let i = 0; i < 70; i++) {
-    const delay = hash(i + 50) * 1.5
-    const age = k - delay
-    if (age <= 0) continue
-    const x = hash(i + 51) * W + Math.sin(time * 1.3 + i) * 30
-    const y = -20 + ((age * (60 + hash(i + 52) * 80)) % (H + 40))
-    g.save(); g.translate(x, y); g.rotate(time * 2 + i); g.scale(1, Math.abs(Math.sin(time * 2.5 + i)) + 0.25)
-    g.fillStyle = cols[i % cols.length]; g.globalAlpha = Math.min(1, age)
-    g.beginPath(); g.ellipse(0, 0, 6, 3.5, 0, 0, Math.PI * 2); g.fill()
-    g.restore()
-  }
-  g.globalAlpha = 1
-}
 
 /** The year grows as a tree while you scroll. The seed is planted first; each screen of scrolling
  *  is a stretch of the real year, and the year's moments slide past as you go. */
@@ -76,7 +61,9 @@ export function Grow() {
   const trackVh = Math.max((yearScreens + 1.65) * 100, (tops[tops.length - 1] ?? 0) + 80)
   const scroller = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
-  const st = useRef({ t: model.start, target: model.start, plant: 0, view: null as View | null, lastDay: -1, endAt: 0, snowWas: 0 })
+  const st = useRef({ t: model.start, target: model.start, plant: 0, view: null as View | null, cam: null as View | null, lastDay: -1, endAt: 0, snowWas: 0, gust: 0, lastTarget: model.start, fx: new Fx(), shook: 0, finWas: false })
+  const boundsAt = useMemo(() => boundsTimeline(model), [model])
+  const [ended, setEnded] = useState(false)
   const [t, setT] = useState(model.start)
   const [planted, setPlanted] = useState(false)
   const [tip, setTip] = useState<Tip | null>(null)
@@ -122,15 +109,19 @@ export function Grow() {
         if (p0 < 0.42 && s.plant >= 0.42) sfx.sprout()
         if (s.plant >= 1) setPlanted(true)
       } else s.t += (s.target - s.t) * Math.min(1, dt * 5)
+      // scrolling fast whips up the wind
+      if (dt > 0) { const speed = Math.abs(s.target - s.lastTarget) / dt / Math.max(1, span) * 60; s.gust = Math.max(s.gust * (1 - dt * 1.5), Math.min(1, speed / 25)) }
+      s.lastTarget = s.target
       // the year's events, as you pass them
       if (s.plant >= 1 && s.t > was) {
         const day = Math.floor(s.t)
         if (day !== s.lastDay) { const n = data.days[dateOf(data.year, day)] || 0; if (s.lastDay >= 0 && n) sfx.pluck(Math.sqrt(n / maxDay)); s.lastDay = day }
-        let bells = 0
-        for (const f of model.flowers) if (f.t > was && f.t <= s.t && bells++ < 2) sfx.bell()
+        let bells = 0, bursts = 0
+        const v0 = s.view
+        for (const f of model.flowers) if (f.t > was && f.t <= s.t) { if (bells++ < 2) sfx.bell(); if (v0 && bursts++ < 4) { const [x, y] = toPx(v0, f.x, f.y); s.fx.petals(x, y, 12) } }
         for (const b of model.birds) if (b.t > was && b.t <= s.t) sfx.chirp()
-        if (model.fruit && model.fruit.t > was && model.fruit.t <= s.t) sfx.fruit()
-        if (!s.endAt && s.t >= model.end - 0.5) { s.endAt = now; sfx.finale() }
+        if (model.fruit && model.fruit.t > was && model.fruit.t <= s.t) { sfx.fruit(); s.fx.flash = 1; if (v0) { const [x, y] = toPx(v0, model.fruit.x, model.fruit.y); s.fx.sparks(x, y) } }
+        if (!s.endAt && s.t >= model.end - 0.5) { s.endAt = now; sfx.finale(); s.fx.lanterns(c.clientWidth, c.clientHeight) }
       }
       const snow = snowAt(model, s.t)
       if (snow > 0.5 && s.snowWas <= 0.5) sfx.snow()
@@ -141,17 +132,32 @@ export function Grow() {
       const W = c.clientWidth, H = c.clientHeight
       if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr) }
       g.setTransform(dpr, 0, 0, dpr, 0, 0)
-      const wide = W > 900
-      const v = wide ? fit(model, W - 470, H, 0.86, 0.14) : fit(model, W, H, 0.8, 0.2)
+      // the camera follows the tree: close on the seed, pulling back as it grows, centred for the finale
+      const wide = W > 900, fin = !!s.endAt && s.t >= model.end - 0.6
+      if (fin !== s.finWas) { s.finWas = fin; setEnded(fin); if (fin) sfx.whoosh() }
+      const b = boundsAt(s.plant < 1 ? model.start : s.t)
+      const minH = 0.4 + 0.2 * Math.min(1, (s.t - model.start) / span)
+      const box = { minX: Math.min(b.minX, -minH * 0.5), maxX: Math.max(b.maxX, minH * 0.5), maxY: Math.max(b.maxY, minH) }
+      const target = fin ? fitBox(model.bounds, W, H, wide ? 0.86 : 0.8, wide ? 0.34 : 0.36)
+        : wide ? fitBox(box, W - 470, H, 0.86, 0.14) : fitBox(box, W, H, 0.8, 0.2)
+      // never zoom in more than about twice the finished view, so the sapling stays a sapling
+      const whole = wide ? fitBox(model.bounds, W - 470, H, 0.86, 0.14) : fitBox(model.bounds, W, H, 0.8, 0.2)
+      if (!fin && target.s > whole.s * 2.2) { const mid = wide ? (W - 470) / 2 : W / 2, c = (mid - target.x0) / target.s; target.s = whole.s * 2.2; target.x0 = mid - c * target.s }
+      if (!s.cam || s.cam.gy !== target.gy) s.cam = { ...target }
+      else { const k = Math.min(1, dt * (fin ? 1.2 : 2.2)); s.cam = { s: s.cam.s + (target.s - s.cam.s) * k, x0: s.cam.x0 + (target.x0 - s.cam.x0) * k, gy: target.gy } }
+      const v = s.cam
       s.view = v
-      drawTree(g, model, s.t, W, H, v, { time: now / 1000, plant: s.plant })
-      if (s.endAt) petals(g, W, H, (now - s.endAt) / 1000, now / 1000)
+      s.fx.step(dt)
+      if (s.shook > 0) s.shook = Math.max(0, s.shook - dt * 1.2)
+      drawTree(g, model, s.t, W, H, v, { time: now / 1000, plant: s.plant, gust: Math.max(s.gust, s.shook), sceneT: fin ? Math.min(366, model.end + (now - s.endAt) / 1000 * 6) : undefined })
+      s.fx.draw(g, W, H)
+      drawPost(g, W, H, now / 1000, { frost: snow * 0.6, vignette: fin ? 0.55 : 0.38 })
       if (frame++ % 3 === 0) setT(s.t)
       raf = requestAnimationFrame(loop)
     }
     raf = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(raf)
-  }, [model, data, maxDay])
+  }, [model, data, maxDay, boundsAt, span])
 
   const onPointer = (e: React.PointerEvent) => {
     const v = st.current.view
@@ -160,6 +166,16 @@ export function Grow() {
     const [x, y] = toTree(v, e.clientX - r.left, e.clientY - r.top)
     const h = hitTest(model, st.current.t, x, y, data.year)
     setTip(h ? { ...h, x: e.clientX - r.left, y: e.clientY - r.top } : null)
+    // a tap on the tree shakes it, and a few leaves come loose
+    if (e.type === 'pointerdown' && x > model.bounds.minX - 0.05 && x < model.bounds.maxX + 0.05 && y > 0 && y < model.trunkAt(st.current.t) + 0.3) {
+      const s = st.current
+      s.shook = 1; sfx.rustle()
+      const near = model.leaves.filter((l) => l.t <= s.t).sort((a, b) => (a.x - x) ** 2 + (a.y - y) ** 2 - ((b.x - x) ** 2 + (b.y - y) ** 2)).slice(0, 7)
+      for (const l of near) { const [px, py] = toPx(v, l.x, l.y); s.fx.leaf(px, py, `hsl(${l.hue}, 55%, ${l.light}%)`) }
+      if (h && h.title.startsWith('Released')) s.fx.petals(e.clientX - r.left, e.clientY - r.top, 10)
+      if (h && h.title.includes('arrives')) sfx.chirp()
+      if (h && h.title.startsWith('The golden')) { sfx.fruit(); s.fx.sparks(e.clientX - r.left, e.clientY - r.top, 24) }
+    }
   }
   const jump = (to: number) => {
     const el = scroller.current!
@@ -173,7 +189,7 @@ export function Grow() {
   const [icon, seasonName] = season(tt)
   const dark = palette(tt).dusk > 0.45
   return (
-    <div className={`grow ${dark ? 'dark' : ''}`} ref={scroller}>
+    <div className={`grow ${dark ? 'dark' : ''} ${ended ? 'ended' : ''}`} ref={scroller}>
       <div className="stage">
         <canvas ref={canvas} className="tree" onPointerMove={onPointer} onPointerDown={onPointer} onPointerLeave={() => setTip(null)} />
         <div className="hud glass">
@@ -200,6 +216,18 @@ export function Grow() {
             {MONTHS.map((m, i) => { const d = dayOfYear(`${data.year}-${String(i + 1).padStart(2, '0')}-01`); return d >= model.start - 15 && d <= model.end ? <button key={m} style={{ left: `${Math.max(0, frac(d)) * 100}%` }} onClick={() => jump(Math.max(d, model.start))}>{m.slice(0, 3)}</button> : null })}
           </div>
         </div>
+        {ended && (
+          <div className="finale">
+            <small>Your {data.year} grew into</small>
+            <h1 aria-label={model.name.title}>
+              {model.name.title.split(' ').map((w, wi, all) => (
+                <span className="word" key={wi}>{[...w].map((ch, ci) => <span key={ci} style={{ animationDelay: `${0.5 + (all.slice(0, wi).join('').length + ci) * 0.06}s` }}>{ch}</span>)}</span>
+              ))}
+            </h1>
+            <p>{model.name.why.join(' · ')}</p>
+            <button className="primary big2" onClick={finish}>See your card →</button>
+          </div>
+        )}
         {!planted ? null : t < model.start + span * 0.02 && <p className="nudge">Scroll to grow</p>}
       </div>
 
@@ -225,14 +253,6 @@ export function Grow() {
             <p className="text">{m.text}</p>
             {m.quote && <p className="quote"><small>actual commit</small>{m.quote}</p>}
             <div className="facts">{m.facts.map((f) => <span key={f}>{f}</span>)}</div>
-            {n === moments.length - 1 && (
-              <div className="ending">
-                <small>Your tree is</small>
-                <b>{model.name.title}</b>
-                <span>{model.name.why.join(' · ')}</span>
-                <button className="primary big2" onClick={finish}>See your card →</button>
-              </div>
-            )}
           </section>
         ))}
       </div>

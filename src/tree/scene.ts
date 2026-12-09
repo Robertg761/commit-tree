@@ -103,6 +103,19 @@ export function drawBack(g: CanvasRenderingContext2D, o: SceneOpts) {
   const glow = g.createRadialGradient(sx, sy, 0, sx, sy, glowR)
   glow.addColorStop(0, rgb(sunC, 0.55 * (1 - o.snow * 0.8))); glow.addColorStop(0.25, rgb(sunC, 0.18 * (1 - o.snow * 0.8))); glow.addColorStop(1, rgb(sunC, 0))
   g.fillStyle = glow; g.fillRect(0, 0, W, H)
+  // rays of light, turning slowly
+  const rayA = (1 - o.snow) * (0.06 + 0.06 * low)
+  if (rayA > 0.01) {
+    g.save(); g.globalCompositeOperation = 'lighter'
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2 + (o.still ? 0 : time * 0.03) + hash(i + 70)
+      const w = 0.05 + hash(i + 71) * 0.08, L = H * 1.3
+      const ray = g.createRadialGradient(sx, sy, 0, sx, sy, L)
+      ray.addColorStop(0, rgb(sunC, rayA * (0.6 + hash(i + 72) * 0.6))); ray.addColorStop(1, rgb(sunC, 0))
+      g.fillStyle = ray; g.beginPath(); g.moveTo(sx, sy); g.arc(sx, sy, L, a - w, a + w); g.closePath(); g.fill()
+    }
+    g.restore()
+  }
   if (sy < hz + H * 0.06 && o.snow < 0.6) {
     g.fillStyle = rgb(sunC); g.beginPath(); g.arc(sx, sy, Math.max(14, H * 0.035), 0, Math.PI * 2); g.fill()
   }
@@ -235,4 +248,28 @@ export function drawFront(g: CanvasRenderingContext2D, o: SceneOpts) {
       g.beginPath(); g.arc(x, y, 0.9 + depth * 1.9, 0, Math.PI * 2); g.fill()
     }
   }
+}
+
+let grainC: HTMLCanvasElement | null = null
+/** Film grain and a vignette over everything: the last thing painted. */
+export function drawPost(g: CanvasRenderingContext2D, W: number, H: number, time: number, o: { frost?: number; vignette?: number } = {}) {
+  const vg = g.createRadialGradient(W / 2, H * 0.45, Math.min(W, H) * 0.35, W / 2, H * 0.5, Math.max(W, H) * 0.8)
+  vg.addColorStop(0, 'rgba(10,8,30,0)'); vg.addColorStop(1, `rgba(10,8,30,${o.vignette ?? 0.38})`)
+  g.fillStyle = vg; g.fillRect(0, 0, W, H)
+  if (o.frost && o.frost > 0.01) {
+    const fg = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75)
+    fg.addColorStop(0, 'rgba(235,245,255,0)'); fg.addColorStop(1, `rgba(235,245,255,${0.55 * o.frost})`)
+    g.fillStyle = fg; g.fillRect(0, 0, W, H)
+  }
+  try {
+    if (!grainC) {
+      grainC = document.createElement('canvas'); grainC.width = grainC.height = 160
+      const n = grainC.getContext('2d')!, img = n.createImageData(160, 160)
+      for (let i = 0; i < img.data.length; i += 4) { const v = Math.random() * 255; img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255 }
+      n.putImageData(img, 0, 0)
+    }
+    const pat = g.createPattern(grainC, 'repeat')!
+    pat.setTransform(new DOMMatrix().translate((hash(Math.floor(time * 24)) * 160) | 0, (hash(Math.floor(time * 24) + 1) * 160) | 0))
+    g.save(); g.globalAlpha = 0.045; g.globalCompositeOperation = 'overlay'; g.fillStyle = pat; g.fillRect(0, 0, W, H); g.restore()
+  } catch { /* no grain */ }
 }

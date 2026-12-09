@@ -118,6 +118,8 @@ export const sfx = {
   plantLand: () => { tone(110, 0.25, 'sine', 0.14, -50, 0, false); noise(0.25, 800, 200, 0.08) },
   sprout: () => [0, 2, 4, 7].forEach((n, i) => tone(SCALE[n], 1.4, 'triangle', 0.04, 0, i * 0.11)),
   snow: () => noise(1.6, 400, 1600, 0.05),
+  rustle: () => { noise(0.5, 2500, 5000, 0.05); noise(0.35, 1800, 3500, 0.03, 0.12) },
+  whoosh: () => noise(0.9, 300, 2400, 0.05),
   flip: () => tone(880, 0.08, 'sine', 0.04),
   tick: (f = 600) => tone(f, 0.05, 'sine', 0.03, 0, 0, false),
   finale: () => [0, 4, 7, 9, 12].forEach((n, i) => { const f = n < SCALE.length ? SCALE[Math.min(n, SCALE.length - 1)] : SCALE[SCALE.length - 1]; tone(f, 1.6, 'triangle', 0.045, 0, i * 0.12) }),
