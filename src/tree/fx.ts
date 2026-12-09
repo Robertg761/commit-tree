@@ -12,26 +12,28 @@ interface P { x: number; y: number; vx: number; vy: number; life: number; max: n
 export class Fx {
   ps: P[] = []
   flash = 0
+  /** How big to draw things, set by the camera: 1 when a leaf clump is about 34 px across its radius. */
+  k = 1
   private n = 0
   private r() { return hash(++this.n * 1.618) }
 
   petals(x: number, y: number, count = 16, season = 1) {
     const cols = PETALS[season] ?? PETALS[1]
     for (let i = 0; i < count; i++) {
-      const a = this.r() * Math.PI * 2, sp = 40 + this.r() * 120
-      this.ps.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60, life: 0, max: 1.6 + this.r() * 1.2, kind: 'petal', color: cols[i % 4], rot: this.r() * 6, vr: (this.r() - 0.5) * 10, size: 3 + this.r() * 3 })
+      const a = this.r() * Math.PI * 2, sp = (40 + this.r() * 120) * this.k
+      this.ps.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60 * this.k, life: 0, max: 1.6 + this.r() * 1.2, kind: 'petal', color: cols[i % 4], rot: this.r() * 6, vr: (this.r() - 0.5) * 10, size: (3 + this.r() * 3) * this.k })
     }
-    this.ps.push({ x, y, vx: 0, vy: 0, life: 0, max: 0.8, kind: 'ring', color: RINGS[season] ?? RINGS[1], rot: 0, vr: 0, size: 70 })
+    this.ps.push({ x, y, vx: 0, vy: 0, life: 0, max: 0.8, kind: 'ring', color: RINGS[season] ?? RINGS[1], rot: 0, vr: 0, size: 70 * this.k })
   }
   sparks(x: number, y: number, count = 36, color = '#ffe27a') {
     for (let i = 0; i < count; i++) {
-      const a = this.r() * Math.PI * 2, sp = 80 + this.r() * 260
-      this.ps.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0, max: 0.8 + this.r() * 0.9, kind: 'spark', color, rot: 0, vr: 0, size: 1.5 + this.r() * 2.5 })
+      const a = this.r() * Math.PI * 2, sp = (80 + this.r() * 260) * this.k
+      this.ps.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0, max: 0.8 + this.r() * 0.9, kind: 'spark', color, rot: 0, vr: 0, size: (1.5 + this.r() * 2.5) * this.k })
     }
-    this.ps.push({ x, y, vx: 0, vy: 0, life: 0, max: 1.1, kind: 'ring', color: '255,220,120', rot: 0, vr: 0, size: 240 })
+    this.ps.push({ x, y, vx: 0, vy: 0, life: 0, max: 1.1, kind: 'ring', color: '255,220,120', rot: 0, vr: 0, size: 240 * this.k })
   }
   leaf(x: number, y: number, color: string) {
-    this.ps.push({ x, y, vx: (this.r() - 0.5) * 60, vy: -20 - this.r() * 30, life: 0, max: 3 + this.r() * 2, kind: 'leaf', color, rot: this.r() * 6, vr: (this.r() - 0.5) * 6, size: 5 + this.r() * 3 })
+    this.ps.push({ x, y, vx: (this.r() - 0.5) * 60 * this.k, vy: (-20 - this.r() * 30) * this.k, life: 0, max: 3 + this.r() * 2, kind: 'leaf', color, rot: this.r() * 6, vr: (this.r() - 0.5) * 6, size: (5 + this.r() * 3) * this.k })
   }
   lanterns(W: number, H: number, count = 40) {
     for (let i = 0; i < count; i++) {
@@ -44,7 +46,7 @@ export class Fx {
     for (const p of this.ps) {
       p.life += dt
       if (p.life < 0) continue
-      if (p.kind === 'petal' || p.kind === 'leaf') { p.vy += 60 * dt; p.vx *= 1 - dt * 0.8; p.vy = Math.min(p.vy, 70); p.x += Math.sin(p.life * 3 + p.rot) * 20 * dt }
+      if (p.kind === 'petal' || p.kind === 'leaf') { p.vy += 60 * this.k * dt; p.vx *= 1 - dt * 0.8; p.vy = Math.min(p.vy, 70 * this.k); p.x += Math.sin(p.life * 3 + p.rot) * 20 * this.k * dt }
       if (p.kind === 'spark') { p.vx *= 1 - dt * 2.2; p.vy = p.vy * (1 - dt * 2.2) + 40 * dt }
       if (p.kind === 'lantern') p.x += Math.sin(p.life * 0.8 + p.rot) * 10 * dt
       p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt
@@ -57,7 +59,7 @@ export class Fx {
       if (p.life < 0) continue
       const k = p.life / p.max, a = Math.min(1, (1 - k) * 2)
       if (p.kind === 'ring') {
-        g.strokeStyle = `rgba(${p.color},${(1 - k) * 0.7})`; g.lineWidth = 3 * (1 - k) + 0.5
+        g.strokeStyle = `rgba(${p.color},${(1 - k) * 0.7})`; g.lineWidth = (3 * (1 - k) + 0.5) * Math.min(1.6, this.k)
         g.beginPath(); g.arc(p.x, p.y, p.size * (0.15 + k), 0, Math.PI * 2); g.stroke()
       } else if (p.kind === 'spark') {
         g.fillStyle = p.color; g.globalAlpha = a

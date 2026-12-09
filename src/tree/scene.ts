@@ -47,6 +47,8 @@ export interface SceneOpts {
   gy: number; cx: number
   /** The weather of a quiet stretch (none when left out). */
   wx?: Weather; still?: boolean
+  /** The radius of a leaf clump on screen, in px: what falls past the camera is sized to go with it. */
+  leaf?: number
 }
 
 /** Where the ground is at screen x: a low hill that peaks under the tree. */
@@ -269,6 +271,8 @@ export function drawFront(g: CanvasRenderingContext2D, o: SceneOpts) {
   // Everything below drifts or falls across the screen. It slides a little as the camera pans
   // (nearer things more), so climbing the tree feels like moving through the air, not past a sticker.
   const panX = o.cx, panY = o.gy
+  // close on the tree, a snowflake the size of a pixel would read as dust: size things with the leaves
+  const nz = Math.min(1.7, Math.max(0.8, Math.sqrt((o.leaf ?? 34) / 34)))
   const wrap = (v: number, n: number) => ((v % n) + n) % n
 
   // pollen on the air in spring and summer, when the weather is clear
@@ -279,7 +283,7 @@ export function drawFront(g: CanvasRenderingContext2D, o: SceneOpts) {
       const y = wrap(hash(i + 301) * H + Math.sin(time * 0.7 + i * 2) * 14 + panY * 0.25, H)
       const a = motes * (0.35 + 0.35 * Math.sin(time * 2 + i * 3))
       if (a <= 0.02) continue
-      g.fillStyle = `rgba(255,252,230,${a * 0.8})`; g.beginPath(); g.arc(x, y, 1.6, 0, Math.PI * 2); g.fill()
+      g.fillStyle = `rgba(255,252,230,${a * 0.8})`; g.beginPath(); g.arc(x, y, 1.6 * nz, 0, Math.PI * 2); g.fill()
     }
   }
   // autumn leaves blow across the meadow
@@ -287,7 +291,7 @@ export function drawFront(g: CanvasRenderingContext2D, o: SceneOpts) {
   const fall = clamp01((t - 255) / 20) * clamp01((350 - t) / 20) * (1 + wx.fog * 0.7) * (1 - wx.snow)
   for (let i = 0; i < Math.round(14 * fall); i++) {
     // every fourth one is close to the camera: as big as a leaf on the tree, and faster
-    const near = i % 4 === 3, z = near ? 2.6 : 1, par = near ? 0.9 : 0.4
+    const near = i % 4 === 3, z = (near ? 2.6 : 1) * nz, par = near ? 0.9 : 0.4
     const sp = (40 + hash(i + 600) * 50) * (near ? 1.5 : 1)
     const x = wrap(hash(i + 601) * (W + 200) + time * sp + panX * par, W + 200) - 100
     const y = wrap(hash(i + 602) * H * 0.8 + time * (25 + hash(i + 603) * 25) * (near ? 1.5 : 1) + panY * par, H * 0.95)
@@ -307,7 +311,7 @@ export function drawFront(g: CanvasRenderingContext2D, o: SceneOpts) {
         if (Math.min(3, Math.floor((depth - 0.4) / 0.225)) !== b) continue
         const x = wrap(hash(i + 701) * W + Math.sin(time * 0.8 + i) * 18 * depth + time * 12 * depth + panX * 0.45 * depth, W)
         const y = wrap(hash(i + 702) * H + time * 38 * depth + panY * 0.45 * depth, H)
-        const r = 0.9 + depth * 1.9
+        const r = (0.9 + depth * 1.9) * nz
         g.moveTo(x + r, y); g.arc(x, y, r, 0, Math.PI * 2)
       }
       g.fill()
@@ -318,7 +322,7 @@ export function drawFront(g: CanvasRenderingContext2D, o: SceneOpts) {
     for (let i = 0; i < 12; i++) {
       const x = wrap(hash(i + 741) * W + Math.sin(time * 0.6 + i * 2.3) * 40 + time * 22 + panX * 0.9, W)
       const y = wrap(hash(i + 742) * H + time * (86 + hash(i + 743) * 30) + panY * 0.9, H + 20) - 10
-      const r = 4 + hash(i + 744) * 3.5
+      const r = (4 + hash(i + 744) * 3.5) * nz
       g.moveTo(x + r, y); g.arc(x, y, r, 0, Math.PI * 2)
     }
     g.fill()
@@ -328,10 +332,10 @@ export function drawFront(g: CanvasRenderingContext2D, o: SceneOpts) {
     const n = Math.round(70 * Math.min(1.7, Math.max(0.6, (W * H) / 9e5)))
     for (let b = 0; b < 3; b++) {
       const depth = [0.6, 1, 2.2][b]
-      g.strokeStyle = `rgba(222,234,248,${wx.rain * [0.3, 0.5, 0.34][b]})`; g.lineWidth = [1, 1.5, 2.4][b]
+      g.strokeStyle = `rgba(222,234,248,${wx.rain * [0.3, 0.5, 0.34][b]})`; g.lineWidth = [1, 1.5, 2.4][b] * nz
       g.beginPath()
       for (let i = 0; i < (b === 2 ? Math.round(n / 5) : n); i++) {
-        const sp = (780 + hash(i + 811 + b * 97) * 360) * depth, len = (18 + hash(i + 812 + b * 31) * 18) * depth
+        const sp = (780 + hash(i + 811 + b * 97) * 360) * depth, len = (18 + hash(i + 812 + b * 31) * 18) * depth * nz
         const y = wrap(hash(i + 813 + b * 53) * (H + 80) + time * sp + panY * 0.5 * depth, H + 80) - 40
         const x = wrap(hash(i + 814 + b * 71) * (W + 160) - time * sp * 0.2 + panX * 0.5 * depth, W + 160) - 80
         g.moveTo(x + len * 0.2, y - len); g.lineTo(x, y)
@@ -346,7 +350,7 @@ export function drawFront(g: CanvasRenderingContext2D, o: SceneOpts) {
     for (let i = 0; i < 38; i++) {
       const x = wrap(hash(i + 851) * W + Math.sin(time * 0.22 + i * 1.7) * 36 + time * 5 + panX * 0.3, W)
       const y = wrap(hash(i + 852) * H - time * (6 + hash(i + 853) * 9) + panY * 0.3, H)
-      const r = 0.9 + hash(i + 854) * 1.5
+      const r = (0.9 + hash(i + 854) * 1.5) * nz
       g.moveTo(x + r, y); g.arc(x, y, r, 0, Math.PI * 2)
     }
     g.fill()

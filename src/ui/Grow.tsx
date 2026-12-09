@@ -5,7 +5,7 @@ import { addDays, dayOfYear } from '../sim'
 import { buildStory, type Scene } from '../story'
 import { buildRepoStory } from '../repo/story'
 import { buildTree, type TreeModel } from '../tree/model'
-import { boundsTimeline, drawTree, fitBox, toPx, toTree, treeView, type DrawOpts, type View } from '../tree/draw'
+import { boundsTimeline, clumpR, drawTree, fitBox, toPx, toTree, treeView, type DrawOpts, type View } from '../tree/draw'
 import { followTarget } from '../tree/camera'
 import { hitCritter } from '../tree/critters'
 import { drawBack, drawFront, drawGround, palette, type SceneOpts } from '../tree/scene'
@@ -175,11 +175,14 @@ export function Grow() {
       else { const k = Math.min(1, dt * (fin ? 1.2 : 2.2)); s.cam = { s: s.cam.s + (target.s - s.cam.s) * k, x0: s.cam.x0 + (target.x0 - s.cam.x0) * k, gy: s.cam.gy + (target.gy - s.cam.gy) * k } }
       const v = s.cam
       s.view = treeView(model, s.t, v)
+      // petals, sparks and whatever falls past the camera are sized to go with the leaves on screen
+      const leaf = clumpR(model) * v.s * Math.pow(model.scale(s.t), 0.3)
+      s.fx.k = Math.min(2, Math.max(0.8, leaf / 34))
       s.fx.step(dt)
       if (s.shook > 0) s.shook = Math.max(0, s.shook - dt * 1.2)
       const time = now / 1000
       const sceneT = fin ? Math.min(366, model.end + (now - s.endAt) / 1000 * 6) : undefined
-      const scene: SceneOpts = { t: sceneT ?? s.t, time, W, H, gy: v.gy, cx: v.x0, wx }
+      const scene: SceneOpts = { t: sceneT ?? s.t, time, W, H, gy: v.gy, cx: v.x0, wx, leaf }
       // the scenery: sky, sun, hills and ground
       meter.lap('logic')
       fitCanvas(sc, sg, W, H, gov.skyScale)
