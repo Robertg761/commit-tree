@@ -2,7 +2,6 @@ import { useEffect } from 'react'
 import { useGame } from './store'
 import { parseRepo } from './repo/github'
 import { Home } from './ui/Home'
-import { Intro } from './ui/Intro'
 import { Grow } from './ui/Grow'
 import { Reveal } from './ui/Reveal'
 
@@ -22,7 +21,6 @@ export default function App() {
         <div className="overlay">
           {phase === 'home' && <Home />}
           {phase === 'loading' && <div className="panel center"><p className="loading">{step}…</p></div>}
-          {phase === 'intro' && <Intro />}
           {phase === 'reveal' && <Reveal />}
         </div>
       )}

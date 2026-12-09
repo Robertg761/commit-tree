@@ -250,7 +250,7 @@ export function buildStory(data: YearData): Scene[] {
   const decAi = dec.ai + sim.crunches.filter((c) => c.month === lastMonth).reduce((a, c) => a + c.ai, 0)
   scenes.push({
     id: 'wrapped', date: sim.lastDay, kicker: `${MONTHS[lastMonth]} · Hackyard Yard #8`, title: 'Wrapped',
-    text: `The theme is Wrapped: turn a year of something into a story. You pick your own git log. The first version is a quiz, and you hate it. The second is an arcade game, and you hate that more. This is the third.`,
+    text: `The theme is Wrapped: turn a year of something into a story. You pick your own git log. The first tries are a quiz, an arcade game and a story with choices, and none of them feels right. So you plant a tree.`,
     facts: [`${plural(dec.total, 'commit')} so far in ${MONTHS[lastMonth]}`, `${fmtNum(decAi)} of them signed by the robot`],
     ask: 'The lock is Friday at 2:30. What is the plan?',
     choices: [

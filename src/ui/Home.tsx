@@ -26,10 +26,10 @@ export function Home() {
     <div className="panel center intro home">
       <p className="kicker">Hackyard Yard #8 · Wrapped</p>
       <h1>Desk Year</h1>
-      <p>Paste any public GitHub repo. Its real {year} git log becomes a short story game you play at the desk. You make the calls. The git log keeps the receipts.</p>
+      <p>Paste any public GitHub repo. Plant it, then scroll through its real {year} and watch it grow into a tree: every leaf a commit, every flower a release.</p>
       <form className="paste" onSubmit={(e) => { e.preventDefault(); if (parsed) go(parsed) }}>
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder="github.com/owner/repo" aria-label="GitHub repo URL or owner/name" autoFocus spellCheck={false} autoCapitalize="off" autoCorrect="off" />
-        <button className="primary" disabled={!parsed}>Play it</button>
+        <button className="primary" disabled={!parsed}>Plant the seed 🌱</button>
       </form>
       {error && (
         <p className="err" role="alert">

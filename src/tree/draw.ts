@@ -37,7 +37,7 @@ function partial(s: Seg, p: number) {
   return { cx, cy, ex, ey }
 }
 
-export interface DrawOpts { snow?: boolean; time?: number; hover?: { x: number; y: number } | null; background?: boolean }
+export interface DrawOpts { snow?: boolean; time?: number; hover?: { x: number; y: number } | null; background?: boolean; /** 0..1: the seed falls, then sprouts */ plant?: number }
 
 export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W: number, H: number, v: View, o: DrawOpts = {}) {
   const winter = m.gaps.find((x) => t >= x.t0 && t < x.t1)
@@ -56,7 +56,19 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   }
 
   // trunk: a tapered column up to today's height, thicker as commits pile up
-  const th = m.trunkAt(t), tw = m.trunkWidth(t)
+  const plant = o.plant ?? 1
+  const sprout = Math.max(0, Math.min(1, (plant - 0.35) / 0.65))
+  const ease = 1 - Math.pow(1 - sprout, 3)
+  const th = m.trunkAt(t) * ease, tw = m.trunkWidth(t) * (0.3 + 0.7 * ease)
+  // the seed drops in before anything grows
+  if (plant < 0.5) {
+    const f = Math.min(1, plant / 0.35)
+    const [sx, sy] = toPx(v, 0, 0)
+    const yy = sy - (1 - f * f) * H * 0.5
+    g.fillStyle = '#8a5a33'; g.beginPath(); g.ellipse(sx, yy - 6, 7, 10, 0.4, 0, Math.PI * 2); g.fill()
+    g.fillStyle = '#b07a4c'; g.beginPath(); g.ellipse(sx - 2, yy - 9, 2.5, 4, 0.4, 0, Math.PI * 2); g.fill()
+  }
+  if (sprout <= 0) return
   const bark = '#6b4a32'
   g.fillStyle = bark
   g.beginPath()
@@ -70,6 +82,15 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   const [rx, ry] = toPx(v, 0, 0)
   g.strokeStyle = bark; g.lineCap = 'round'
   for (const d of [-1, 1]) { g.lineWidth = Math.max(2, tw * v.s * 0.9); g.beginPath(); g.moveTo(rx, ry - 2); g.quadraticCurveTo(rx + d * tw * v.s * 1.5, ry, rx + d * tw * v.s * 3, ry + tw * v.s * 0.6); g.stroke() }
+
+  // two baby leaves at the tip, so a sapling looks like one
+  {
+    const [px, py] = toPx(v, 0.025 * Math.sin(th * 5.3) + 0.012 * Math.sin(th * 13.1), th)
+    const r = Math.max(5, 0.02 * v.s) * ease
+    g.fillStyle = winter ? '#a8b48a' : '#58b043'
+    g.beginPath(); g.ellipse(px - r * 0.9, py - r * 0.2, r, r * 0.45, -0.5, 0, Math.PI * 2); g.fill()
+    g.beginPath(); g.ellipse(px + r * 0.9, py - r * 0.35, r, r * 0.45, 0.6, 0, Math.PI * 2); g.fill()
+  }
 
   // branches, growing in over their week
   for (const s of m.segs) {

@@ -113,8 +113,26 @@ canvas.tree { position: absolute; inset: 0; width: 100%; height: 100%; touch-act
 .tip { position: absolute; z-index: 5; max-width: 290px; background: #2b1d12; color: #fff3dc; border-radius: 12px; padding: .5em .75em; display: flex; flex-direction: column; gap: .15rem; pointer-events: none; box-shadow: 0 8px 30px rgba(0,0,0,.35); font-size: .9rem; }
 .tip small { color: #e8a37c; text-transform: uppercase; letter-spacing: .08em; font-weight: 800; font-size: .68rem; }
 .tip code { font: 600 .8rem/1.35 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: #ffe9b8; margin-top: .2rem; }
-.story.moment { left: auto; right: 22px; transform: none; bottom: 92px; width: min(420px, 92vw); max-height: calc(100vh - 140px); }
-@media (max-width: 900px) { .story.moment { left: 50%; right: auto; transform: translateX(-50%); bottom: 84px; max-height: 44vh; width: min(94vw, 560px); } }
+.grow { position: fixed; inset: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+.stage { position: sticky; top: 0; height: 100vh; height: 100dvh; }
+.track { position: relative; margin-top: -100vh; pointer-events: none; }
+.track .story.moment { position: absolute; pointer-events: auto; left: auto; right: 22px; bottom: auto; transform: none; width: min(420px, 92vw); max-height: none; overflow: visible; animation: none; }
+.story.sapling { opacity: 0; transition: opacity .8s ease, transform .8s ease; transform: translateY(20px) !important; }
+.story.sapling.on { opacity: 1; transform: none !important; }
+.scrollhint { text-align: center; font-weight: 800; color: #c2571f; margin-top: .6rem; animation: bob 1.4s ease-in-out infinite; }
+@keyframes bob { 50% { transform: translateY(6px); } }
+.story .legend { color: #2b1d12; font-size: .9rem; margin: .5rem 0; }
+.ending { background: #2b1d12; color: #fff3dc; border-radius: 16px; padding: .9rem 1rem; margin-top: .8rem; display: flex; flex-direction: column; gap: .15rem; text-align: center; }
+.ending small { color: #e8a37c; text-transform: uppercase; letter-spacing: .12em; font-weight: 800; font-size: .7rem; }
+.ending b { font-size: clamp(1.5rem, 4.5vmin, 2.1rem); color: #ffd84a; } .ending span { color: #e9dcc8; font-size: .9rem; }
+.progress { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(92vw, 860px); height: 30px; }
+.progress::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 6px; border-radius: 99px; background: rgba(43, 29, 18, .25); }
+.progress i { position: absolute; left: 0; top: 0; height: 6px; border-radius: 99px; background: #c2571f; }
+.progress button { position: absolute; top: 9px; transform: translateX(-10%); background: none; border: 0; padding: 0 2px; font-size: .7rem; font-weight: 800; color: #5c4632; }
+.progress button:hover { background: none; color: #c2571f; }
+.away { position: absolute; top: 16px; right: 20px; color: #c2571f !important; font-weight: 700; }
+.endbar { position: fixed; left: 50%; bottom: 52px; transform: translateX(-50%); }
+@media (max-width: 900px) { .track .story.moment { right: auto; left: 50%; transform: translateX(-50%); width: min(94vw, 560px); } .story.sapling { transform: translate(-50%, 20px) !important; } .story.sapling.on { transform: translateX(-50%) !important; } }
 .controls { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(96vw, 900px); display: flex; align-items: center; gap: .7rem; background: rgba(43, 29, 18, .82); backdrop-filter: blur(6px); border-radius: 16px; padding: .5rem .8rem; }
 .controls > button:first-child { width: 2.6rem; height: 2.6rem; padding: 0; border-radius: 50%; background: var(--amber); color: #1a1205; border: 0; font-weight: 900; }
 .controls .link { white-space: nowrap; }

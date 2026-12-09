@@ -23,6 +23,8 @@ export interface TreeModel {
   trunkWidth: (t: number) => number
   commitsBy: (t: number) => number
   name: { title: string; why: string[] }
+  /** How big the tree is on the first day, and why. */
+  sapling: { size: number; date: string; line: string }
 }
 
 function rng(seed: string) {
@@ -52,13 +54,25 @@ export function buildTree(data: YearData): TreeModel {
   const commitsBy = (t: number) => cum[Math.max(0, Math.min(end, Math.floor(t)))] ?? 0
 
   const H = 1
+  // the sapling: an older repo starts the year as a bigger sapling; one born this year starts as a seed
+  const created = data.repo?.createdAt
+  const ageDays = created && !born ? Math.max(0, dayOfYear(startDate) + (y - +created.slice(0, 4)) * 365 - dayOfYear(created)) : 0
+  const sap = born ? 0.02 : data.repo ? Math.min(0.16, 0.04 + 0.03 * Math.log2(1 + ageDays / 60)) : 0.12
+  const years = Math.floor(ageDays / 365), months = Math.floor((ageDays % 365) / 30.4)
+  const age = years ? `${years}-year${months ? `, ${months}-month` : ''}` : `${Math.max(1, months)}-month`
+  const sapling = {
+    size: sap, date: startDate,
+    line: !data.repo ? `@${data.owner} starts ${y} with years of code already planted.`
+      : born ? `${data.repo.name} doesn't exist yet. It's planted on ${fmtDate(created!)}.`
+      : `${data.repo.name} was planted on ${fmtDate(created!)}, ${created!.slice(0, 4)}. On ${fmtDate(startDate)} it's a ${age}-old sapling.`,
+  }
   // trunk height: half by time, half by commits, so busy stretches stretch out and quiet ones stay short
   const trunkAt = (t: number) => {
     const tf = Math.max(0, Math.min(1, (t - start) / span))
     const lo = commitsBy(Math.floor(t)), hi = commitsBy(Math.floor(t) + 1), f = t - Math.floor(t)
     const before = commitsBy(start - 1)
     const cf = Math.max(0, Math.min(1, (lo + (hi - lo) * f - before) / Math.max(1, total - before)))
-    return H * (0.1 + 0.9 * (0.2 * tf + 0.8 * cf))
+    return H * (sap + (1 - sap) * (0.2 * tf + 0.8 * cf))
   }
   const trunkWidth = (t: number) => 0.014 + 0.034 * Math.sqrt(commitsBy(t) / total)
   const sway = (h: number) => 0.025 * Math.sin(h * 5.3) + 0.012 * Math.sin(h * 13.1)
@@ -164,7 +178,7 @@ export function buildTree(data: YearData): TreeModel {
   for (const s of segs) { minX = Math.min(minX, s.x2); maxX = Math.max(maxX, s.x2); maxY = Math.max(maxY, s.y2) }
   for (const l of leaves) { minX = Math.min(minX, l.x - l.r); maxX = Math.max(maxX, l.x + l.r); maxY = Math.max(maxY, l.y + l.r) }
 
-  return { segs, leaves, flowers, birds, fruit, weeks, gaps: winter, start, end, height: H, bounds: { minX, maxX, maxY }, trunkAt, trunkWidth, commitsBy, name: treeName(data) }
+  return { segs, leaves, flowers, birds, fruit, weeks, gaps: winter, start, end, height: H, bounds: { minX, maxX, maxY }, trunkAt, trunkWidth, commitsBy, name: treeName(data), sapling }
 }
 
 export const quad = (a: number, c: number, b: number, f: number) => (1 - f) * (1 - f) * a + 2 * (1 - f) * f * c + f * f * b
