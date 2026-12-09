@@ -1,23 +1,30 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { drawBack, drawFront, drawGround } from '../tree/scene'
+import { Governor, clear, fitCanvas } from '../tree/stage'
 
 /** The living meadow behind the start screen, the loading screen and the card. */
 export function Backdrop({ t, seed = false, busy = false }: { t: number; seed?: boolean; busy?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null)
+  const sky = useRef<HTMLCanvasElement>(null)
   const props = useRef({ t, seed, busy })
   useLayoutEffect(() => { props.current = { t, seed, busy } })
   useEffect(() => {
+    // the same layering as the tree screen: soft scenery at low resolution, crisp grass on top
     const c = ref.current!, g = c.getContext('2d')!
-    let raf = 0
+    const sc = sky.current!, sg = sc.getContext('2d', { alpha: false })!
+    const gov = new Governor()
+    let raf = 0, prev = 0
     const loop = (now: number) => {
       const { t, seed, busy } = props.current
       const time = now / 1000
-      const dpr = Math.min(2, window.devicePixelRatio || 1)
+      if (prev) gov.frame(now - prev)
+      prev = now
       const W = c.clientWidth, H = c.clientHeight
-      if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr) }
-      g.setTransform(dpr, 0, 0, dpr, 0, 0)
       const o = { t, time, W, H, gy: H * 0.84, cx: W / 2, snow: 0 }
-      drawBack(g, o); drawGround(g, o)
+      fitCanvas(sc, sg, W, H, gov.skyScale)
+      drawBack(sg, o); drawGround(sg, o)
+      fitCanvas(c, g, W, H, gov.dpr)
+      clear(g)
       if (seed) {
         // a seed waiting to be planted, glowing over the hill
         const x = W / 2, y = o.gy - 34 - Math.sin(time * 1.6) * 8 - (busy ? 6 : 0)
@@ -38,5 +45,10 @@ export function Backdrop({ t, seed = false, busy = false }: { t: number; seed?: 
     raf = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(raf)
   }, [])
-  return <canvas ref={ref} className="backdrop" aria-hidden />
+  return (
+    <>
+      <canvas ref={sky} className="backdrop" aria-hidden />
+      <canvas ref={ref} className="backdrop" aria-hidden />
+    </>
+  )
 }

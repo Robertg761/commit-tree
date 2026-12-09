@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { useGame } from '../store'
-import { MONTHS, fmtDate, fmtNum } from '../data'
+import { MONTHS, fmtDate, fmtNum, type YearData } from '../data'
 import { addDays, dayOfYear } from '../sim'
 import { buildStory, type Scene } from '../story'
 import { buildRepoStory } from '../repo/story'
 import { buildTree, type TreeModel } from '../tree/model'
-import { boundsTimeline, drawTree, fitBox, snowAt, toPx, toTree, type View } from '../tree/draw'
-import { drawPost, palette } from '../tree/scene'
+import { boundsTimeline, drawTree, fitBox, snowAt, toPx, toTree, treeView, type DrawOpts, type View } from '../tree/draw'
+import { drawBack, drawFront, drawGround, palette, type SceneOpts } from '../tree/scene'
+import { Governor, Meter, clear, fitCanvas, grainTile } from '../tree/stage'
 import { Fx } from '../tree/fx'
 import { sfx, ambience, stopAmbience } from '../sfx'
 import { SoundToggle } from './SoundToggle'
@@ -61,12 +62,17 @@ export function Grow() {
   const trackVh = Math.max((yearScreens + 1.65) * 100, (tops[tops.length - 1] ?? 0) + 80)
   const scroller = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
+  const sky = useRef<HTMLCanvasElement>(null)
+  const frost = useRef<HTMLDivElement>(null)
+  const barFill = useRef<HTMLElement>(null)
+  const barSeed = useRef<HTMLElement>(null)
   const st = useRef({ t: model.start, target: model.start, plant: 0, view: null as View | null, cam: null as View | null, lastDay: -1, endAt: 0, snowWas: 0, gust: 0, lastTarget: model.start, fx: new Fx(), shook: 0, finWas: false })
   const boundsAt = useMemo(() => boundsTimeline(model), [model])
   const [ended, setEnded] = useState(false)
   const [t, setT] = useState(model.start)
   const [planted, setPlanted] = useState(false)
   const [tip, setTip] = useState<Tip | null>(null)
+  const [lowFx, setLowFx] = useState(false)
 
   // read the scroll: the first screen is the sapling on day one, then the year
   useEffect(() => {
@@ -93,12 +99,18 @@ export function Grow() {
   }, [])
 
   // paint loop: plant the seed, then ease toward wherever the scroll says we are
+  // Three layers keep each frame cheap: the scenery on its own low-resolution canvas, the tree and
+  // weather on a transparent one, and grain, vignette and frost in CSS. The governor lowers the
+  // resolution if the frame rate drops, and raises it again when there is room.
   useEffect(() => {
     const c = canvas.current!, g = c.getContext('2d')!
-    let raf = 0, frame = 0, prev = 0
+    const sc = sky.current!, sg = sc.getContext('2d', { alpha: false })!
+    const gov = new Governor(), meter = new Meter(c.parentElement)
+    let raf = 0, frame = 0, prev = 0, shownDay = NaN, shownAt = 0, shownBar = NaN, shownFrost = NaN
     const loop = (now: number) => {
       const s = st.current
       const dt = prev ? Math.min(0.1, (now - prev) / 1000) : 0
+      if (prev) { if (gov.frame(now - prev)) setLowFx(gov.lowFx); meter.frame(now - prev, gov) }
       prev = now
       const was = s.t
       if (s.plant < 1) {
@@ -128,10 +140,7 @@ export function Grow() {
       s.snowWas = snow
       if (frame % 10 === 0) ambience(snow, palette(s.t).dusk)
 
-      const dpr = Math.min(2, window.devicePixelRatio || 1)
       const W = c.clientWidth, H = c.clientHeight
-      if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr) }
-      g.setTransform(dpr, 0, 0, dpr, 0, 0)
       // the camera follows the tree: close on the seed, pulling back as it grows, centred for the finale
       const wide = W > 900, fin = !!s.endAt && s.t >= model.end - 0.6
       if (fin !== s.finWas) { s.finWas = fin; setEnded(fin); if (fin) sfx.whoosh() }
@@ -146,17 +155,36 @@ export function Grow() {
       if (!s.cam || s.cam.gy !== target.gy) s.cam = { ...target }
       else { const k = Math.min(1, dt * (fin ? 1.2 : 2.2)); s.cam = { s: s.cam.s + (target.s - s.cam.s) * k, x0: s.cam.x0 + (target.x0 - s.cam.x0) * k, gy: target.gy } }
       const v = s.cam
-      s.view = v
+      s.view = treeView(model, s.t, v)
       s.fx.step(dt)
       if (s.shook > 0) s.shook = Math.max(0, s.shook - dt * 1.2)
-      drawTree(g, model, s.t, W, H, v, { time: now / 1000, plant: s.plant, gust: Math.max(s.gust, s.shook), sceneT: fin ? Math.min(366, model.end + (now - s.endAt) / 1000 * 6) : undefined })
+      const time = now / 1000
+      const sceneT = fin ? Math.min(366, model.end + (now - s.endAt) / 1000 * 6) : undefined
+      const scene: SceneOpts = { t: sceneT ?? s.t, time, W, H, gy: v.gy, cx: v.x0, snow }
+      // the scenery: sky, sun, hills and ground
+      fitCanvas(sc, sg, W, H, gov.skyScale)
+      drawBack(sg, scene); drawGround(sg, scene)
+      // the tree, then the grass and weather in front of it, then the effects
+      fitCanvas(c, g, W, H, gov.dpr)
+      clear(g)
+      const opts: DrawOpts & { quality?: number } = { time, plant: s.plant, gust: Math.max(s.gust, s.shook), sceneT, background: false, quality: gov.quality }
+      drawTree(g, model, s.t, W, H, v, opts)
+      drawFront(g, scene)
       s.fx.draw(g, W, H)
-      drawPost(g, W, H, now / 1000, { frost: snow * 0.6, vignette: fin ? 0.55 : 0.38 })
-      if (frame++ % 3 === 0) setT(s.t)
+      // frost is a CSS layer; only touch it when it changes
+      const fr = Math.round(snow * 60) / 100
+      if (fr !== shownFrost) { shownFrost = fr; frost.current!.style.opacity = String(fr) }
+      // the progress bar moves every frame without React; the HUD text re-renders once a day
+      const bar = Math.round(frac(s.t) * 2000) / 20
+      if (bar !== shownBar) { shownBar = bar; barFill.current!.style.width = `${bar}%`; barSeed.current!.style.left = `${bar}%` }
+      // (at most ~15 times a second while scrolling fast: nobody reads a date that flickers past)
+      const day = Math.floor(s.t)
+      if (day !== shownDay && (now - shownAt > 66 || Math.abs(s.target - s.t) < 0.5)) { shownDay = day; shownAt = now; setT(s.t) }
+      frame++
       raf = requestAnimationFrame(loop)
     }
     raf = requestAnimationFrame(loop)
-    return () => cancelAnimationFrame(raf)
+    return () => { cancelAnimationFrame(raf); meter.dispose() }
   }, [model, data, maxDay, boundsAt, span])
 
   const onPointer = (e: React.PointerEvent) => {
@@ -167,7 +195,7 @@ export function Grow() {
     const h = hitTest(model, st.current.t, x, y, data.year)
     setTip(h ? { ...h, x: e.clientX - r.left, y: e.clientY - r.top } : null)
     // a tap on the tree shakes it, and a few leaves come loose
-    if (e.type === 'pointerdown' && x > model.bounds.minX - 0.05 && x < model.bounds.maxX + 0.05 && y > 0 && y < model.trunkAt(st.current.t) + 0.3) {
+    if (e.type === 'pointerdown' && x > model.bounds.minX - 0.05 && x < model.bounds.maxX + 0.05 && y > 0 && y < model.bounds.maxY + 0.05) {
       const s = st.current
       s.shook = 1; sfx.rustle()
       const near = model.leaves.filter((l) => l.t <= s.t).sort((a, b) => (a.x - x) ** 2 + (a.y - y) ** 2 - ((b.x - x) ** 2 + (b.y - y) ** 2)).slice(0, 7)
@@ -189,9 +217,15 @@ export function Grow() {
   const [icon, seasonName] = season(tt)
   const dark = palette(tt).dusk > 0.45
   return (
-    <div className={`grow ${dark ? 'dark' : ''} ${ended ? 'ended' : ''}`} ref={scroller}>
+    <div className={`grow ${dark ? 'dark' : ''} ${ended ? 'ended' : ''} ${lowFx ? 'lowfx' : ''}`} ref={scroller}>
       <div className="stage">
+        <canvas ref={sky} className="sky" aria-hidden />
         <canvas ref={canvas} className="tree" onPointerMove={onPointer} onPointerDown={onPointer} onPointerLeave={() => setTip(null)} />
+        <div className="post" aria-hidden>
+          <div className="vignette" />
+          <div className="frost" ref={frost} />
+          <div className="grain" style={{ backgroundImage: grainTile() }} />
+        </div>
         <div className="hud glass">
           <p className="kicker">{r ? r.fullName : `@${data.owner} · all public repos`}</p>
           <b>{fmtDate(date)}, {data.year}</b>
@@ -208,8 +242,8 @@ export function Grow() {
         )}
         <div className="progress glass">
           <div className="bar">
-            <i style={{ width: `${frac(t) * 100}%` }} />
-            <em style={{ left: `${frac(t) * 100}%` }}>🌱</em>
+            <i ref={barFill} />
+            <em ref={barSeed}>🌱</em>
             {moments.map((m, n) => <s key={m.id} title={m.title} className={m.t <= t ? 'past' : ''} style={{ left: `${frac(m.t) * 100}%` }} onClick={() => { const el = scroller.current!; el.scrollTo({ top: (tops[n] - 30) / 100 * el.clientHeight, behavior: 'smooth' }) }} />)}
           </div>
           <div className="months">
@@ -231,31 +265,40 @@ export function Grow() {
         {!planted ? null : t < model.start + span * 0.02 && <p className="nudge">Scroll to grow</p>}
       </div>
 
-      {/* the scroll track: the sapling first, then each moment at its place in the year */}
-      <div className="track" style={{ height: `${trackVh}vh` }}>
-        <section className={`story moment sapling ${planted ? 'on' : ''}`}>
-          <p className="kicker">{fmtDate(model.sapling.date)}, {data.year}</p>
-          <h2>{model.sapling.size < 0.03 ? 'A seed' : 'A sapling'}</h2>
-          <p className="text">{model.sapling.line} Scroll, and watch what {data.year} does to it.</p>
-          <ul className="legend">
-            <li><b>🍃</b><span><strong>Leaves</strong> are commits. Busy weeks grow big branches.</span></li>
-            <li><b>🌸</b><span><strong>Flowers</strong> are releases.</span></li>
-            <li><b>🐦</b><span><strong>Birds</strong> are {r ? 'people' : 'projects'} arriving.</span></li>
-            <li><b>✨</b><span><strong>The golden fruit</strong> is the busiest day.</span></li>
-            <li><b>❄</b><span><strong>Snow</strong> falls when nothing is committed for a week or more.</span></li>
-          </ul>
-          <p className="scrollhint">Scroll to grow <span>↓</span></p>
-        </section>
-        {moments.map((m, n) => (
-          <section key={m.id} className={`story moment ${m.crunch ? 'crunch' : ''} ${n === moments.length - 1 ? 'last' : ''}`} style={{ top: `${tops[n]}vh` }}>
-            <p className="kicker">{m.kicker}</p>
-            <h2>{m.title}</h2>
-            <p className="text">{m.text}</p>
-            {m.quote && <p className="quote"><small>actual commit</small>{m.quote}</p>}
-            <div className="facts">{m.facts.map((f) => <span key={f}>{f}</span>)}</div>
-          </section>
-        ))}
-      </div>
+      <Track data={data} model={model} moments={moments} tops={tops} trackVh={trackVh} planted={planted} />
     </div>
   )
 }
+
+type Moment = Scene & { t: number }
+/** The scroll track: the sapling first, then each moment at its place in the year. It doesn't change
+ *  as the tree grows, so it is kept out of the HUD's re-renders. */
+const Track = memo(function Track({ data, model, moments, tops, trackVh, planted }: { data: YearData; model: TreeModel; moments: Moment[]; tops: number[]; trackVh: number; planted: boolean }) {
+  const r = data.repo
+  return (
+    <div className="track" style={{ height: `${trackVh}vh` }}>
+      <section className={`story moment sapling ${planted ? 'on' : ''}`}>
+        <p className="kicker">{fmtDate(model.sapling.date)}, {data.year}</p>
+        <h2>{model.sapling.size < 0.03 ? 'A seed' : 'A sapling'}</h2>
+        <p className="text">{model.sapling.line} Scroll, and watch what {data.year} does to it.</p>
+        <ul className="legend">
+          <li><b>🍃</b><span><strong>Leaves</strong> are commits. Busy weeks grow big branches.</span></li>
+          <li><b>🌸</b><span><strong>Flowers</strong> are releases.</span></li>
+          <li><b>🐦</b><span><strong>Birds</strong> are {r ? 'people' : 'projects'} arriving.</span></li>
+          <li><b>✨</b><span><strong>The golden fruit</strong> is the busiest day.</span></li>
+          <li><b>❄</b><span><strong>Snow</strong> falls when nothing is committed for a week or more.</span></li>
+        </ul>
+        <p className="scrollhint">Scroll to grow <span>↓</span></p>
+      </section>
+      {moments.map((m, n) => (
+        <section key={m.id} className={`story moment ${m.crunch ? 'crunch' : ''} ${n === moments.length - 1 ? 'last' : ''}`} style={{ top: `${tops[n]}vh` }}>
+          <p className="kicker">{m.kicker}</p>
+          <h2>{m.title}</h2>
+          <p className="text">{m.text}</p>
+          {m.quote && <p className="quote"><small>actual commit</small>{m.quote}</p>}
+          <div className="facts">{m.facts.map((f) => <span key={f}>{f}</span>)}</div>
+        </section>
+      ))}
+    </div>
+  )
+})

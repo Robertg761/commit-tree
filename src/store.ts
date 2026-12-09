@@ -11,7 +11,9 @@ export interface LoadError { message: string; kind: string; resetAt?: number; re
 /** Keep the address bar shareable: ?repo=owner/name plays that repo, ?play=robert plays Robert's year. */
 function setUrl(q: string) {
   const u = new URL(location.href)
-  u.search = q
+  // keep the testing switches (?fps shows a frame-rate meter, ?q=0..4 pins the quality)
+  const keep = ['fps', 'q'].filter((k) => u.searchParams.has(k)).map((k) => `${k}=${u.searchParams.get(k)}`.replace(/=$/, ''))
+  u.search = [q.replace(/^\?/, ''), ...keep].filter(Boolean).join('&')
   history.replaceState(null, '', u)
 }
 /** How one playthrough went: only the player's choices. None of it is a stat about the real year. */

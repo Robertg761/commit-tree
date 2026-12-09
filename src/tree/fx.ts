@@ -1,6 +1,6 @@
 // Short-lived effects in screen space: petal bursts for releases, sparks for the golden day,
 // leaves shaken loose by a tap, lanterns rising at the end of the year.
-import { hash } from './scene'
+import { glowSprite, hash } from './scene'
 
 interface P { x: number; y: number; vx: number; vy: number; life: number; max: number; kind: 'petal' | 'spark' | 'leaf' | 'lantern' | 'ring'; color: string; rot: number; vr: number; size: number }
 
@@ -61,10 +61,9 @@ export class Fx {
       } else if (p.kind === 'lantern') {
         const fl = 0.7 + 0.3 * Math.sin(p.life * 5 + p.rot)
         const al = Math.min(1, p.life) * Math.min(1, (p.max - p.life) / 2) * fl
-        const gl = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.size * 6)
-        gl.addColorStop(0, `rgba(${p.color},${0.6 * al})`); gl.addColorStop(1, `rgba(${p.color},0)`)
-        g.fillStyle = gl; g.fillRect(p.x - p.size * 6, p.y - p.size * 6, p.size * 12, p.size * 12)
-        g.fillStyle = `rgba(255,240,200,${al})`; g.beginPath(); g.arc(p.x, p.y, p.size, 0, Math.PI * 2); g.fill()
+        // a stamped glow rather than a fresh gradient for each of forty lanterns every frame
+        g.globalAlpha = Math.max(0, Math.min(1, 1.2 * al)); g.drawImage(glowSprite(), p.x - p.size * 6, p.y - p.size * 6, p.size * 12, p.size * 12)
+        g.globalAlpha = Math.max(0, Math.min(1, al)); g.fillStyle = 'rgb(255,240,200)'; g.beginPath(); g.arc(p.x, p.y, p.size, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1
       } else {
         g.save(); g.translate(p.x, p.y); g.rotate(p.rot); g.scale(1, Math.abs(Math.sin(p.life * 4 + p.rot)) * 0.8 + 0.2)
         g.globalAlpha = a; g.fillStyle = p.color

@@ -19,13 +19,14 @@ const KEYS: [number, string, string, string, string, string, string, string, str
   [318, '#4b5a98', '#c194a4', '#ffbf86', '#a08190', '#8e6f56', '#76743d', '#a08c3c', '#ffd8c4'],
   [366, '#171c48', '#4a4483', '#f39274', '#48457a', '#363a62', '#2c4537', '#3d5a3e', '#c9a7c8'],
 ]
+const PARSED = KEYS.map((k) => k.map((c) => (typeof c === 'string' ? hex(c) : [0, 0, 0])) as RGB[])
 export interface Palette { top: RGB; mid: RGB; horizon: RGB; far: RGB; hill: RGB; ground: RGB; grass: RGB; cloud: RGB; dusk: number; noon: number }
 export function palette(t: number): Palette {
   let i = 0
   while (i < KEYS.length - 2 && KEYS[i + 1][0] <= t) i++
-  const a = KEYS[i], b = KEYS[i + 1]
+  const a = KEYS[i], b = KEYS[i + 1], ca = PARSED[i], cb = PARSED[i + 1]
   const f = clamp01((t - a[0]) / (b[0] - a[0]))
-  const s = (k: number) => mixc(hex(a[k] as string), hex(b[k] as string), f)
+  const s = (k: number) => mixc(ca[k], cb[k], f)
   return {
     top: s(1), mid: s(2), horizon: s(3), far: s(4), hill: s(5), ground: s(6), grass: s(7), cloud: s(8),
     dusk: clamp01((t - 300) / 66) + clamp01((30 - t) / 30) * 0.5,
@@ -85,13 +86,14 @@ export function drawBack(g: CanvasRenderingContext2D, o: SceneOpts) {
   // stars at dawn and dusk
   const starA = Math.max(clamp01((t - 325) / 35), clamp01((18 - t) / 18) * 0.7)
   if (starA > 0) {
+    g.fillStyle = 'rgb(255,250,235)'
     for (let i = 0; i < 140; i++) {
       const x = hash(i) * W, y = hash(i + 500) * hz * 0.85
       const tw = o.still ? 1 : 0.6 + 0.4 * Math.sin(time * (1 + hash(i + 9) * 3) + i)
-      const a = starA * tw * (1 - y / hz) * (0.5 + hash(i + 77) * 0.5)
-      g.fillStyle = `rgba(255,250,235,${a})`
+      g.globalAlpha = clamp01(starA * tw * (1 - y / hz) * (0.5 + hash(i + 77) * 0.5))
       g.fillRect(x, y, hash(i + 3) > 0.9 ? 2 : 1.2, hash(i + 3) > 0.9 ? 2 : 1.2)
     }
+    g.globalAlpha = 1
   }
 
   // the sun walks across the sky over the year, setting in December
@@ -189,26 +191,37 @@ export function drawFront(g: CanvasRenderingContext2D, o: SceneOpts) {
   const grass = mixc(p.grass, [236, 241, 248], o.snow * 0.85)
   const dark = mixc(grass, [20, 40, 20], 0.35)
   g.lineCap = 'round'
-  for (let i = 0, x = -4; x < W + 6; i++, x += 4 + hash(i) * 5) {
-    const y = groundY(o, x) + 2 + hash(i + 3) * 6
-    const h = (5 + hash(i + 7) * 11) * k * (1 - o.snow * 0.6)
-    g.strokeStyle = rgb(mixc(dark, grass, hash(i + 11)))
-    g.lineWidth = 1.4 + hash(i + 13)
-    g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + wind(x) * 0.4, y - h * 0.6, x + wind(x) + (hash(i + 17) - 0.5) * 5, y - h); g.stroke()
+  const bl = blades(W), hk = k * (1 - o.snow * 0.6)
+  for (let b = 0; b < SHADES * 2; b++) {
+    g.strokeStyle = rgb(mixc(dark, grass, ((b % SHADES) + 0.5) / SHADES))
+    g.lineWidth = b < SHADES ? 1.65 : 2.15
+    g.beginPath()
+    for (let n = 0; n < bl.x.length; n++) {
+      if (bl.bucket[n] !== b) continue
+      const x = bl.x[n], y = groundY(o, x) + bl.dy[n], h = bl.h[n] * hk, w = wind(x)
+      g.moveTo(x, y); g.quadraticCurveTo(x + w * 0.4, y - h * 0.6, x + w + bl.lean[n], y - h)
+    }
+    g.stroke()
   }
   // wildflowers in spring and summer
   const bloom = clamp01((t - 85) / 20) * clamp01((260 - t) / 25) * (1 - o.snow)
   if (bloom > 0) {
     const cols = ['#fff4f8', '#ffd84d', '#f6a6c8', '#c9b6ff', '#ffffff']
-    for (let i = 0; i < Math.floor(W / 22); i++) {
-      if (hash(i + 900) > bloom) continue
-      const x = hash(i + 901) * W
-      if (Math.abs(x - o.cx) < 30) continue
-      const y = groundY(o, x) + 4 + hash(i + 902) * H * 0.06
-      const r = (2 + hash(i + 903) * 2) * k
-      g.fillStyle = cols[i % cols.length]
-      g.beginPath(); g.arc(x + wind(x) * 0.3, y - 6 * k, r, 0, Math.PI * 2); g.fill()
-      g.fillStyle = '#ffcf3a'; g.beginPath(); g.arc(x + wind(x) * 0.3, y - 6 * k, r * 0.35, 0, Math.PI * 2); g.fill()
+    const n = Math.floor(W / 22)
+    // petals by colour, then all the hearts in one go
+    for (let c = 0; c <= cols.length; c++) {
+      g.fillStyle = c < cols.length ? cols[c] : '#ffcf3a'
+      g.beginPath()
+      for (let i = c < cols.length ? c : 0; i < n; i += c < cols.length ? cols.length : 1) {
+        if (hash(i + 900) > bloom) continue
+        const x = hash(i + 901) * W
+        if (Math.abs(x - o.cx) < 30) continue
+        const y = groundY(o, x) + 4 + hash(i + 902) * H * 0.06
+        const r = (2 + hash(i + 903) * 2) * k * (c < cols.length ? 1 : 0.35)
+        const fx = x + wind(x) * 0.3, fy = y - 6 * k
+        g.moveTo(fx + r, fy); g.arc(fx, fy, r, 0, Math.PI * 2)
+      }
+      g.fill()
     }
   }
   if (o.still) return
@@ -223,7 +236,7 @@ export function drawFront(g: CanvasRenderingContext2D, o: SceneOpts) {
     if (a <= 0.02) continue
     const r = fire ? 2.2 : 1.6
     const c = fire ? `rgba(255,226,120,${a})` : `rgba(255,252,230,${a * 0.8})`
-    if (fire) { const gl = g.createRadialGradient(x, y, 0, x, y, 10); gl.addColorStop(0, `rgba(255,220,110,${a * 0.5})`); gl.addColorStop(1, 'rgba(255,220,110,0)'); g.fillStyle = gl; g.fillRect(x - 10, y - 10, 20, 20) }
+    if (fire) { g.globalAlpha = clamp01(a); g.drawImage(glowSprite(), x - 10, y - 10, 20, 20); g.globalAlpha = 1 }
     g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill()
   }
   // autumn leaves blow across the meadow
@@ -240,14 +253,50 @@ export function drawFront(g: CanvasRenderingContext2D, o: SceneOpts) {
   }
   // snow, in real quiet stretches only
   if (o.snow > 0.01) {
-    for (let i = 0; i < 160; i++) {
-      const depth = 0.4 + hash(i + 700) * 0.9
-      const x = ((hash(i + 701) * W + Math.sin(time * 0.8 + i) * 18 * depth + time * 12 * depth) % W + W) % W
-      const y = ((hash(i + 702) * H + time * 38 * depth) % H)
-      g.fillStyle = `rgba(255,255,255,${o.snow * (0.45 + 0.5 * depth)})`
-      g.beginPath(); g.arc(x, y, 0.9 + depth * 1.9, 0, Math.PI * 2); g.fill()
+    for (let b = 0; b < 4; b++) {
+      g.fillStyle = `rgba(255,255,255,${o.snow * (0.45 + 0.5 * (0.4 + (b + 0.5) * 0.225))})`
+      g.beginPath()
+      for (let i = 0; i < 160; i++) {
+        const depth = 0.4 + hash(i + 700) * 0.9
+        if (Math.min(3, Math.floor((depth - 0.4) / 0.225)) !== b) continue
+        const x = ((hash(i + 701) * W + Math.sin(time * 0.8 + i) * 18 * depth + time * 12 * depth) % W + W) % W
+        const y = ((hash(i + 702) * H + time * 38 * depth) % H)
+        const r = 0.9 + depth * 1.9
+        g.moveTo(x + r, y); g.arc(x, y, r, 0, Math.PI * 2)
+      }
+      g.fill()
     }
   }
+}
+
+// grass blades for a given width: where each stands, how tall, and which batch it is drawn in
+const SHADES = 6
+let bladeCache: { W: number; x: Float32Array; dy: Float32Array; h: Float32Array; lean: Float32Array; bucket: Uint8Array } | null = null
+function blades(W: number) {
+  if (bladeCache && bladeCache.W === W) return bladeCache
+  const xs: number[] = [], idx: number[] = []
+  for (let i = 0, x = -4; x < W + 6; i++, x += 4 + hash(i) * 5) { xs.push(x); idx.push(i) }
+  const n = xs.length
+  const c = { W, x: new Float32Array(xs), dy: new Float32Array(n), h: new Float32Array(n), lean: new Float32Array(n), bucket: new Uint8Array(n) }
+  idx.forEach((i, j) => {
+    c.dy[j] = 2 + hash(i + 3) * 6
+    c.h[j] = 5 + hash(i + 7) * 11
+    c.lean[j] = (hash(i + 17) - 0.5) * 5
+    c.bucket[j] = Math.min(SHADES - 1, Math.floor(hash(i + 11) * SHADES)) + (hash(i + 13) < 0.5 ? 0 : SHADES)
+  })
+  return (bladeCache = c)
+}
+
+let glow: HTMLCanvasElement | null = null
+/** A soft warm glow, for fireflies and lanterns. Drawn once, stamped many times. */
+export function glowSprite() {
+  if (glow) return glow
+  glow = document.createElement('canvas'); glow.width = glow.height = 48
+  const n = glow.getContext('2d')!
+  const gl = n.createRadialGradient(24, 24, 0, 24, 24, 24)
+  gl.addColorStop(0, 'rgba(255,220,110,.5)'); gl.addColorStop(1, 'rgba(255,220,110,0)')
+  n.fillStyle = gl; n.fillRect(0, 0, 48, 48)
+  return glow
 }
 
 let grainC: HTMLCanvasElement | null = null

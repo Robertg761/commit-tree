@@ -336,3 +336,6 @@ function seed(g: CanvasRenderingContext2D, x: number, y: number, spin: number) {
   g.fillStyle = 'rgba(255,240,210,.6)'; g.beginPath(); g.ellipse(-2, -4, 2, 4, 0.3, 0, Math.PI * 2); g.fill()
   g.restore()
 }
+
+/** The view the tree is actually drawn in, for hit tests and effects. The camera view, until the tree scales itself. */
+export const treeView = (_m: TreeModel, _t: number, v: View): View => v
