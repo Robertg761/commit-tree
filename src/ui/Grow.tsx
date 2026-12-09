@@ -5,8 +5,8 @@ import { addDays, dayOfYear } from '../sim'
 import { buildStory, type Scene } from '../story'
 import { buildRepoStory } from '../repo/story'
 import { buildTree, type TreeModel } from '../tree/model'
-import { boundsTimeline, drawTree, fitBox, snowAt, toPx, toTree, treeView, type DrawOpts, type View } from '../tree/draw'
-import { followTarget } from '../tree/camera'
+import { drawTree, snowAt, toPx, toTree, treeView, type DrawOpts, type View } from '../tree/draw'
+import { climbView, finaleView, zoomBetween } from '../tree/camera'
 import { hitCritter } from '../tree/critters'
 import { drawBack, drawFront, drawGround, palette, type SceneOpts } from '../tree/scene'
 import { Governor, Meter, clear, fitCanvas, grainTile } from '../tree/stage'
@@ -18,6 +18,13 @@ const dateOf = (year: number, t: number) => addDays(`${year}-01-01`, Math.floor(
 const PLANT_SECONDS = 3.4
 /** How tightly the year follows the scroll (rad/s): about 0.4 s to settle after a wheel step. */
 const SPRING = 10
+/** How closely the camera keeps to its path (per second): close, so a fast scroll never leaves the growth off screen. */
+const FOLLOW = 9
+/** The finale's pull-back from the top of the crown to the whole tree, and the way back in, in seconds. */
+const PULL_BACK = 3.2, PULL_IN = 1.3
+/** How much of the camera's climb the far scenery follows. */
+const FAR = 0.12
+const easeInOut = (u: number) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2)
 
 interface Tip { x: number; y: number; kicker: string; title: string; quote?: string }
 
@@ -72,8 +79,7 @@ export function Grow() {
   const frost = useRef<HTMLDivElement>(null)
   const barFill = useRef<HTMLElement>(null)
   const barSeed = useRef<HTMLElement>(null)
-  const st = useRef({ t: model.start, target: model.start, plant: 0, view: null as View | null, cam: null as View | null, camW: 0, camH: 0, lastDay: -1, endAt: 0, snowWas: 0, gust: 0, lastTarget: model.start, fx: new Fx(), shook: 0, finWas: false, v: 0 })
-  const boundsAt = useMemo(() => boundsTimeline(model), [model])
+  const st = useRef({ t: model.start, target: model.start, plant: 0, view: null as View | null, cam: null as View | null, camW: 0, camH: 0, tween: null as { from: View; at: number; dur: number } | null, lastDay: -1, endAt: 0, snowWas: 0, gust: 0, lastTarget: model.start, fx: new Fx(), shook: 0, finWas: false, v: 0 })
   const [ended, setEnded] = useState(false)
   const [t, setT] = useState(model.start)
   const [planted, setPlanted] = useState(false)
@@ -158,16 +164,24 @@ export function Grow() {
 
       const W = c.clientWidth, H = c.clientHeight
       if (!W || !H) { raf = requestAnimationFrame(loop); return } // not laid out (hidden): nothing to paint
-      // the camera follows the tree: close on the seed, pulling back as it grows, centred for the finale
+      // the camera is tight on the tree and climbs it with the newest growth through the year
+      // (camera.ts); the finale is the one time it pulls back, to show the whole tree
       const wide = W > 900, fin = !!s.endAt && s.t >= model.end - 0.6
-      if (fin !== s.finWas) { s.finWas = fin; setEnded(fin); if (fin) sfx.whoosh() }
-      // close on the growing part of the tree, climbing it through the year (camera.ts)
+      if (fin !== s.finWas) {
+        s.finWas = fin; setEnded(fin); if (fin) sfx.whoosh()
+        if (s.cam) s.tween = { from: { ...s.cam }, at: now, dur: fin ? PULL_BACK : PULL_IN }
+      }
       const tc = s.plant < 1 ? model.start : s.t
-      const whole = wide ? fitBox(model.bounds, W - 470, H, 0.86, 0.14) : fitBox(model.bounds, W, H, 0.8, 0.2)
-      const target = fin ? fitBox(model.bounds, W, H, wide ? 0.86 : 0.8, wide ? 0.34 : 0.36)
-        : followTarget(model, tc, boundsAt(tc), W, H, wide, whole)
-      if (!s.cam || s.camW !== W || s.camH !== H) { s.cam = { ...target }; s.camW = W; s.camH = H }
-      else { const k = Math.min(1, dt * (fin ? 1.2 : 2.2)); s.cam = { s: s.cam.s + (target.s - s.cam.s) * k, x0: s.cam.x0 + (target.x0 - s.cam.x0) * k, gy: s.cam.gy + (target.gy - s.cam.gy) * k } }
+      const target = fin ? finaleView(model, W, H, wide) : climbView(model, tc, W, H, wide)
+      if (!s.cam || s.camW !== W || s.camH !== H) { s.cam = { ...target }; s.camW = W; s.camH = H; s.tween = null }
+      else if (s.tween) {
+        const u = (now - s.tween.at) / 1000 / s.tween.dur
+        if (u >= 1) { s.cam = { ...target }; s.tween = null }
+        else s.cam = zoomBetween(s.tween.from, target, easeInOut(u), W, H)
+      } else {
+        const k = 1 - Math.exp(-dt * FOLLOW)
+        s.cam = { s: s.cam.s + (target.s - s.cam.s) * k, x0: s.cam.x0 + (target.x0 - s.cam.x0) * k, gy: s.cam.gy + (target.gy - s.cam.gy) * k }
+      }
       const v = s.cam
       s.view = treeView(model, s.t, v)
       s.fx.step(dt)
@@ -178,7 +192,10 @@ export function Grow() {
       // the scenery: sky, sun, hills and ground
       meter.lap('logic')
       fitCanvas(sc, sg, W, H, gov.skyScale)
-      drawBack(sg, scene); drawGround(sg, scene)
+      // far things barely move as the camera climbs: the hills and the sun sink a little, the ground drops away
+      const rest = H * (wide ? 0.86 : 0.8)
+      drawBack(sg, { ...scene, gy: rest + (v.gy - rest) * FAR })
+      if (v.gy < H * 1.2) drawGround(sg, scene)
       meter.lap('sky')
       // the tree, then the grass and weather in front of it, then the effects
       fitCanvas(c, g, W, H, gov.dpr)
@@ -204,7 +221,7 @@ export function Grow() {
     }
     raf = requestAnimationFrame(loop)
     return () => { cancelAnimationFrame(raf); meter.dispose() }
-  }, [model, data, maxDay, boundsAt, span])
+  }, [model, data, maxDay, span])
 
   const onPointer = (e: React.PointerEvent) => {
     const v = st.current.view
