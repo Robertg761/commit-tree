@@ -56,7 +56,7 @@ export const useGame = create<State>((set) => ({
   goHome: () => { resetLive(); setUrl(''); set({ phase: 'home', data: null, error: null, run: null, lightsOn: false }) },
   loadRepo: async (name) => {
     resetLive()
-    set({ phase: 'loading', error: null, data: null, run: null, step: 'Knocking on the door' })
+    set({ phase: 'loading', error: null, data: null, run: null, step: 'Finding the repo' })
     try {
       const data = await loadRepoYear(name, (step) => set({ step }))
       if (tooQuiet(data)) throw new RepoError(`${data.repo!.fullName} only has ${data.totals.commits} commit${data.totals.commits === 1 ? '' : 's'} on ${data.repo!.branch} this year. That's too quiet for a story. Try a busier repo.`, 'empty')
@@ -69,7 +69,7 @@ export const useGame = create<State>((set) => ({
   },
   loadRobert: async () => {
     resetLive()
-    set({ phase: 'loading', error: null, data: null, run: null, step: 'Unlocking the office' })
+    set({ phase: 'loading', error: null, data: null, run: null, step: 'Gathering a whole year' })
     try { const data = await loadYear(); setUrl('?play=robert'); set((s) => ({ data, phase: 'play', lightsOn: true, attempt: s.attempt + 1 })) }
     catch (e) { set({ phase: 'home', error: { message: String((e as Error).message), kind: 'network' } }) }
   },

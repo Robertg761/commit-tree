@@ -3,6 +3,7 @@ import { useGame } from '../store'
 import { parseRepo } from '../repo/github'
 import { EXAMPLES } from '../repo/load'
 import { sfx } from '../sfx'
+import { SoundToggle } from './SoundToggle'
 
 const year = new Date().getFullYear()
 
@@ -17,39 +18,43 @@ export function Home() {
   const parsed = parseRepo(text)
 
   const go = (name: string) => {
-    sfx.unlock(); sfx.tick()
+    sfx.unlock(); sfx.tick(660)
     if (token.trim()) sessionStorage.setItem('desk-year:token', token.trim()); else sessionStorage.removeItem('desk-year:token')
     loadRepo(name)
   }
 
   return (
-    <div className="panel center intro home">
+    <div className="home">
+      <div className="topbar"><SoundToggle /></div>
       <p className="kicker">Hackyard Yard #8 · Wrapped</p>
       <h1>Desk Year</h1>
-      <p>Paste any public GitHub repo. Plant it, then scroll through its real {year} and watch it grow into a tree: every leaf a commit, every flower a release.</p>
-      <form className="paste" onSubmit={(e) => { e.preventDefault(); if (parsed) go(parsed) }}>
+      <p className="tagline">Plant any GitHub repo and scroll through its {year}.<br />Watch a year of real commits grow into a tree.</p>
+      <form className="paste glass" onSubmit={(e) => { e.preventDefault(); if (parsed) go(parsed) }}>
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder="github.com/owner/repo" aria-label="GitHub repo URL or owner/name" autoFocus spellCheck={false} autoCapitalize="off" autoCorrect="off" />
-        <button className="primary" disabled={!parsed}>Plant the seed 🌱</button>
+        <button className="primary" disabled={!parsed}>Plant the seed</button>
       </form>
       {error && (
         <p className="err" role="alert">
-          {error.message}
-          {error.kind === 'ratelimit' && <> {error.resetAt ? `It resets at ${new Date(error.resetAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : 'It resets within the hour.'} Or add a GitHub token below, or play an example.</>}
+          <b>That one didn't take root.</b> {error.message}
+          {error.kind === 'ratelimit' && <> {error.resetAt ? `It resets at ${new Date(error.resetAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : 'It resets within the hour.'} Or add a GitHub token below, or try an example.</>}
         </p>
       )}
       <div className="examples">
-        <small>Or try one</small>
-        {EXAMPLES.map((e) => <button key={e} onClick={() => go(e)}>{e.split('/')[1]}</button>)}
-        <button onClick={() => { sfx.unlock(); loadRobert() }}>Robert's whole {year}</button>
+        <small>or grow one of these</small>
+        {EXAMPLES.map((e) => <button className="glass pill" key={e} onClick={() => go(e)}>{e.split('/')[1]}</button>)}
+        <button className="glass pill star" onClick={() => { sfx.unlock(); sfx.tick(660); loadRobert() }}>✦ Robert's whole {year}</button>
       </div>
       <p className="fine">
-        Reads the repo's default branch from the GitHub API, right in your browser. No sign-in, nothing stored on a server.{' '}
+        🍃 leaves are commits · 🌸 flowers are releases · 🐦 birds are new people · ❄ snow is a quiet week
+      </p>
+      <p className="fine">
+        Reads the default branch from the GitHub API, right in your browser. No sign-in.{' '}
         <button type="button" className="link" onClick={() => setShowToken((v) => !v)}>{showToken ? 'Hide token' : 'Got a token?'}</button>
       </p>
       {showToken && (
-        <p className="fine">
+        <p className="fine tokenbox glass">
           <input className="token" type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="GitHub token (optional)" aria-label="GitHub token" />
-          <br />Without one, GitHub allows about 5 repos an hour. A fine-grained token with no permissions raises that. It stays in this tab only.
+          Without one, GitHub allows about 5 repos an hour. A fine-grained token with no permissions raises that. It stays in this tab only.
         </p>
       )}
     </div>

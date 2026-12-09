@@ -74,7 +74,7 @@ export function buildTree(data: YearData): TreeModel {
     const cf = Math.max(0, Math.min(1, (lo + (hi - lo) * f - before) / Math.max(1, total - before)))
     return H * (sap + (1 - sap) * (0.2 * tf + 0.8 * cf))
   }
-  const trunkWidth = (t: number) => 0.014 + 0.034 * Math.sqrt(commitsBy(t) / total)
+  const trunkWidth = (t: number) => 0.016 + 0.046 * Math.sqrt(commitsBy(t) / total)
   const sway = (h: number) => 0.025 * Math.sin(h * 5.3) + 0.012 * Math.sin(h * 13.1)
 
   // weeks (Sunday-based, like GitHub), with the commit messages we can quote
@@ -98,15 +98,16 @@ export function buildTree(data: YearData): TreeModel {
   weeks.forEach((w, k) => {
     if (!w.commits) return
     const t0 = Math.max(start, dayOfYear(w.start))
-    const h = (trunkAt(t0) + trunkAt(t0 + unit)) / 2
+    const h = Math.max(0.01, (trunkAt(t0) + trunkAt(t0 + unit)) / 2 - rand() * 0.03)
     const rel = Math.pow(w.commits / maxC, 0.4)
     const crown = 1 - 0.45 * Math.pow(h / H, 2)
     const len = (0.12 + 0.5 * rel) * crown * (0.85 + rand() * 0.3)
     side = rand() < 0.75 ? -side : side
-    const ang = (0.55 + 0.55 * (1 - h) + rand() * 0.3) * side // radians from vertical
+    const ang = (0.6 + 0.45 * (1 - h) + (rand() - 0.5) * 0.35) * side // radians from vertical
     const x1 = sway(h), y1 = h
-    const x2 = x1 + Math.sin(ang) * len, y2 = y1 + Math.cos(ang) * len * 0.75 + 0.03
-    const cx = x1 + Math.sin(ang) * len * 0.55, cy = y1 + Math.cos(ang) * len * 0.2
+    // branches rise off the trunk, then reach outward (a bow, not a droop)
+    const x2 = x1 + Math.sin(ang) * len, y2 = y1 + Math.cos(ang) * len * 0.8 + 0.015
+    const cx = x1 + Math.sin(ang) * len * 0.3, cy = y1 + Math.cos(ang) * len * 0.62 + 0.01
     const grow = unit === 1 ? 1 : Math.max(4, Math.min(10, w.days * 2))
     const w1 = 0.004 + 0.016 * rel
     segs.push({ x1, y1, cx, cy, x2, y2, w1, w2: w1 * 0.25, t0, t1: t0 + grow })
@@ -116,7 +117,7 @@ export function buildTree(data: YearData): TreeModel {
     for (let j = 0; j < twigs; j++) {
       const f = 0.45 + rand() * 0.4
       const bx = quad(x1, cx, x2, f), by = quad(y1, cy, y2, f)
-      const ta = ang + (rand() < 0.5 ? -1 : 1) * (0.5 + rand() * 0.5)
+      const ta = ang * 0.6 + (rand() < 0.5 ? -1 : 1) * (0.35 + rand() * 0.55)
       const tl = len * (0.25 + rand() * 0.25)
       const tx = bx + Math.sin(ta) * tl, ty = by + Math.cos(ta) * tl * 0.8 + 0.02
       segs.push({ x1: bx, y1: by, cx: (bx + tx) / 2, cy: (by + ty) / 2 + 0.01, x2: tx, y2: ty, w1: w1 * 0.45, w2: w1 * 0.15, t0: t0 + grow, t1: t0 + grow * 1.6 })
@@ -135,7 +136,7 @@ export function buildTree(data: YearData): TreeModel {
       const a = rand() * Math.PI * 2, d = Math.sqrt(rand()) * rr
       const day = dayList[Math.floor(rand() * dayList.length)] ?? w.start
       leaves.push({
-        x: bx + Math.cos(a) * d, y: by + Math.sin(a) * d * 0.8, r: 0.009 + rand() * 0.008 + rel * 0.004, a: rand() * Math.PI,
+        x: bx + Math.cos(a) * d, y: by + Math.sin(a) * d * 0.8, r: 0.011 + rand() * 0.009 + rel * 0.005, a: rand() * Math.PI,
         t: Math.max(t0 + grow * (i % 3 === 0 ? 0.8 : 1.6), dayOfYear(day) + 0.3), hue: 95 + rand() * 40, light: 32 + rand() * 18, week: k,
       })
     }

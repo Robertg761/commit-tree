@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useGame } from '../store'
 import { drawCard } from '../card'
+import { sfx } from '../sfx'
 
 export function Reveal() {
   const data = useGame((s) => s.data)!
@@ -11,22 +12,31 @@ export function Reveal() {
   const ref = useRef<HTMLCanvasElement>(null)
   const [url, setUrl] = useState<string | null>(null)
   const [file, setFile] = useState<File | null>(null)
+  const [copied, setCopied] = useState(false)
   useEffect(() => {
     const c = ref.current
     if (!c) return
-    drawCard(c, data)
-    setUrl(c.toDataURL('image/png'))
-    c.toBlob((b) => b && setFile(new File([b], `desk-year-${slug}.png`, { type: 'image/png' })), 'image/png')
+    let live = true
+    // wait for the fonts, so the card is set in the right type
+    void document.fonts.ready.then(() => Promise.all([document.fonts.load('800 80px "Fraunces Variable"'), document.fonts.load('600 24px "Inter Variable"')])).catch(() => {}).then(() => {
+      if (!live) return
+      drawCard(c, data)
+      setUrl(c.toDataURL('image/png'))
+      c.toBlob((b) => b && setFile(new File([b], `desk-year-${slug}.png`, { type: 'image/png' })), 'image/png')
+    })
+    return () => { live = false }
   }, [data, run, slug])
   const canShareFile = !!file && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })
+  const copy = () => { void navigator.clipboard?.writeText(location.href).then(() => { setCopied(true); sfx.tick(880); setTimeout(() => setCopied(false), 1800) }) }
   return (
     <div className="reveal">
       <canvas ref={ref} className="card" role="img" aria-label={`${run?.persona ?? 'Desk Year'} share card: ${data.totals.commits} commits over ${data.totals.activeDays} days`} />
-      <div className="row center">
-        <button onClick={startRun}>Grow it again</button>
-        <button onClick={goHome}>Try another repo</button>
-        {url && <a className="button primary" href={url} download={`desk-year-${slug}.png`}>Download card</a>}
-        {canShareFile && <button onClick={() => navigator.share({ files: [file!], title: `Desk Year ${data.year}`, url: location.href }).catch(() => {})}>Share…</button>}
+      <div className="row center actions">
+        {url && <a className="button primary" href={url} download={`desk-year-${slug}.png`} onClick={() => sfx.tick(880)}>⬇ Download card</a>}
+        {canShareFile && <button className="primary" onClick={() => navigator.share({ files: [file!], title: `Desk Year ${data.year}`, url: location.href }).catch(() => {})}>Share…</button>}
+        <button className="glass pill" onClick={copy}>{copied ? '✓ Link copied' : '🔗 Copy link'}</button>
+        <button className="glass pill" onClick={startRun}>↻ Grow it again</button>
+        <button className="glass pill" onClick={goHome}>🌱 Plant another</button>
       </div>
     </div>
   )

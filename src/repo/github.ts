@@ -76,7 +76,7 @@ export async function fetchRepo(fullName: string, opts: Opts = {}): Promise<RawR
     throw new RepoError('GitHub is still counting this repo\'s commits. Give it a minute and try again.', 'stats')
   }
 
-  step('Knocking on the door')
+  step('Finding the repo')
   const r = (await call('')).body
   const repo = {
     fullName: r.full_name, owner: r.owner.login, name: r.name, description: r.description, stars: r.stargazers_count,
@@ -85,7 +85,7 @@ export async function fetchRepo(fullName: string, opts: Opts = {}): Promise<RawR
 
   const since = `${year}-01-01T00:00:00Z`, until = `${year + 1}-01-01T00:00:00Z`
   const list = (q: string) => `/commits?per_page=100&since=${since}&until=${until}${q}`
-  step('Reading the git log')
+  step('Reading a year of commits')
   const [activity, punch, contributors, languages, releases, first] = await Promise.all([
     stats<RawWeek[]>('/stats/commit_activity'),
     stats<[number, number, number][]>('/stats/punch_card'),
@@ -94,7 +94,7 @@ export async function fetchRepo(fullName: string, opts: Opts = {}): Promise<RawR
     call('/releases?per_page=100').then((x) => x.body ?? []),
     call(list('')),
   ])
-  step('Flipping through the commits')
+  step('Gathering commit messages')
   const pages = Number(first.link?.match(/[?&]page=(\d+)>; rel="last"/)?.[1] ?? 1)
   const more = await Promise.all([2, 3].filter((p) => p <= pages).map((p) => call(list(`&page=${p}`)).then((x) => x.body)))
   const recent = [first.body, ...more].flat()
@@ -106,7 +106,7 @@ export async function fetchRepo(fullName: string, opts: Opts = {}): Promise<RawR
   let best = { n: 0, t: 0 }
   for (const w of activity) w.days.forEach((n, d) => { const t = w.week + d * 86400; if (n > best.n && new Date(t * 1000).getUTCFullYear() === year) best = { n, t } })
   if (best.n) {
-    step('Finding the biggest day')
+    step('Finding the golden day')
     const day = new Date(best.t * 1000).toISOString().slice(0, 10)
     const from = `${day}T00:00:00Z`, to = `${day}T23:59:59Z`
     const inSample = recent.filter((c: any) => sameLocalDay(c.commit.author.date, day))

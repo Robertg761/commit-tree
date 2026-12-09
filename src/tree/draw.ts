@@ -1,6 +1,7 @@
-// Paints the tree as it stands on day `t`. Pure canvas 2D, so it also draws the share card.
-import type { TreeModel, Seg } from './model'
+// Paints the tree as it stands on day `t`, in its meadow. Pure canvas 2D, so it also draws the share card.
+import type { TreeModel, Seg, Leaf } from './model'
 import { quad } from './model'
+import { drawBack, drawFront, drawGround, clamp01, hash, palette, mixc, rgb, type SceneOpts } from './scene'
 
 export interface View { s: number; x0: number; gy: number }
 
@@ -13,23 +14,6 @@ export function fit(m: TreeModel, W: number, H: number, groundFrac = 0.86, top =
 export const toPx = (v: View, x: number, y: number) => [v.x0 + x * v.s, v.gy - y * v.s] as const
 export const toTree = (v: View, px: number, py: number) => [(px - v.x0) / v.s, (v.gy - py) / v.s] as const
 
-// sky through the year: winter blue, spring green, summer blue, autumn gold, December dusk
-const SKY: [number, string, string][] = [
-  [0, '#b9c8e0', '#e8eef7'], [90, '#bfe6d0', '#f3fbef'], [180, '#8fd0ff', '#e6f6ff'], [270, '#f2c38c', '#fff0dc'], [340, '#9d97cf', '#f1d9e6'], [366, '#9d97cf', '#f1d9e6'],
-]
-function mix(a: string, b: string, f: number) {
-  const p = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16))
-  const x = p(a), y = p(b)
-  return `rgb(${x.map((v, i) => Math.round(v + (y[i] - v) * f)).join(',')})`
-}
-function sky(t: number): [string, string] {
-  let i = 0
-  while (i < SKY.length - 2 && SKY[i + 1][0] <= t) i++
-  const [d0, a0, b0] = SKY[i], [d1, a1, b1] = SKY[i + 1]
-  const f = Math.max(0, Math.min(1, (t - d0) / (d1 - d0)))
-  return [mix(a0, a1, f), mix(b0, b1, f)]
-}
-
 function partial(s: Seg, p: number) {
   // the first p of the quadratic curve, as a new quadratic (de Casteljau)
   const cx = s.x1 + (s.cx - s.x1) * p, cy = s.y1 + (s.cy - s.y1) * p
@@ -37,130 +21,263 @@ function partial(s: Seg, p: number) {
   return { cx, cy, ex, ey }
 }
 
-export interface DrawOpts { snow?: boolean; time?: number; hover?: { x: number; y: number } | null; background?: boolean; /** 0..1: the seed falls, then sprouts */ plant?: number }
+/** How snowy it is on day t: 1 inside a long quiet stretch, easing in and out over two days. */
+export function snowAt(m: TreeModel, t: number) {
+  let s = 0
+  for (const gp of m.gaps) s = Math.max(s, clamp01((t - gp.t0) / 2) * clamp01((gp.t1 - t) / 2))
+  return s
+}
+
+const order = new WeakMap<TreeModel, Leaf[]>()
+const backToFront = (m: TreeModel) => {
+  let o = order.get(m)
+  if (!o) { o = [...m.leaves].sort((a, b) => a.light - b.light); order.set(m, o) }
+  return o
+}
+
+export interface DrawOpts {
+  snow?: boolean; time?: number; hover?: { x: number; y: number } | null; background?: boolean
+  /** 0..1: the seed falls, lands, then sprouts */ plant?: number
+  /** Freeze the wind and the weather (for the share card). */ still?: boolean
+  /** Paint the sky and seasons as if it were this day (the card uses a golden evening). */ sceneT?: number
+}
 
 export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W: number, H: number, v: View, o: DrawOpts = {}) {
-  const winter = m.gaps.find((x) => t >= x.t0 && t < x.t1)
-  // sky and ground
-  if (o.background !== false) {
-    const [top, bottom] = sky(t)
-    const bg = g.createLinearGradient(0, 0, 0, H)
-    bg.addColorStop(0, winter ? mix(top.startsWith('#') ? top : '#b9c8e0', '#9aa3b5', 0.6) : top)
-    bg.addColorStop(1, bottom)
-    g.fillStyle = bg; g.fillRect(0, 0, W, H)
-    if (winter) { g.fillStyle = 'rgba(120,130,150,.25)'; g.fillRect(0, 0, W, H) }
-    g.fillStyle = winter ? '#e9eef3' : '#7cb45b'
-    g.beginPath(); g.ellipse(W / 2, v.gy + H * 0.2, W * 0.75, H * 0.22, 0, 0, Math.PI * 2); g.fill()
-    g.fillStyle = winter ? '#d5dde6' : '#6aa24c'
-    g.beginPath(); g.ellipse(W / 2, v.gy + H * 0.24, W * 0.6, H * 0.2, 0, 0, Math.PI * 2); g.fill()
-  }
+  const time = o.time ?? 0
+  const st = o.sceneT ?? t
+  const still = o.still || o.time === undefined
+  const snow = o.snow === false ? 0 : snowAt(m, t)
+  const pal = palette(st)
+  const scene: SceneOpts = { t: st, time, W, H, gy: v.gy, cx: v.x0, snow, still }
+  if (o.background !== false) { drawBack(g, scene); drawGround(g, scene) }
 
-  // trunk: a tapered column up to today's height, thicker as commits pile up
+  // wind: the higher up, the more it moves
+  const gust = 0.6 + 0.4 * Math.sin(time * 0.45) + 0.25 * Math.sin(time * 1.3)
+  const wx = (y: number) => still ? 0 : 0.006 * gust * y * y * Math.sin(time * 1.5 + y * 3.1)
+  const P = (x: number, y: number) => toPx(v, x + wx(y), y)
+  const dim = pal.dusk * 0.4
+  const f = clamp01(st / 366), sunLeft = f < 0.5
+
   const plant = o.plant ?? 1
-  const sprout = Math.max(0, Math.min(1, (plant - 0.35) / 0.65))
+  const LAND = 0.28
+  const sprout = clamp01((plant - 0.4) / 0.6)
   const ease = 1 - Math.pow(1 - sprout, 3)
-  const th = m.trunkAt(t) * ease, tw = m.trunkWidth(t) * (0.3 + 0.7 * ease)
-  // the seed drops in before anything grows
-  if (plant < 0.5) {
-    const f = Math.min(1, plant / 0.35)
-    const [sx, sy] = toPx(v, 0, 0)
-    const yy = sy - (1 - f * f) * H * 0.5
-    g.fillStyle = '#8a5a33'; g.beginPath(); g.ellipse(sx, yy - 6, 7, 10, 0.4, 0, Math.PI * 2); g.fill()
-    g.fillStyle = '#b07a4c'; g.beginPath(); g.ellipse(sx - 2, yy - 9, 2.5, 4, 0.4, 0, Math.PI * 2); g.fill()
+  const [bx0, by0] = toPx(v, 0, 0)
+
+  // the planting: a seed falls, lands in a puff of soil, and a sprout pushes up
+  if (plant < 1) {
+    if (plant < LAND) {
+      const k = plant / LAND, y = -30 + (by0 - 6 + 30) * k * k
+      const trail = g.createLinearGradient(bx0, y - 120 * k, bx0, y)
+      trail.addColorStop(0, 'rgba(255,236,170,0)'); trail.addColorStop(1, 'rgba(255,236,170,.7)')
+      g.strokeStyle = trail; g.lineWidth = 4; g.lineCap = 'round'
+      g.beginPath(); g.moveTo(bx0, y - 120 * k); g.lineTo(bx0, y); g.stroke()
+      seed(g, bx0, y, plant * 20)
+    } else {
+      const k = clamp01((plant - LAND) / 0.35)
+      // soil mound
+      g.fillStyle = `rgba(92,62,38,${1 - clamp01((plant - 0.85) / 0.15)})`
+      g.beginPath(); g.ellipse(bx0, by0 + 2, 18 * Math.min(1, k * 3), 6, 0, Math.PI, 0); g.fill()
+      if (plant < 0.5) seed(g, bx0, by0 - 5, 0.3)
+      // dust
+      for (let i = 0; i < 14; i++) {
+        const a = Math.PI * (1.05 + 0.9 * hash(i + 1)), sp = 30 + 50 * hash(i + 2)
+        const x = bx0 + Math.cos(a) * sp * k, y = by0 + Math.sin(a) * sp * k * 0.8 + 60 * k * k
+        g.fillStyle = `rgba(120,86,52,${(1 - k) * 0.9})`; g.beginPath(); g.arc(x, y, 2 + 2 * hash(i + 3), 0, Math.PI * 2); g.fill()
+      }
+      // a ring of light
+      const r = clamp01((plant - LAND) / 0.4)
+      g.strokeStyle = `rgba(255,240,190,${(1 - r) * 0.8})`; g.lineWidth = 3
+      g.beginPath(); g.ellipse(bx0, by0, 20 + r * 160, (20 + r * 160) * 0.3, 0, 0, Math.PI * 2); g.stroke()
+    }
   }
-  if (sprout <= 0) return
-  const bark = '#6b4a32'
-  g.fillStyle = bark
+  if (sprout <= 0) { if (o.background !== false) drawFront(g, scene); return }
+
+  // trunk: a tapered, shaded column up to today's height, flaring into roots
+  const th = m.trunkAt(t) * ease, tw = m.trunkWidth(t) * (0.3 + 0.7 * ease)
+  const bendX = (h: number) => 0.025 * Math.sin(h * 5.3) + 0.012 * Math.sin(h * 13.1)
+  const halfW = (h: number) => tw * (1 - 0.78 * (h / Math.max(th, 0.001))) + 0.003 + tw * 1.4 * Math.exp(-h / 0.025)
+  const barkC = mixc([108, 74, 50], [40, 30, 45], dim)
+  const barkLight = mixc(mixc([168, 122, 82], [255, 190, 130], pal.dusk * 0.5), [60, 50, 70], dim * 0.5)
+  const barkDark = mixc([66, 44, 30], [25, 20, 35], dim)
+  const N = 28
+  const left: [number, number][] = [], right: [number, number][] = []
+  for (let i = 0; i <= N; i++) {
+    const h = (th * i) / N, w = halfW(h)
+    left.push(P(bendX(h) - w, h) as [number, number]); right.push(P(bendX(h) + w, h) as [number, number])
+  }
   g.beginPath()
-  const N = 24
-  const pts: [number, number][] = []
-  for (let i = 0; i <= N; i++) { const h = (th * i) / N; pts.push([0.025 * Math.sin(h * 5.3) + 0.012 * Math.sin(h * 13.1), h]) }
-  pts.forEach(([x, h], i) => { const w = tw * (1 - 0.8 * (h / Math.max(th, 0.001))) + 0.003; const [px, py] = toPx(v, x - w, h); if (i) g.lineTo(px, py); else g.moveTo(px, py) })
-  for (let i = N; i >= 0; i--) { const [x, h] = pts[i]; const w = tw * (1 - 0.8 * (h / Math.max(th, 0.001))) + 0.003; const [px, py] = toPx(v, x + w, h); g.lineTo(px, py) }
-  g.closePath(); g.fill()
-  // roots
-  const [rx, ry] = toPx(v, 0, 0)
-  g.strokeStyle = bark; g.lineCap = 'round'
-  for (const d of [-1, 1]) { g.lineWidth = Math.max(2, tw * v.s * 0.9); g.beginPath(); g.moveTo(rx, ry - 2); g.quadraticCurveTo(rx + d * tw * v.s * 1.5, ry, rx + d * tw * v.s * 3, ry + tw * v.s * 0.6); g.stroke() }
+  left.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)))
+  for (let i = N; i >= 0; i--) g.lineTo(right[i][0], right[i][1])
+  g.closePath()
+  const gw = halfW(th * 0.3) * v.s
+  const shade = g.createLinearGradient(bx0 - gw, 0, bx0 + gw, 0)
+  shade.addColorStop(0, rgb(sunLeft ? barkLight : barkDark)); shade.addColorStop(0.45, rgb(barkC)); shade.addColorStop(1, rgb(sunLeft ? barkDark : barkLight))
+  g.fillStyle = shade; g.fill()
+  // bark grain
+  if (tw * v.s > 4) {
+    g.save(); g.clip()
+    g.strokeStyle = rgb(barkDark, 0.35); g.lineWidth = Math.max(1, tw * v.s * 0.12)
+    for (let k = 0; k < 5; k++) {
+      const off = (k / 4 - 0.5) * 1.4
+      g.beginPath()
+      for (let i = 0; i <= N; i++) { const h = (th * i) / N; const [x, y] = P(bendX(h) + off * halfW(h) + 0.002 * Math.sin(h * 40 + k), h); if (i) g.lineTo(x, y); else g.moveTo(x, y) }
+      g.stroke()
+    }
+    g.restore()
+  }
 
   // two baby leaves at the tip, so a sapling looks like one
   {
-    const [px, py] = toPx(v, 0.025 * Math.sin(th * 5.3) + 0.012 * Math.sin(th * 13.1), th)
-    const r = Math.max(5, 0.02 * v.s) * ease
-    g.fillStyle = winter ? '#a8b48a' : '#58b043'
-    g.beginPath(); g.ellipse(px - r * 0.9, py - r * 0.2, r, r * 0.45, -0.5, 0, Math.PI * 2); g.fill()
-    g.beginPath(); g.ellipse(px + r * 0.9, py - r * 0.35, r, r * 0.45, 0.6, 0, Math.PI * 2); g.fill()
+    const [px, py] = P(bendX(th), th)
+    const r = Math.max(6, 0.022 * v.s) * ease
+    const c = `hsl(105, 58%, ${46 * (1 - dim)}%)`
+    leafShape(g, px - r * 0.85, py - r * 0.3, r, -0.45 - (1 - ease) * 0.8, c)
+    leafShape(g, px + r * 0.85, py - r * 0.4, r, Math.PI + 0.55 + (1 - ease) * 0.8, c)
   }
 
   // branches, growing in over their week
+  const snowC = 'rgba(250,252,255,'
   for (const s of m.segs) {
     if (t <= s.t0) continue
     const p = Math.min(1, (t - s.t0) / (s.t1 - s.t0))
     const { cx, cy, ex, ey } = partial(s, p)
-    const [ax, ay] = toPx(v, s.x1, s.y1), [bx, by] = toPx(v, cx, cy), [qx, qy] = toPx(v, ex, ey)
-    g.strokeStyle = bark; g.lineWidth = Math.max(1, (s.w1 + (s.w2 - s.w1) * p * 0.5) * v.s)
+    const [ax, ay] = P(s.x1, s.y1), [bx, by] = P(cx, cy), [qx, qy] = P(ex, ey)
+    const lw = Math.max(1.2, (s.w1 + (s.w2 - s.w1) * p * 0.5) * v.s)
+    g.lineCap = 'round'
+    g.strokeStyle = rgb(barkDark); g.lineWidth = lw
     g.beginPath(); g.moveTo(ax, ay); g.quadraticCurveTo(bx, by, qx, qy); g.stroke()
+    if (lw > 2.5) {
+      g.strokeStyle = rgb(barkC); g.lineWidth = lw * 0.55
+      g.beginPath(); g.moveTo(ax, ay - lw * 0.15); g.quadraticCurveTo(bx, by - lw * 0.2, qx, qy - lw * 0.1); g.stroke()
+    }
+    if (snow > 0.05 && lw > 1.5) {
+      g.strokeStyle = snowC + snow * 0.9 + ')'; g.lineWidth = Math.max(1, lw * 0.45)
+      g.beginPath(); g.moveTo(ax, ay - lw * 0.45); g.quadraticCurveTo(bx, by - lw * 0.5, qx, qy - lw * 0.4); g.stroke()
+    }
   }
 
-  // leaves pop in on their day
-  for (const l of m.leaves) {
+  // leaves pop in on their day, darker ones first so the canopy has depth
+  const turn = 0.8 * clamp01((st - 262) / 55)
+  for (const l of backToFront(m)) {
     if (t < l.t) continue
-    const pop = Math.min(1, (t - l.t) / 1.5)
-    const [px, py] = toPx(v, l.x, l.y)
-    const r = l.r * v.s * (pop < 1 ? pop * 1.15 : 1)
-    g.fillStyle = winter ? `hsl(${l.hue - 60}, 30%, ${l.light + 10}%)` : `hsl(${l.hue}, 55%, ${l.light}%)`
-    g.beginPath(); g.ellipse(px, py, r, r * 0.55, l.a, 0, Math.PI * 2); g.fill()
+    const age = t - l.t
+    const pop = Math.min(1, age / 1.5)
+    const k = pop < 1 ? 1 + 2.7 * Math.pow(pop - 1, 3) + 1.7 * Math.pow(pop - 1, 2) : 1 // ease out, with a little overshoot
+    const seedA = hash(l.a * 1000)
+    const flutter = still ? 0 : 0.003 * Math.sin(time * 3 + seedA * 30) * l.y
+    const [px, py] = P(l.x + flutter, l.y)
+    const r = l.r * v.s * Math.max(0, k)
+    if (r < 0.4) continue
+    let hue = l.hue, sat = 52, li = l.light
+    if (seedA < turn) { hue = 8 + hash(l.a * 77) * 40; sat = 72; li = 44 + hash(l.a * 31) * 12 }
+    if (snow) { sat *= 1 - snow * 0.6; li += snow * 14 }
+    li *= 1 - dim
+    leafShape(g, px, py, r, l.a, `hsl(${hue}, ${sat}%, ${li}%)`, r > 4 ? `hsla(${hue}, ${sat}%, ${Math.min(90, li + 22)}%, .55)` : undefined)
+    if (!still && age < 0.9 && seedA < 0.35) sparkle(g, px, py - r, (1 - age / 0.9) * 0.9, r * 1.6)
   }
 
   // flowers: releases
-  for (const f of m.flowers) {
-    if (t < f.t) continue
-    const pop = Math.min(1, (t - f.t) / 2)
-    const [px, py] = toPx(v, f.x, f.y)
-    const r = Math.max(3, 0.011 * v.s) * pop
-    g.fillStyle = '#ffd1e3'
-    for (let k = 0; k < 5; k++) { const a = (k / 5) * Math.PI * 2; g.beginPath(); g.arc(px + Math.cos(a) * r * 0.7, py + Math.sin(a) * r * 0.7, r * 0.55, 0, Math.PI * 2); g.fill() }
-    g.fillStyle = '#f59bbd'; g.beginPath(); g.arc(px, py, r * 0.35, 0, Math.PI * 2); g.fill()
+  for (const fl of m.flowers) {
+    if (t < fl.t) continue
+    const age = t - fl.t
+    const pop = Math.min(1, age / 2)
+    const [px, py] = P(fl.x, fl.y)
+    const r = Math.max(3.5, 0.012 * v.s) * (pop < 1 ? Math.sin(pop * Math.PI * 0.6) / Math.sin(Math.PI * 0.6) : 1)
+    if (age < 1.5 && !still) {
+      const gl = g.createRadialGradient(px, py, 0, px, py, r * 4)
+      gl.addColorStop(0, `rgba(255,220,240,${0.7 * (1 - age / 1.5)})`); gl.addColorStop(1, 'rgba(255,220,240,0)')
+      g.fillStyle = gl; g.beginPath(); g.arc(px, py, r * 4, 0, Math.PI * 2); g.fill()
+    }
+    const rot = hash(fl.x * 999) * 6
+    g.fillStyle = rgb(mixc([255, 214, 230], [120, 90, 140], dim))
+    for (let k = 0; k < 5; k++) {
+      const a = rot + (k / 5) * Math.PI * 2
+      g.beginPath(); g.ellipse(px + Math.cos(a) * r * 0.62, py + Math.sin(a) * r * 0.62, r * 0.62, r * 0.42, a, 0, Math.PI * 2); g.fill()
+    }
+    g.fillStyle = rgb(mixc([255, 240, 246], [150, 120, 170], dim))
+    for (let k = 0; k < 5; k++) { const a = rot + (k / 5) * Math.PI * 2; g.beginPath(); g.arc(px + Math.cos(a) * r * 0.45, py + Math.sin(a) * r * 0.45 - r * 0.08, r * 0.2, 0, Math.PI * 2); g.fill() }
+    g.fillStyle = '#ffc93c'; g.beginPath(); g.arc(px, py, r * 0.28, 0, Math.PI * 2); g.fill()
   }
 
   // the golden fruit: the busiest day
   if (m.fruit && t >= m.fruit.t) {
-    const [px, py] = toPx(v, m.fruit.x, m.fruit.y)
-    const r = Math.max(6, 0.022 * v.s) * Math.min(1, (t - m.fruit.t) / 2 + 0.2)
-    const glow = g.createRadialGradient(px, py, r * 0.3, px, py, r * 2.6)
-    glow.addColorStop(0, 'rgba(255,215,90,.75)'); glow.addColorStop(1, 'rgba(255,215,90,0)')
-    g.fillStyle = glow; g.beginPath(); g.arc(px, py, r * 2.6, 0, Math.PI * 2); g.fill()
-    g.fillStyle = '#f4b818'; g.beginPath(); g.arc(px, py, r, 0, Math.PI * 2); g.fill()
-    g.fillStyle = '#fff3b0'; g.beginPath(); g.arc(px - r * 0.35, py - r * 0.35, r * 0.3, 0, Math.PI * 2); g.fill()
-    g.strokeStyle = '#5a3d22'; g.lineWidth = Math.max(1.5, r * 0.18); g.beginPath(); g.moveTo(px, py - r); g.lineTo(px + r * 0.2, py - r * 1.5); g.stroke()
+    const [px, py] = P(m.fruit.x, m.fruit.y)
+    const pulse = still ? 1 : 1 + 0.12 * Math.sin(time * 2.4)
+    const r = Math.max(7, 0.024 * v.s) * Math.min(1, (t - m.fruit.t) / 2 + 0.2)
+    const glow = g.createRadialGradient(px, py, r * 0.3, px, py, r * 3.4 * pulse)
+    glow.addColorStop(0, 'rgba(255,215,90,.8)'); glow.addColorStop(1, 'rgba(255,215,90,0)')
+    g.fillStyle = glow; g.beginPath(); g.arc(px, py, r * 3.4 * pulse, 0, Math.PI * 2); g.fill()
+    g.strokeStyle = '#5a3d22'; g.lineWidth = Math.max(1.5, r * 0.18); g.lineCap = 'round'
+    g.beginPath(); g.moveTo(px, py - r * 0.8); g.quadraticCurveTo(px + r * 0.1, py - r * 1.3, px + r * 0.25, py - r * 1.6); g.stroke()
+    leafShape(g, px + r * 0.75, py - r * 1.3, r * 0.6, -0.4, '#58a63c')
+    const body = g.createRadialGradient(px - r * 0.35, py - r * 0.35, r * 0.1, px, py, r)
+    body.addColorStop(0, '#fff3a8'); body.addColorStop(0.35, '#ffcc2e'); body.addColorStop(1, '#e08a0c')
+    g.fillStyle = body; g.beginPath(); g.arc(px, py, r, 0, Math.PI * 2); g.fill()
+    if (!still) sparkle(g, px + r * 0.9 * Math.cos(time), py - r * 0.9 * Math.abs(Math.sin(time * 0.7)), 0.6 + 0.4 * Math.sin(time * 3), r * 0.9)
   }
 
-  // birds: arrivals
+  // birds: arrivals. They fly in, flapping, then settle and bob.
   for (const b of m.birds) {
     if (t < b.t) continue
     const fly = Math.min(1, (t - b.t) / 3)
-    const [tx, ty] = toPx(v, b.x, b.y)
-    const sx = tx + (1 - fly) * (b.flip ? -1 : 1) * W * 0.25, sy = ty - (1 - fly) * H * 0.2
-    const r = Math.max(5, 0.016 * v.s)
-    g.save(); g.translate(sx, sy); if (b.flip) g.scale(-1, 1)
-    g.fillStyle = b.color
-    g.beginPath(); g.ellipse(0, -r * 0.7, r, r * 0.7, 0, 0, Math.PI * 2); g.fill()
-    g.beginPath(); g.arc(r * 0.8, -r * 1.25, r * 0.5, 0, Math.PI * 2); g.fill()
-    g.beginPath(); g.moveTo(-r * 0.8, -r * 0.8); g.lineTo(-r * 1.7, -r * 1.2); g.lineTo(-r * 1.4, -r * 0.4); g.fill()
-    g.fillStyle = '#f2a33a'; g.beginPath(); g.moveTo(r * 1.25, -r * 1.35); g.lineTo(r * 1.75, -r * 1.2); g.lineTo(r * 1.25, -r * 1.05); g.fill()
-    g.fillStyle = '#1b1722'; g.beginPath(); g.arc(r * 0.95, -r * 1.35, r * 0.11, 0, Math.PI * 2); g.fill()
-    g.fillStyle = 'rgba(0,0,0,.18)'; g.beginPath(); g.ellipse(-r * 0.1, -r * 0.75, r * 0.6, r * 0.32, -0.3, 0, Math.PI * 2); g.fill()
+    const e = 1 - Math.pow(1 - fly, 2)
+    const [tx, ty] = P(b.x, b.y)
+    const sx = tx + (1 - e) * (b.flip ? -1 : 1) * W * 0.3, sy = ty - (1 - e) * H * 0.25 - Math.sin(e * Math.PI) * H * 0.05
+    const r = Math.max(5.5, 0.017 * v.s)
+    const flap = fly < 1 ? Math.sin(time * 22 + b.t) : 0
+    const bob = !still && fly >= 1 ? Math.abs(Math.sin(time * 1.3 + b.t)) * r * 0.12 : 0
+    g.save(); g.translate(sx, sy - bob); if (b.flip) g.scale(-1, 1)
+    const c = mixc(hexRGB(b.color), [40, 35, 60], dim)
+    g.fillStyle = rgb(c)
+    g.beginPath(); g.moveTo(-r * 0.8, -r * 0.8); g.lineTo(-r * 1.8, -r * 1.1); g.lineTo(-r * 1.5, -r * 0.45); g.fill()
+    g.beginPath(); g.ellipse(0, -r * 0.7, r, r * 0.72, -0.1, 0, Math.PI * 2); g.fill()
+    g.beginPath(); g.arc(r * 0.8, -r * 1.3, r * 0.52, 0, Math.PI * 2); g.fill()
+    g.fillStyle = rgb(mixc(c, [255, 255, 255], 0.45))
+    g.beginPath(); g.ellipse(r * 0.25, -r * 0.45, r * 0.55, r * 0.38, 0.2, 0, Math.PI * 2); g.fill()
+    g.fillStyle = '#f2a33a'; g.beginPath(); g.moveTo(r * 1.25, -r * 1.42); g.lineTo(r * 1.8, -r * 1.25); g.lineTo(r * 1.25, -r * 1.1); g.fill()
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(r * 0.98, -r * 1.4, r * 0.17, 0, Math.PI * 2); g.fill()
+    g.fillStyle = '#1b1722'; g.beginPath(); g.arc(r * 1.02, -r * 1.4, r * 0.1, 0, Math.PI * 2); g.fill()
+    // wing
+    g.fillStyle = rgb(mixc(c, [0, 0, 0], 0.25))
+    g.save(); g.translate(-r * 0.1, -r * 0.85); g.rotate(-0.3 - flap * 0.9)
+    g.beginPath(); g.ellipse(-r * 0.2, -r * 0.1 - Math.max(0, flap) * r * 0.5, r * 0.65, r * 0.32, -0.3, 0, Math.PI * 2); g.fill()
+    g.restore()
+    if (fly >= 1) { g.strokeStyle = '#5a3d22'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(-r * 0.1, -r * 0.05); g.lineTo(-r * 0.1, r * 0.15); g.moveTo(r * 0.25, -r * 0.05); g.lineTo(r * 0.25, r * 0.15); g.stroke() }
     g.restore()
   }
 
-  // snow in a long quiet stretch
-  if (winter && o.snow !== false) {
-    const time = o.time ?? 0
-    g.fillStyle = 'rgba(255,255,255,.9)'
-    for (let i = 0; i < 90; i++) {
-      const x = ((i * 97.3 + time * 18 * (1 + (i % 3))) % W + W) % W
-      const yy = ((i * 53.7 + time * 40 * (1 + (i % 4) * 0.3)) % H + H) % H
-      g.beginPath(); g.arc(x, yy, 1.5 + (i % 3), 0, Math.PI * 2); g.fill()
-    }
-  }
+  if (o.background !== false) drawFront(g, scene)
+}
+
+function hexRGB(c: string): [number, number, number] { return [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) as [number, number, number] }
+
+/** A pointed leaf with a midrib. */
+function leafShape(g: CanvasRenderingContext2D, x: number, y: number, r: number, a: number, fill: string, rib?: string) {
+  const c = Math.cos(a), s = Math.sin(a)
+  const p = (u: number, w: number) => [x + u * c - w * s, y + u * s + w * c] as const
+  const [x0, y0] = p(-r, 0), [x1, y1] = p(r, 0), [ua, va] = p(0, -r * 0.62), [ub, vb] = p(0, r * 0.62)
+  g.fillStyle = fill
+  g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo(ua, va, x1, y1); g.quadraticCurveTo(ub, vb, x0, y0); g.fill()
+  if (rib) { g.strokeStyle = rib; g.lineWidth = Math.max(0.6, r * 0.09); g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke() }
+}
+
+function sparkle(g: CanvasRenderingContext2D, x: number, y: number, a: number, s: number) {
+  if (a <= 0) return
+  g.fillStyle = `rgba(255,252,220,${a})`
+  g.beginPath()
+  g.moveTo(x, y - s); g.quadraticCurveTo(x, y, x + s * 0.35, y); g.quadraticCurveTo(x, y, x, y + s)
+  g.quadraticCurveTo(x, y, x - s * 0.35, y); g.quadraticCurveTo(x, y, x, y - s); g.fill()
+}
+
+function seed(g: CanvasRenderingContext2D, x: number, y: number, spin: number) {
+  const gl = g.createRadialGradient(x, y, 0, x, y, 26)
+  gl.addColorStop(0, 'rgba(255,230,150,.75)'); gl.addColorStop(1, 'rgba(255,230,150,0)')
+  g.fillStyle = gl; g.beginPath(); g.arc(x, y, 26, 0, Math.PI * 2); g.fill()
+  g.save(); g.translate(x, y); g.rotate(Math.sin(spin) * 0.6)
+  const b = g.createLinearGradient(-7, -10, 7, 10)
+  b.addColorStop(0, '#c08a55'); b.addColorStop(1, '#6e4524')
+  g.fillStyle = b; g.beginPath(); g.ellipse(0, 0, 7, 10, 0.3, 0, Math.PI * 2); g.fill()
+  g.fillStyle = 'rgba(255,240,210,.6)'; g.beginPath(); g.ellipse(-2, -4, 2, 4, 0.3, 0, Math.PI * 2); g.fill()
+  g.restore()
 }
