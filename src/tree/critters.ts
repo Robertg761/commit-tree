@@ -1,0 +1,342 @@
+// Little lives in the tree. Each one stands for something real in the year where it can (a squirrel
+// moves in at the longest streak, an owl for a night-time peak, ladybugs on weeks of fixes,
+// butterflies on weeks of new features, a nest in the busiest week, a hive for commits made with AI
+// agents, a swing for the longest rest, mushrooms after quiet stretches), and a sign at the foot of
+// the tree says whose it is. They're pre-painted sprites, stamped like the leaves.
+import type { YearData } from '../data'
+import { fmtDate, fmtHour, fmtNum } from '../data'
+import { dayOfYear } from '../sim'
+import type { TreeModel } from './model'
+
+export type CritterKind = 'squirrel' | 'owl' | 'ladybug' | 'butterfly' | 'nest' | 'hive' | 'swing' | 'mushroom' | 'sign'
+export interface Critter {
+  kind: CritterKind
+  /** Where it sits, in tree space, on limb `limb` (or the trunk and ground, -1); it moves out as the limb lengthens. */
+  bx: number; by: number; limb: number
+  /** When it arrives. */
+  t: number
+  /** What a tap says. */
+  kicker: string; title: string; quote?: string
+  /** Size, in leaf units; a seed for its own motion; how many (eggs, bees). */
+  size: number; seed: number; n: number; flip: boolean
+}
+
+const rng = (seed: number) => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296 }
+const FIX = /\b(fix|fixe[sd]|bug|crash|broken|hotfix|patch)\b/i
+const FEAT = /\b(add|adds|added|feat|feature|new|implement|introduce|support)\b/i
+
+/** Find the point of a branch that's closest to a fraction of its length. */
+const along = (xs: Float32Array, ys: Float32Array, f: number) => {
+  const i = Math.max(0, Math.min(xs.length - 1, Math.round(f * (xs.length - 1))))
+  return [xs[i], ys[i], i] as const
+}
+
+export function placeCritters(m: TreeModel, data: YearData): Critter[] {
+  const out: Critter[] = []
+  const r = rng(m.leaves.length * 31 + m.weeks.length)
+  const span = Math.max(1, m.end - m.start)
+  const trunk = m.branches[0]
+  const trunkX = (y: number) => {
+    for (let i = 1; i < trunk.ys.length; i++) if (trunk.ys[i] >= y) { const f = (y - trunk.ys[i - 1]) / Math.max(1e-6, trunk.ys[i] - trunk.ys[i - 1]); return trunk.xs[i - 1] + (trunk.xs[i] - trunk.xs[i - 1]) * f }
+    return trunk.xs[trunk.xs.length - 1]
+  }
+  const T = data.totals
+  const who = data.repo ? data.repo.name : `@${data.owner}`
+  const add = (c: Omit<Critter, 'seed' | 'n' | 'flip'> & Partial<Pick<Critter, 'n' | 'flip'>>) => out.push({ seed: r(), n: 1, flip: r() < 0.5, ...c })
+  const limbsBySize = m.branches.map((b, i) => ({ b, i })).filter(({ b }) => b.kind === 1).sort((a, b) => (b.b.u1 - b.b.u0) - (a.b.u1 - a.b.u0))
+  const clampT = (t: number) => Math.max(m.start + 0.5, Math.min(m.end - 0.3, t))
+
+  // the sign at the foot of the tree, from the first day
+  add({ kind: 'sign', bx: trunkX(0) + 0.2, by: 0, limb: -1, t: m.start - 1, size: 1, kicker: data.repo ? `Since ${fmtDate(data.repo.createdAt.slice(0, 10))}` : `${data.year}`, title: data.repo ? `${data.repo.fullName}` : `${who}: ${fmtNum(T.commits)} commits in ${data.year}` })
+
+  // a squirrel moves into a knothole the day the longest streak ends
+  if (T.longestStreak >= 5 && T.longestStreakEnd) {
+    const t = clampT(dayOfYear(T.longestStreakEnd) + 0.5)
+    const y = Math.max(0.12, Math.min(m.trunkAt(t) * 0.75, m.trunkAt(m.end) * 0.45))
+    add({ kind: 'squirrel', bx: trunkX(y), by: y, limb: -1, t, size: 1, kicker: fmtDate(T.longestStreakEnd), title: `${T.longestStreak} days in a row: a squirrel moved in` })
+  }
+
+  // the owl keeps the hours: it comes out for a night-time peak
+  const h = T.peakHour
+  if (limbsBySize.length && (h >= 21 || h < 5)) {
+    const { b, i } = limbsBySize[Math.min(1, limbsBySize.length - 1)]
+    const [x, y] = along(b.xs, b.ys, 0.4)
+    add({ kind: 'owl', bx: x, by: y + 0.01, limb: b.limb, t: clampT(Math.max(b.ts[0] + 2, m.start + span * 0.55)), size: 1, kicker: `Busiest hour: ${fmtHour(h)}`, title: 'A night owl: most commits land after dark' })
+    void i
+  }
+
+  // the busiest week builds a nest, one egg for each day of it with commits
+  {
+    let best = -1
+    m.weeks.forEach((w, k) => { if (w.commits && (best < 0 || w.commits > m.weeks[best].commits)) best = k })
+    const shoot = best >= 0 ? m.branches.find((b) => b.kind === 2 && m.units[b.u0]?.week === best) : undefined
+    if (shoot) {
+      const [x, y] = along(shoot.xs, shoot.ys, 0.3)
+      const w = m.weeks[best]
+      add({ kind: 'nest', bx: x, by: y + 0.006, limb: shoot.limb, t: clampT(shoot.ts[1] + 0.5), size: 1, n: Math.max(1, Math.min(5, w.days)), kicker: w.len === 1 ? fmtDate(w.start) : `Week of ${fmtDate(w.start)}`, title: `The busiest ${w.len === 1 ? 'day' : 'week'}: ${fmtNum(w.commits)} commits, a nest`, quote: w.msgs[0] })
+    }
+  }
+
+  // ladybugs on the leaves of weeks with fixes, butterflies on weeks of new things
+  {
+    const leavesOf = new Map<number, number[]>()
+    m.leaves.forEach((l, i) => { if (!leavesOf.has(l.week)) leavesOf.set(l.week, []); leavesOf.get(l.week)!.push(i) })
+    const pick = (re: RegExp, max: number) => {
+      const hits: { k: number; msg: string }[] = []
+      m.weeks.forEach((w, k) => { const msg = w.msgs.find((s) => re.test(s)); if (msg && leavesOf.get(k)?.length) hits.push({ k, msg }) })
+      // spread through the year
+      const step = Math.max(1, hits.length / max)
+      const res: typeof hits = []
+      for (let i = 0; i < hits.length && res.length < max; i += step) res.push(hits[Math.floor(i)])
+      return res
+    }
+    for (const { k, msg } of pick(FIX, 8)) {
+      const list = leavesOf.get(k)!, l = m.leaves[list[Math.floor(r() * list.length)]]
+      const w = m.weeks[k]
+      add({ kind: 'ladybug', bx: l.bx + (r() - 0.5) * l.r * 0.8, by: l.by + l.r * 0.3, limb: l.limb, t: l.t + 1, size: 1, kicker: w.len === 1 ? fmtDate(w.start) : `Week of ${fmtDate(w.start)}`, title: 'A bug fixed', quote: msg })
+    }
+    for (const { k, msg } of pick(FEAT, 5)) {
+      const list = leavesOf.get(k)!, l = m.leaves[list[Math.floor(r() * list.length)]]
+      const w = m.weeks[k]
+      add({ kind: 'butterfly', bx: l.bx, by: l.by + l.r, limb: l.limb, t: l.t + 1.5, size: 1, kicker: w.len === 1 ? fmtDate(w.start) : `Week of ${fmtDate(w.start)}`, title: 'Something new', quote: msg })
+    }
+  }
+
+  // a hive for the commits written with AI agents
+  if (T.aiCommits > 0 && limbsBySize.length) {
+    const { b } = limbsBySize[0]
+    const [x, y] = along(b.xs, b.ys, 0.3)
+    const firstAi = data.repo?.msgs.filter((c) => c.ai).map((c) => c.date).sort()[0]
+    const t = clampT(Math.max(b.ts[Math.min(b.ts.length - 1, 3)] + 1, firstAi ? dayOfYear(firstAi.slice(0, 10)) : m.start + span * 0.35))
+    add({ kind: 'hive', bx: x, by: y - 0.012, limb: b.limb, t, size: 1, n: 3 + Math.min(4, Math.round(Math.log10(1 + T.aiCommits))), kicker: `${Math.round((100 * T.aiCommits) / Math.max(1, T.commits))}% of commits`, title: `${fmtNum(T.aiCommits)} commits made with AI agents: the hive` })
+  }
+
+  // a swing on the lowest limb for the longest rest
+  {
+    const low = m.branches.filter((b) => b.kind === 1).sort((a, b) => a.ys[0] - b.ys[0])[0]
+    const rest = [...m.gaps].sort((a, b) => b.len - a.len)[0]
+    if (low) {
+      const [x, y] = along(low.xs, low.ys, 0.5)
+      add({ kind: 'swing', bx: x, by: y, limb: low.limb, t: clampT(rest ? rest.t1 : low.ts[Math.min(low.ts.length - 1, 6)] + 3), size: 1, kicker: rest ? `${fmtDate(dateOf(data.year, rest.t0))} to ${fmtDate(dateOf(data.year, rest.t1 - 1))}` : 'No long rests', title: rest ? `The longest rest: ${rest.len} days off` : 'Not one week off all year. Have a swing.' })
+    }
+  }
+
+  // mushrooms come up after quiet stretches
+  m.gaps.slice(0, 5).forEach((g, i) => {
+    const side = i % 2 ? -1 : 1
+    add({ kind: 'mushroom', bx: trunkX(0) + side * (0.07 + 0.05 * i + r() * 0.03), by: 0, limb: -1, t: g.t1, size: 0.8 + r() * 0.5, kicker: `${fmtDate(dateOf(data.year, g.t0))} to ${fmtDate(dateOf(data.year, g.t1 - 1))}`, title: `${g.len} quiet days, and mushrooms after` })
+  })
+  return out
+}
+
+const dateOf = (year: number, d: number) => {
+  const t = new Date(Date.UTC(year, 0, 1) + (Math.floor(d) - 1) * 86400000)
+  return t.toISOString().slice(0, 10)
+}
+
+/** Where a critter is on day t, in tree space. */
+export function critterAt(m: TreeModel, c: Critter, t: number): [number, number] {
+  if (c.limb < 0) return [c.bx, c.by]
+  const L = m.limbs[c.limb], k = m.lam(c.limb, t)
+  return [L.ax + (c.bx - L.ax) * k, L.ay + (c.by - L.ay) * k]
+}
+
+/** The critter under a point in tree space, if any; `pxPerUnit` keeps tap targets finger-sized. */
+export function hitCritter(m: TreeModel, t: number, x: number, y: number, pxPerUnit: number) {
+  const min = 22 / Math.max(1, pxPerUnit)
+  let best: Critter | null = null, bd = Infinity
+  for (const c of m.critters) {
+    if (t < c.t) continue
+    const [cx, cy0] = critterAt(m, c, t)
+    const cy = cy0 + (c.kind === 'swing' ? -0.1 : c.kind === 'sign' || c.kind === 'mushroom' || c.kind === 'owl' ? 0.02 : 0)
+    const rad = Math.max(min, c.kind === 'sign' ? 0.06 : c.kind === 'swing' ? 0.05 : 0.025)
+    const d = Math.hypot(cx - x, cy - y)
+    if (d < rad && d < bd) { bd = d; best = c }
+  }
+  return best ? { kicker: best.kicker, title: best.title, quote: best.quote } : null
+}
+
+// ---------- sprites ----------
+
+const CELL = 128
+const KINDS = ['hole', 'squirrel', 'owl', 'ladybug', 'wing', 'nest', 'egg', 'seat', 'mushroom', 'hive', 'bee', 'mushroom2'] as const
+type Cell = (typeof KINDS)[number]
+let atlas: HTMLCanvasElement | null = null
+const cellOf = (k: Cell) => KINDS.indexOf(k)
+
+function paintAtlas() {
+  const c = document.createElement('canvas')
+  c.width = CELL * KINDS.length; c.height = CELL
+  const g = c.getContext('2d')!
+  const at = (k: Cell, f: () => void) => { g.save(); g.translate(cellOf(k) * CELL + CELL / 2, CELL / 2); f(); g.restore() }
+  const ell = (x: number, y: number, rx: number, ry: number, fill: string, rot = 0) => { g.fillStyle = fill; g.beginPath(); g.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2); g.fill() }
+
+  // a knothole: a ring of bark around a dark hollow
+  at('hole', () => { ell(0, 0, 40, 52, '#5b3f2a'); ell(0, 2, 33, 45, '#3c2819'); ell(0, 6, 27, 38, '#1a0f0a') })
+  // a squirrel peeking out, tail over its back
+  at('squirrel', () => {
+    ell(26, -10, 22, 34, '#b8642c', 0.5); ell(30, -16, 14, 24, '#d9894a', 0.5) // tail
+    ell(0, 22, 26, 24, '#c0703a') // shoulders
+    ell(0, 0, 24, 21, '#c97a40') // head
+    ell(-15, -19, 7, 11, '#a85c2a', -0.3); ell(15, -19, 7, 11, '#a85c2a', 0.3) // ears
+    ell(-15, -18, 3.5, 6, '#e8a8a0', -0.3); ell(15, -18, 3.5, 6, '#e8a8a0', 0.3)
+    ell(0, 9, 13, 10, '#f1d3ae') // muzzle
+    ell(-9, -2, 4.5, 5.5, '#1b120c'); ell(9, -2, 4.5, 5.5, '#1b120c')
+    ell(-7.5, -4, 1.6, 1.6, '#ffffff'); ell(10.5, -4, 1.6, 1.6, '#ffffff')
+    ell(0, 6, 3.6, 2.6, '#3a221a')
+    ell(-6, 26, 6, 5, '#f1d3ae'); ell(6, 26, 6, 5, '#f1d3ae') // paws on the rim
+  })
+  // an owl: round, big eyes, ear tufts
+  at('owl', () => {
+    ell(0, 10, 30, 40, '#7a5a3e')
+    ell(0, 18, 20, 28, '#c9a77c')
+    for (let i = 0; i < 6; i++) { g.strokeStyle = '#9a7a56'; g.lineWidth = 2; g.beginPath(); g.arc(-8 + (i % 3) * 8, 10 + Math.floor(i / 3) * 12, 4, 0.2, Math.PI - 0.2); g.stroke() }
+    g.fillStyle = '#5e4330'; g.beginPath(); g.moveTo(-26, -20); g.lineTo(-20, -44); g.lineTo(-8, -26); g.fill(); g.beginPath(); g.moveTo(26, -20); g.lineTo(20, -44); g.lineTo(8, -26); g.fill()
+    ell(0, -18, 28, 20, '#8a6646')
+    ell(-12, -18, 11, 11, '#f6ecd2'); ell(12, -18, 11, 11, '#f6ecd2')
+    ell(-12, -18, 6, 6, '#f0a92a'); ell(12, -18, 6, 6, '#f0a92a')
+    ell(-12, -18, 3.4, 3.4, '#140c08'); ell(12, -18, 3.4, 3.4, '#140c08')
+    g.fillStyle = '#e8a33a'; g.beginPath(); g.moveTo(-4, -10); g.lineTo(4, -10); g.lineTo(0, -2); g.fill()
+    ell(-9, 50, 6, 3, '#e8a33a'); ell(9, 50, 6, 3, '#e8a33a')
+  })
+  // a ladybug, seen from above
+  at('ladybug', () => {
+    ell(0, -30, 16, 13, '#1d1512')
+    ell(0, 6, 36, 40, '#d8312a'); ell(-10, -6, 14, 10, 'rgba(255,255,255,.22)', -0.4)
+    g.strokeStyle = '#1d1512'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, -30); g.lineTo(0, 46); g.stroke()
+    for (const [x, y, s] of [[-17, -6, 7], [17, -6, 7], [-20, 20, 6], [20, 20, 6], [-8, 34, 5], [8, 34, 5]]) ell(x, y, s, s, '#1d1512')
+    ell(-6, -34, 3, 3, '#ffffff'); ell(6, -34, 3, 3, '#ffffff')
+  })
+  // a butterfly wing pair (one side; mirrored and flapped when drawn)
+  at('wing', () => {
+    ell(26, -16, 30, 24, '#f39a3c', -0.5); ell(22, 22, 20, 16, '#f6b24a', 0.4)
+    ell(34, -22, 12, 9, '#fff1c8', -0.5); ell(26, 24, 7, 6, '#fff1c8')
+    g.strokeStyle = '#3a2416'; g.lineWidth = 3; g.beginPath(); g.ellipse(26, -16, 30, 24, -0.5, 0, Math.PI * 2); g.stroke()
+    g.beginPath(); g.ellipse(22, 22, 20, 16, 0.4, 0, Math.PI * 2); g.stroke()
+  })
+  // a nest: a woven bowl
+  at('nest', () => {
+    ell(0, 10, 54, 26, '#6e4a2c')
+    ell(0, 2, 44, 14, '#3b2717')
+    g.strokeStyle = '#9b7148'; g.lineWidth = 3
+    for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI; g.beginPath(); g.ellipse(0, 12, 50 - (i % 3) * 4, 18, (i % 2 ? 0.08 : -0.08), a * 0.2, Math.PI - a * 0.2); g.stroke() }
+    g.strokeStyle = '#b58a5a'; g.lineWidth = 2
+    for (let i = 0; i < 7; i++) { g.beginPath(); g.moveTo(-52 + i * 15, 8 + (i % 2) * 6); g.lineTo(-40 + i * 15, 22 - (i % 2) * 6); g.stroke() }
+  })
+  at('egg', () => { ell(0, 0, 22, 28, '#bfe3ea'); ell(-7, -9, 6, 9, 'rgba(255,255,255,.6)', -0.3); for (const [x, y] of [[6, 4], [-5, 12], [10, 15]]) ell(x, y, 2.4, 2, '#7fa6ad') })
+  // the swing's seat
+  at('seat', () => {
+    g.fillStyle = '#8a5a34'; g.fillRect(-56, -8, 112, 16)
+    g.fillStyle = '#a8744a'; g.fillRect(-56, -8, 112, 6)
+    g.fillStyle = '#5a3a22'; g.fillRect(-48, -12, 6, 24); g.fillRect(42, -12, 6, 24)
+  })
+  const shroom = (cap: string, dots: string) => () => {
+    g.fillStyle = '#efe4cf'; g.beginPath(); g.moveTo(-10, 50); g.quadraticCurveTo(-14, 10, -8, -4); g.lineTo(8, -4); g.quadraticCurveTo(14, 10, 10, 50); g.fill()
+    g.fillStyle = cap; g.beginPath(); g.moveTo(-44, 0); g.quadraticCurveTo(-40, -44, 0, -46); g.quadraticCurveTo(40, -44, 44, 0); g.quadraticCurveTo(0, 10, -44, 0); g.fill()
+    for (const [x, y, s] of [[-20, -18, 7], [8, -30, 6], [24, -12, 5], [-4, -10, 4]]) ell(x, y, s, s * 0.8, dots)
+  }
+  at('mushroom', shroom('#d2453a', '#fbefe0'))
+  at('mushroom2', shroom('#c98a3a', '#f6e2bf'))
+  // a hive hanging from its branch
+  at('hive', () => {
+    g.strokeStyle = '#5a3a22'; g.lineWidth = 4; g.beginPath(); g.moveTo(0, -56); g.lineTo(0, -40); g.stroke()
+    const bands = ['#e9b23f', '#d79a2c', '#e9b23f', '#d79a2c', '#e9b23f']
+    bands.forEach((c, i) => ell(0, -26 + i * 15, 26 + Math.sin((i / 4) * Math.PI) * 14, 11, c))
+    ell(0, 30, 9, 7, '#3a2410')
+    ell(-12, -24, 8, 5, 'rgba(255,255,255,.25)', -0.3)
+  })
+  at('bee', () => { ell(-6, -18, 14, 10, 'rgba(230,244,255,.85)', -0.5); ell(6, -18, 14, 10, 'rgba(230,244,255,.85)', 0.5); ell(0, 0, 24, 17, '#f2c230'); for (const x of [-8, 4]) { g.fillStyle = '#21160e'; g.fillRect(x, -17, 6, 34) } ell(22, 0, 8, 8, '#21160e') })
+  return c
+}
+
+const signs = new Map<string, HTMLCanvasElement>()
+function signSprite(text: string) {
+  let c = signs.get(text)
+  if (c) return c
+  c = document.createElement('canvas')
+  c.width = 256; c.height = 160
+  const g = c.getContext('2d')!
+  g.fillStyle = '#6a4528'; g.fillRect(120, 70, 16, 90)
+  g.fillStyle = '#9a6a40'; g.beginPath(); g.roundRect(14, 14, 228, 70, 10); g.fill()
+  g.fillStyle = '#b5834f'; g.beginPath(); g.roundRect(14, 14, 228, 24, 10); g.fill()
+  g.strokeStyle = '#5a3a22'; g.lineWidth = 4; g.beginPath(); g.roundRect(14, 14, 228, 70, 10); g.stroke()
+  g.fillStyle = '#3a2414'; g.textAlign = 'center'; g.textBaseline = 'middle'
+  let size = 34
+  g.font = `600 ${size}px Fraunces, Georgia, serif`
+  while (g.measureText(text).width > 206 && size > 14) { size -= 2; g.font = `600 ${size}px Fraunces, Georgia, serif` }
+  g.fillText(text, 128, 50)
+  signs.set(text, c)
+  return c
+}
+
+/** Draw the critters that sit in front of the wood (everything but the squirrel's hole, see drawKnots). */
+export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, unit: number, time: number, still: boolean, tinted: (c: HTMLCanvasElement) => CanvasImageSource, layer: 'trunk' | 'front') {
+  if (!m.critters.length) return
+  atlas ??= paintAtlas()
+  const A = tinted(atlas)
+  const stamp = (k: Cell, x: number, y: number, w: number, h = w, flip = false, alpha = 1) => {
+    if (alpha < 1) g.globalAlpha = alpha
+    if (flip) { g.save(); g.translate(x, y); g.scale(-1, 1); g.drawImage(A, cellOf(k) * CELL, 0, CELL, CELL, -w / 2, -h / 2, w, h); g.restore() }
+    else g.drawImage(A, cellOf(k) * CELL, 0, CELL, CELL, x - w / 2, y - h / 2, w, h)
+    if (alpha < 1) g.globalAlpha = 1
+  }
+  const u = unit // about a leaf's radius, in pixels
+  for (const c of m.critters) {
+    if (t < c.t) continue
+    const onTrunk = c.kind === 'squirrel' || c.kind === 'sign' || c.kind === 'mushroom'
+    if ((layer === 'trunk') !== onTrunk) continue
+    const age = t - c.t, pop = Math.min(1, age / 1.2), e = 1 - Math.pow(1 - pop, 3)
+    const [tx, ty] = critterAt(m, c, t)
+    const x = X(tx, ty), y = Y(ty)
+    const tm = still ? 0 : time
+    switch (c.kind) {
+      case 'sign': { const s = signSprite(c.title.length > 22 ? c.title.split(':')[0] : c.title); const w = u * 2.3; g.drawImage(s, x - w / 2, y - w * 0.6, w, w * 0.625); break }
+      case 'mushroom': stamp(c.seed < 0.5 ? 'mushroom' : 'mushroom2', x, y - u * 0.45 * c.size * e, u * 0.9 * c.size * e); break
+      case 'squirrel': {
+        stamp('hole', x, y, u * 0.95, u * 1.2)
+        // it ducks in and peeks out again
+        const peek = still ? 1 : Math.max(0, Math.min(1, 0.5 + 1.6 * Math.sin(tm * 0.6 + c.seed * 9)))
+        if (peek > 0.02) { g.save(); g.beginPath(); g.rect(x - u * 1.6, y - u * 2.2, u * 3.2, u * 2.2 + u * 0.2); g.clip(); stamp('squirrel', x + u * 0.1, y - u * 0.25 + (1 - peek * e) * u * 1.1, u * 1.5, u * 1.5, c.flip); g.restore() }
+        break
+      }
+      case 'owl': { const blink = !still && Math.sin(tm * 0.9 + c.seed * 7) > 0.985; stamp('owl', x, y - u * 0.75, u * 1.5 * e, u * 1.5 * e * (blink ? 0.96 : 1)); break }
+      case 'ladybug': { const a = still ? 0 : Math.sin(tm * 0.7 + c.seed * 20) * 0.08; stamp('ladybug', x + a * u, y, u * 0.42 * e); break }
+      case 'butterfly': {
+        const ph = tm * 0.8 + c.seed * 30
+        const bx = x + Math.sin(ph) * u * 1.6, by = y - u * 0.8 + Math.sin(ph * 2.3) * u * 0.6
+        const flap = still ? 0.8 : 0.25 + 0.75 * Math.abs(Math.sin(tm * 9 + c.seed * 5))
+        const w = u * 0.75 * e
+        g.save(); g.translate(bx, by); g.rotate(Math.sin(ph) * 0.3)
+        g.drawImage(A, cellOf('wing') * CELL, 0, CELL, CELL, 0, -w / 2, (w * flap) / 2, w)
+        g.scale(-1, 1); g.drawImage(A, cellOf('wing') * CELL, 0, CELL, CELL, 0, -w / 2, (w * flap) / 2, w)
+        g.restore()
+        g.fillStyle = '#3a2416'; g.fillRect(bx - 1, by - w * 0.25, 2, w * 0.5)
+        break
+      }
+      case 'nest': {
+        const w = u * 1.4 * e
+        for (let i = 0; i < c.n; i++) stamp('egg', x + (i - (c.n - 1) / 2) * w * 0.2, y - w * 0.16 - (i % 2) * w * 0.04, w * 0.24)
+        stamp('nest', x, y, w)
+        break
+      }
+      case 'hive': {
+        const w = u * 1.1 * e
+        stamp('hive', x, y + w * 0.35, w)
+        if (!still) for (let i = 0; i < c.n; i++) {
+          const ph = tm * (1.3 + i * 0.17) + i * 2.1 + c.seed * 10
+          stamp('bee', x + Math.cos(ph) * w * (0.6 + 0.15 * i), y + w * 0.4 + Math.sin(ph * 1.7) * w * 0.45, u * 0.22, u * 0.22, Math.cos(ph) > 0)
+        }
+        break
+      }
+      case 'swing': {
+        const len = u * 2.6 * e
+        const sw = still ? 0 : Math.sin(tm * 1.4 + c.seed * 6) * 0.18
+        const sx = x + Math.sin(sw) * len, sy = y + Math.cos(sw) * len
+        g.strokeStyle = 'rgba(120,96,70,.95)'; g.lineWidth = Math.max(1, u * 0.05)
+        g.beginPath(); g.moveTo(x - u * 0.38, y); g.lineTo(sx - u * 0.38, sy); g.moveTo(x + u * 0.38, y); g.lineTo(sx + u * 0.38, sy); g.stroke()
+        stamp('seat', sx, sy, u * 1.0, u * 1.0)
+        break
+      }
+    }
+  }
+}

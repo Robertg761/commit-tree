@@ -11,6 +11,7 @@
 import type { YearData } from '../data'
 import { MONTHS, fmtDate, fmtHour, fmtNum } from '../data'
 import { addDays, dayOfYear, runsAndGaps } from '../sim'
+import { placeCritters, type Critter } from './critters'
 
 export type Species = 'cherry' | 'oak' | 'willow' | 'evergreen' | 'sapling'
 
@@ -70,6 +71,8 @@ export interface TreeModel {
   /** Move the leaves, flowers, birds and fruit to where they are on day t (their x and y). */
   pose: (t: number) => void
   leaves: Leaf[]; flowers: Flower[]; birds: Bird[]; fruit: Fruit | null
+  /** The little lives in the tree (critters.ts). */
+  critters: Critter[]
   /** Leaves in painting order, back (shaded) to front (lit). */
   order: Leaf[]
   weeks: Week[]; gaps: Gap[]; start: number; end: number; height: number
@@ -607,10 +610,12 @@ export function buildTree(data: YearData): TreeModel {
   }
   pose(end + 1)
 
-  return {
-    branches, units, limbs, lam, pose, leaves, order, flowers, birds, fruit, weeks, gaps: winter, start, end, height: 1,
+  const model: TreeModel = {
+    branches, units, limbs, lam, pose, leaves, order, flowers, birds, fruit, critters: [], weeks, gaps: winter, start, end, height: 1,
     bounds: { minX, maxX, maxY }, scale, trunkAt: (t) => Math.min(zTop, zOf(t)), commitsBy, style: st, total, name, sapling,
   }
+  model.critters = placeCritters(model, data)
+  return model
 }
 
 function weekStart(d: string) { const day = new Date(d + 'T00:00:00Z').getUTCDay(); return addDays(d, -day) }

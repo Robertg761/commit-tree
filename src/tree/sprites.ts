@@ -188,26 +188,26 @@ function fast(c: HTMLCanvasElement): Sprite {
 }
 
 // tinted copies, made on demand and kept a while
-const tinted = new Map<string, HTMLCanvasElement>()
+const tintCache = new Map<string, HTMLCanvasElement>()
 export interface Tint { dim: number; snow: number }
 const q = (x: number, step: number) => Math.round(x / step) * step
 function tintOf(base: HTMLCanvasElement, key: string, tint: Tint) {
   const dim = q(tint.dim, 0.02), snow = q(tint.snow, 0.1)
   if (dim < 0.01 && snow < 0.05) return base
   const k = `${key}|${dim.toFixed(2)}|${snow.toFixed(1)}`
-  let c = tinted.get(k)
-  if (c) { tinted.delete(k); tinted.set(k, c); return c }
+  let c = tintCache.get(k)
+  if (c) { tintCache.delete(k); tintCache.set(k, c); return c }
   c = canvas(base.width, base.height)
   const g = c.getContext('2d')!
   g.drawImage(base, 0, 0)
   g.globalCompositeOperation = 'source-atop'
   if (snow > 0) { g.fillStyle = `rgba(232,239,250,${0.4 * snow})`; g.fillRect(0, 0, c.width, c.height) }
   if (dim > 0) { g.fillStyle = `rgba(36,28,58,${dim})`; g.fillRect(0, 0, c.width, c.height) }
-  tinted.set(k, c)
-  while (tinted.size > 48) {
-    const old = tinted.keys().next().value!
-    bitmaps.get(tinted.get(old)!)?.close()
-    tinted.delete(old)
+  tintCache.set(k, c)
+  while (tintCache.size > 48) {
+    const old = tintCache.keys().next().value!
+    bitmaps.get(tintCache.get(old)!)?.close()
+    tintCache.delete(old)
   }
   return c
 }
@@ -216,3 +216,5 @@ export const leaves = (fam: number, form: Form, tint: Tint) => fast(tintOf(leafA
 export const blossoms = (tint: Tint) => fast(tintOf(blossomAtlas(), 'blossom', tint))
 export const snowCaps = (tint: Tint) => fast(tintOf(snowAtlas(), 'snow', { dim: tint.dim, snow: 0 }))
 export const glow = () => fast(glowSprite())
+/** Any other atlas, dimmed for dusk like the leaves. */
+export const tinted = (base: HTMLCanvasElement, key: string, tint: Tint) => fast(tintOf(base, key, tint))

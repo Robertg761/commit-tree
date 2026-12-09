@@ -5,6 +5,7 @@ import type { TreeModel, Branch } from './model'
 import { FAM } from './model'
 import { drawBack, drawFront, drawGround, clamp01, hash, palette, mixc, rgb, type SceneOpts } from './scene'
 import * as SP from './sprites'
+import { drawCritters } from './critters'
 
 export interface View { s: number; x0: number; gy: number }
 
@@ -400,6 +401,10 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       g.restore()
     }
   }
+  // the squirrel's knothole and the things at the foot of the tree sit on the trunk, under the limbs in front
+  const unit = leafK * 0.035
+  const tintC = (c: HTMLCanvasElement) => SP.tinted(c, 'critters', tint)
+  drawCritters(g, m, t, X, Y, unit, time, still, tintC, 'trunk')
   paintWood(g, front, false)
 
   // two baby leaves at the tip, until the first real ones arrive
@@ -414,6 +419,8 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     if (L) composite(g, L, sway)
     leavesOf(g, 2, X, Y, leafK, time, L ? L.settled : -Infinity, t, screen)
   } else leavesOf(g, 2, X, Y, leafK, time, -Infinity, t, screen)
+
+  drawCritters(g, m, t, X, Y, unit, time, still, tintC, 'front')
 
   // flowers: releases
   {

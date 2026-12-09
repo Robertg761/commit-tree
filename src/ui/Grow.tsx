@@ -6,6 +6,8 @@ import { buildStory, type Scene } from '../story'
 import { buildRepoStory } from '../repo/story'
 import { buildTree, type TreeModel } from '../tree/model'
 import { boundsTimeline, drawTree, fitBox, snowAt, toPx, toTree, treeView, type DrawOpts, type View } from '../tree/draw'
+import { followTarget } from '../tree/camera'
+import { hitCritter } from '../tree/critters'
 import { drawBack, drawFront, drawGround, palette, type SceneOpts } from '../tree/scene'
 import { Governor, Meter, clear, fitCanvas, grainTile } from '../tree/stage'
 import { Fx } from '../tree/fx'
@@ -22,8 +24,10 @@ interface Tip { x: number; y: number; kicker: string; title: string; quote?: str
 const season = (t: number) => t < 59 ? ['❄', 'Winter'] : t < 151 ? ['🌱', 'Spring'] : t < 243 ? ['☀', 'Summer'] : t < 334 ? ['🍂', 'Autumn'] : ['✦', 'Winter']
 
 /** What's under the pointer: a bird, flower, the fruit, or a leaf, and the real thing behind it. */
-function hitTest(m: TreeModel, t: number, x: number, y: number, year: number): Omit<Tip, 'x' | 'y'> | null {
+function hitTest(m: TreeModel, t: number, x: number, y: number, year: number, pxPerUnit: number): Omit<Tip, 'x' | 'y'> | null {
   const near = (px: number, py: number, r: number) => (px - x) ** 2 + (py - y) ** 2 < r * r
+  const critter = hitCritter(m, t, x, y, pxPerUnit)
+  if (critter) return critter
   for (const b of m.birds) if (t >= b.t + 3 && near(b.x, b.y + 0.012, 0.035)) return { kicker: fmtDate(b.date), title: `${b.name} arrives` }
   if (m.fruit && t >= m.fruit.t && near(m.fruit.x, m.fruit.y, 0.04)) return { kicker: fmtDate(m.fruit.date), title: `The golden day: ${fmtNum(m.fruit.n)} commits` }
   for (const f of m.flowers) if (t >= f.t && near(f.x, f.y, 0.022)) return { kicker: fmtDate(f.date), title: `Released ${f.label}` }
@@ -68,7 +72,7 @@ export function Grow() {
   const frost = useRef<HTMLDivElement>(null)
   const barFill = useRef<HTMLElement>(null)
   const barSeed = useRef<HTMLElement>(null)
-  const st = useRef({ t: model.start, target: model.start, plant: 0, view: null as View | null, cam: null as View | null, lastDay: -1, endAt: 0, snowWas: 0, gust: 0, lastTarget: model.start, fx: new Fx(), shook: 0, finWas: false, v: 0 })
+  const st = useRef({ t: model.start, target: model.start, plant: 0, view: null as View | null, cam: null as View | null, camW: 0, camH: 0, lastDay: -1, endAt: 0, snowWas: 0, gust: 0, lastTarget: model.start, fx: new Fx(), shook: 0, finWas: false, v: 0 })
   const boundsAt = useMemo(() => boundsTimeline(model), [model])
   const [ended, setEnded] = useState(false)
   const [t, setT] = useState(model.start)
@@ -157,16 +161,13 @@ export function Grow() {
       // the camera follows the tree: close on the seed, pulling back as it grows, centred for the finale
       const wide = W > 900, fin = !!s.endAt && s.t >= model.end - 0.6
       if (fin !== s.finWas) { s.finWas = fin; setEnded(fin); if (fin) sfx.whoosh() }
-      const b = boundsAt(s.plant < 1 ? model.start : s.t)
-      const minH = 0.4 + 0.2 * Math.min(1, (s.t - model.start) / span)
-      const box = { minX: Math.min(b.minX, -minH * 0.5), maxX: Math.max(b.maxX, minH * 0.5), maxY: Math.max(b.maxY, minH) }
-      const target = fin ? fitBox(model.bounds, W, H, wide ? 0.86 : 0.8, wide ? 0.34 : 0.36)
-        : wide ? fitBox(box, W - 470, H, 0.86, 0.14) : fitBox(box, W, H, 0.8, 0.2)
-      // never zoom in more than about twice the finished view, so the sapling stays a sapling
+      // close on the growing part of the tree, climbing it through the year (camera.ts)
+      const tc = s.plant < 1 ? model.start : s.t
       const whole = wide ? fitBox(model.bounds, W - 470, H, 0.86, 0.14) : fitBox(model.bounds, W, H, 0.8, 0.2)
-      if (!fin && target.s > whole.s * 2.2) { const mid = wide ? (W - 470) / 2 : W / 2, c = (mid - target.x0) / target.s; target.s = whole.s * 2.2; target.x0 = mid - c * target.s }
-      if (!s.cam || s.cam.gy !== target.gy) s.cam = { ...target }
-      else { const k = Math.min(1, dt * (fin ? 1.2 : 2.2)); s.cam = { s: s.cam.s + (target.s - s.cam.s) * k, x0: s.cam.x0 + (target.x0 - s.cam.x0) * k, gy: target.gy } }
+      const target = fin ? fitBox(model.bounds, W, H, wide ? 0.86 : 0.8, wide ? 0.34 : 0.36)
+        : followTarget(model, tc, boundsAt(tc), W, H, wide, whole)
+      if (!s.cam || s.camW !== W || s.camH !== H) { s.cam = { ...target }; s.camW = W; s.camH = H }
+      else { const k = Math.min(1, dt * (fin ? 1.2 : 2.2)); s.cam = { s: s.cam.s + (target.s - s.cam.s) * k, x0: s.cam.x0 + (target.x0 - s.cam.x0) * k, gy: s.cam.gy + (target.gy - s.cam.gy) * k } }
       const v = s.cam
       s.view = treeView(model, s.t, v)
       s.fx.step(dt)
@@ -210,7 +211,7 @@ export function Grow() {
     if (!v) return
     const r = canvas.current!.getBoundingClientRect()
     const [x, y] = toTree(v, e.clientX - r.left, e.clientY - r.top)
-    const h = hitTest(model, st.current.t, x, y, data.year)
+    const h = hitTest(model, st.current.t, x, y, data.year, v.s)
     setTip(h ? { ...h, x: e.clientX - r.left, y: e.clientY - r.top } : null)
     // a tap on the tree shakes it, and a few leaves come loose
     if (e.type === 'pointerdown' && x > model.bounds.minX - 0.05 && x < model.bounds.maxX + 0.05 && y > 0 && y < model.bounds.maxY + 0.05) {
