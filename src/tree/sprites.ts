@@ -173,6 +173,20 @@ export function glowSprite() {
   return c
 }
 
+// Stamping from an ImageBitmap is cheaper than from a canvas: each atlas is converted once it's
+// painted, and the canvas serves until the bitmap is ready.
+const bitmaps = new WeakMap<HTMLCanvasElement, ImageBitmap | null>()
+export type Sprite = HTMLCanvasElement | ImageBitmap
+function fast(c: HTMLCanvasElement): Sprite {
+  const b = bitmaps.get(c)
+  if (b) return b
+  if (b === undefined && typeof createImageBitmap === 'function') {
+    bitmaps.set(c, null)
+    createImageBitmap(c).then((bm) => bitmaps.set(c, bm), () => {})
+  }
+  return c
+}
+
 // tinted copies, made on demand and kept a while
 const tinted = new Map<string, HTMLCanvasElement>()
 export interface Tint { dim: number; snow: number }
@@ -190,10 +204,15 @@ function tintOf(base: HTMLCanvasElement, key: string, tint: Tint) {
   if (snow > 0) { g.fillStyle = `rgba(232,239,250,${0.4 * snow})`; g.fillRect(0, 0, c.width, c.height) }
   if (dim > 0) { g.fillStyle = `rgba(36,28,58,${dim})`; g.fillRect(0, 0, c.width, c.height) }
   tinted.set(k, c)
-  while (tinted.size > 48) tinted.delete(tinted.keys().next().value!)
+  while (tinted.size > 48) {
+    const old = tinted.keys().next().value!
+    bitmaps.get(tinted.get(old)!)?.close()
+    tinted.delete(old)
+  }
   return c
 }
 
-export const leaves = (fam: number, form: Form, tint: Tint) => tintOf(leafAtlas(fam, form), `${fam}|${form}`, tint)
-export const blossoms = (tint: Tint) => tintOf(blossomAtlas(), 'blossom', tint)
-export const snowCaps = (tint: Tint) => tintOf(snowAtlas(), 'snow', { dim: tint.dim, snow: 0 })
+export const leaves = (fam: number, form: Form, tint: Tint) => fast(tintOf(leafAtlas(fam, form), `${fam}|${form}`, tint))
+export const blossoms = (tint: Tint) => fast(tintOf(blossomAtlas(), 'blossom', tint))
+export const snowCaps = (tint: Tint) => fast(tintOf(snowAtlas(), 'snow', { dim: tint.dim, snow: 0 }))
+export const glow = () => fast(glowSprite())
