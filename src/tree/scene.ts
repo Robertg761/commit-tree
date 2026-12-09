@@ -234,7 +234,9 @@ export function drawFront(g: CanvasRenderingContext2D, o: SceneOpts) {
   const dark = mixc(grass, [20, 40, 20], 0.35)
   g.lineCap = 'round'
   const bl = blades(W), hk = k * (1 - wx.snow * 0.6) * (1 - wx.dry * 0.18)
-  for (let b = 0; b < SHADES * 2; b++) {
+  // (once the camera has climbed off the ground there is no grass to draw)
+  const grounded = o.gy < H + 60 * k
+  for (let b = 0; grounded && b < SHADES * 2; b++) {
     g.strokeStyle = rgb(mixc(dark, grass, ((b % SHADES) + 0.5) / SHADES))
     g.lineWidth = b < SHADES ? 1.65 : 2.15
     g.beginPath()
@@ -247,7 +249,7 @@ export function drawFront(g: CanvasRenderingContext2D, o: SceneOpts) {
   }
   // wildflowers in spring and summer (they shrivel in a dry spell)
   const bloom = clamp01((t - 85) / 20) * clamp01((260 - t) / 25) * (1 - Math.max(wx.snow, wx.dry * 0.85))
-  if (bloom > 0) {
+  if (bloom > 0 && grounded) {
     const cols = ['#fff4f8', '#ffd84d', '#f6a6c8', '#c9b6ff', '#ffffff']
     const n = Math.floor(W / 22)
     // petals by colour, then all the hearts in one go
