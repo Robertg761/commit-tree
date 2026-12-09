@@ -46,6 +46,44 @@ export function placeCritters(m: TreeModel, data: YearData): Critter[] {
   const limbsBySize = m.branches.map((b, i) => ({ b, i })).filter(({ b }) => b.kind === 1).sort((a, b) => (b.b.u1 - b.b.u0) - (a.b.u1 - a.b.u0))
   const clampT = (t: number) => Math.max(m.start + 0.5, Math.min(m.end - 0.3, t))
 
+  // The camera is tight on the newest growth (camera.ts), so a critter that arrives far below it
+  // would arrive unseen. These find where the tree is growing on a day, and a seat there.
+  const posed = (bx: number, by: number, limb: number, t: number): [number, number] => {
+    if (limb < 0) return [bx, by]
+    const L = m.limbs[limb], k = m.lam(limb, t)
+    return [L.ax + (bx - L.ax) * k, L.ay + (by - L.ay) * k]
+  }
+  const win = Math.max(1, Math.min(20, span * 0.06))
+  /** How high the newest growth is on day t (tree space). */
+  const frontY = (t: number) => {
+    let sy = 0, w = 0, last: (typeof m.leaves)[number] | null = null
+    for (const l of m.leaves) {
+      if (l.t > t) continue
+      if (!last || l.t > last.t) last = l
+      if (l.t >= t - win) { sy += posed(l.bx, l.by, l.limb, t)[1]; w++ }
+    }
+    return w ? sy / w : last ? posed(last.bx, last.by, last.limb, t)[1] : m.trunkAt(t)
+  }
+  /** Is this spot near enough to the newest growth on day t to be in the frame? (drawn units) */
+  const inFrame = (bx: number, by: number, limb: number, t: number) => {
+    const d = (frontY(t) - posed(bx, by, limb, t)[1]) * m.scale(t)
+    return d < 0.12 && d > -0.07
+  }
+  const taken: { b: unknown; i: number }[] = []
+  /** A seat on the limb that is growing on day t, `f` of the way along what has grown of it. */
+  const seat = (t: number, f: number) => {
+    const limbs = m.branches.filter((b) => b.kind === 1)
+    const b = limbs.filter((l) => l.ts[0] <= t).sort((p, q) => q.ts[0] - p.ts[0])[0] ?? limbs[0]
+    if (!b) return null
+    let end = 0
+    while (end < b.ts.length - 1 && b.ts[end + 1] <= t) end++
+    let i = Math.max(1, Math.min(b.xs.length - 1, Math.round(end * f)))
+    // not on top of another critter
+    for (let tries = 0; tries < 4 && taken.some((s) => s.b === b && Math.abs(s.i - i) < 3); tries++) i = i + 3 <= Math.max(1, end) ? i + 3 : Math.max(1, i - 3)
+    taken.push({ b, i })
+    return { x: b.xs[i], y: b.ys[i], limb: b.limb, t: Math.max(t, b.ts[i] + 0.3) }
+  }
+
   // the sign at the foot of the tree, from the first day
   add({ kind: 'sign', bx: trunkX(0) + 0.2, by: 0, limb: -1, t: m.start - 1, size: 1, kicker: data.repo ? `Since ${fmtDate(data.repo.createdAt.slice(0, 10))}` : `${data.year}`, title: data.repo ? `${data.repo.fullName}` : `${who}: ${fmtNum(T.commits)} commits in ${data.year}` })
 
@@ -53,16 +91,17 @@ export function placeCritters(m: TreeModel, data: YearData): Critter[] {
   if (T.longestStreak >= 5 && T.longestStreakEnd) {
     const t = clampT(dayOfYear(T.longestStreakEnd) + 0.5)
     const y = Math.max(0.12, Math.min(m.trunkAt(t) * 0.75, m.trunkAt(m.end) * 0.45))
-    add({ kind: 'squirrel', bx: trunkX(y), by: y, limb: -1, t, size: 1, kicker: fmtDate(T.longestStreakEnd), title: `${T.longestStreak} days in a row: a squirrel moved in` })
+    // in a knothole while the bare trunk is still in the frame; later in the year, up on the limb that's growing
+    const s = inFrame(trunkX(y), y, -1, t) ? null : seat(t, 0.5)
+    add({ kind: 'squirrel', bx: s ? s.x : trunkX(y), by: s ? s.y : y, limb: s ? s.limb : -1, t: s ? clampT(s.t) : t, size: 1, kicker: fmtDate(T.longestStreakEnd), title: `${T.longestStreak} days in a row: a squirrel moved in` })
   }
 
   // the owl keeps the hours: it comes out for a night-time peak
   const h = T.peakHour
   if (limbsBySize.length && (h >= 21 || h < 5)) {
-    const { b, i } = limbsBySize[Math.min(1, limbsBySize.length - 1)]
-    const [x, y] = along(b.xs, b.ys, 0.4)
-    add({ kind: 'owl', bx: x, by: y + 0.01, limb: b.limb, t: clampT(Math.max(b.ts[0] + 2, m.start + span * 0.55)), size: 1, kicker: `Busiest hour: ${fmtHour(h)}`, title: 'A night owl: most commits land after dark' })
-    void i
+    // on the limb that's growing when it arrives, a little past halfway through the year
+    const s = seat(clampT(m.start + span * 0.55), 0.6)!
+    add({ kind: 'owl', bx: s.x, by: s.y + 0.01, limb: s.limb, t: clampT(s.t), size: 1, kicker: `Busiest hour: ${fmtHour(h)}`, title: 'A night owl: most commits land after dark' })
   }
 
   // the busiest week builds a nest, one egg for each day of it with commits
@@ -104,11 +143,10 @@ export function placeCritters(m: TreeModel, data: YearData): Critter[] {
 
   // a hive for the commits written with AI agents
   if (T.aiCommits > 0 && limbsBySize.length) {
-    const { b } = limbsBySize[0]
-    const [x, y] = along(b.xs, b.ys, 0.3)
+    // under the limb that's growing on the day of the first one (or a third of the way through the year)
     const firstAi = data.repo?.msgs.filter((c) => c.ai).map((c) => c.date).sort()[0]
-    const t = clampT(Math.max(b.ts[Math.min(b.ts.length - 1, 3)] + 1, firstAi ? dayOfYear(firstAi.slice(0, 10)) : m.start + span * 0.35))
-    add({ kind: 'hive', bx: x, by: y - 0.012, limb: b.limb, t, size: 1, n: 3 + Math.min(4, Math.round(Math.log10(1 + T.aiCommits))), kicker: `${Math.round((100 * T.aiCommits) / Math.max(1, T.commits))}% of commits`, title: `${fmtNum(T.aiCommits)} commits made with AI agents: the hive` })
+    const s = seat(clampT(firstAi ? dayOfYear(firstAi.slice(0, 10)) : m.start + span * 0.35), 0.45)!
+    add({ kind: 'hive', bx: s.x, by: s.y - 0.012, limb: s.limb, t: clampT(s.t), size: 1, n: 3 + Math.min(4, Math.round(Math.log10(1 + T.aiCommits))), kicker: `${Math.round((100 * T.aiCommits) / Math.max(1, T.commits))}% of commits`, title: `${fmtNum(T.aiCommits)} commits made with AI agents: the hive` })
   }
 
   // a swing on the lowest limb for the longest rest
@@ -117,7 +155,10 @@ export function placeCritters(m: TreeModel, data: YearData): Critter[] {
     const rest = [...m.gaps].sort((a, b) => b.len - a.len)[0]
     if (low) {
       const [x, y] = along(low.xs, low.ys, 0.5)
-      add({ kind: 'swing', bx: x, by: y, limb: low.limb, t: clampT(rest ? rest.t1 : low.ts[Math.min(low.ts.length - 1, 6)] + 3), size: 1, kicker: rest ? `${fmtDate(dateOf(data.year, rest.t0))} to ${fmtDate(dateOf(data.year, rest.t1 - 1))}` : 'No long rests', title: rest ? `The longest rest: ${rest.len} days off` : 'Not one week off all year. Have a swing.' })
+      const t = clampT(rest ? rest.t1 : low.ts[Math.min(low.ts.length - 1, 6)] + 3)
+      // on the lowest limb while that's in the frame; after a rest late in the year, on the limb that's growing
+      const s = inFrame(x, y, low.limb, t) ? null : seat(t, 0.4)
+      add({ kind: 'swing', bx: s ? s.x : x, by: s ? s.y : y, limb: s ? s.limb : low.limb, t: s ? clampT(s.t) : t, size: 1, kicker: rest ? `${fmtDate(dateOf(data.year, rest.t0))} to ${fmtDate(dateOf(data.year, rest.t1 - 1))}` : 'No long rests', title: rest ? `The longest rest: ${rest.len} days off` : 'Not one week off all year. Have a swing.' })
     }
   }
 
@@ -291,7 +332,7 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
   const u = unit // about a leaf's radius, in pixels
   for (const c of m.critters) {
     if (t < c.t) continue
-    const onTrunk = c.kind === 'squirrel' || c.kind === 'sign' || c.kind === 'mushroom'
+    const onTrunk = (c.kind === 'squirrel' && c.limb < 0) || c.kind === 'sign' || c.kind === 'mushroom'
     if ((layer === 'trunk') !== onTrunk) continue
     const age = t - c.t, pop = Math.min(1, age / 1.2), e = 1 - Math.pow(1 - pop, 3)
     const [tx, ty] = critterAt(m, c, t)
@@ -301,7 +342,8 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
       case 'sign': { const s = signSprite(c.title.length > 22 ? c.title.split(':')[0] : c.title); const w = u * 2.3; g.drawImage(s, x - w / 2, y - w * 0.6, w, w * 0.625); break }
       case 'mushroom': stamp(c.seed < 0.5 ? 'mushroom' : 'mushroom2', x, y - u * 0.45 * c.size * e, u * 0.9 * c.size * e); break
       case 'squirrel': {
-        stamp('hole', x, y, u * 0.95, u * 1.2)
+        // in its knothole in the trunk, or (later in the year) up on a limb, peeking over it
+        if (c.limb < 0) stamp('hole', x, y, u * 0.95, u * 1.2)
         // it ducks in and peeks out again
         const peek = still ? 1 : Math.max(0, Math.min(1, 0.5 + 1.6 * Math.sin(tm * 0.6 + c.seed * 9)))
         if (peek > 0.02) { g.save(); g.beginPath(); g.rect(x - u * 1.6, y - u * 2.2, u * 3.2, u * 2.2 + u * 0.2); g.clip(); stamp('squirrel', x + u * 0.1, y - u * 0.25 + (1 - peek * e) * u * 1.1, u * 1.5, u * 1.5, c.flip); g.restore() }
