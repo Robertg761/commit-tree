@@ -1,15 +1,14 @@
 # Desk Year
 
-**Hackyard Yard #8 · Wrapped.** Paste any public GitHub repo and play its year as a short, funny story game at a desk. You make the calls. The git log keeps the receipts.
+**Hackyard Yard #8 · Wrapped.** Paste any public GitHub repo and watch its year grow into a tree, one real day at a time.
 
 **Play it:** https://robertg761.github.io/desk-year/ · a repo link looks like `?repo=owner/name`
 
-1. **Paste a repo.** Any public GitHub repo, as a URL or `owner/name`. Or pick an example, or play Robert's whole 2026.
-2. **Six to eleven scenes from that repo's real year.** The first commit, the longest silence, the longest streak, a release spree, the busiest month, the biggest day with a real commit quoted, who committed, what hour they commit at, the AI co-authors, the words in the commit messages. A scene only plays if the repo really has that moment.
-3. **The ending.** Your choices decide which kind of developer you played the year as.
-4. **The card.** A 1080×1350 PNG with the repo's real numbers and your ending.
-
-No coding knowledge needed, and no reflexes either. It takes about three minutes.
+1. **Paste a repo.** Any public GitHub repo, as a URL or `owner/name`. Or pick an example, or grow Robert's whole 2026.
+2. **Plant the seed.** The year plays forward day by day. Each week of commits grows a branch (busier weeks grow bigger ones), commits are leaves, releases are flowers, people arriving for the first time are birds, the busiest day is a golden fruit, and a long quiet stretch brings snow and a bare trunk.
+3. **The big moments.** The growth stops at the year's real moments (the first commit, the longest silence, the longest streak, a release spree, the biggest day, the crew, the clock, the robots, the words) and tells you what happened. You keep it going.
+4. **Tap anything.** A leaf shows that week's commit count and a real commit message, a flower its release, a bird its arrival.
+5. **The card.** The finished tree, named from the data (a *Moonlit Cherry* commits late and releases often), on a 1080×1350 PNG.
 
 ## Any repo: how it works
 
@@ -29,7 +28,7 @@ The example repos are pre-baked in `public/examples/`, so they load instantly an
 npx tsx scripts/prebake.ts owner/repo [owner/repo ...]   # GITHUB_TOKEN optional
 ```
 
-`src/repo/transform.ts` turns the answers into the same data the story engine and the 3D room read, and `src/repo/story.ts` holds the scene templates. Every number in a scene is read from that data, and every scene has a guard, so a repo with no releases never gets a release scene.
+`src/repo/transform.ts` turns the answers into the year data, `src/tree/` grows the tree from it, and `src/repo/story.ts` holds the moment templates. Every number in a scene is read from that data, and every scene has a guard, so a repo with no releases never gets a release scene.
 
 ## Robert's year
 

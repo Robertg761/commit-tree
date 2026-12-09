@@ -14,16 +14,16 @@ export function Reveal() {
   useEffect(() => {
     const c = ref.current
     if (!c) return
-    drawCard(c, data, run)
+    drawCard(c, data)
     setUrl(c.toDataURL('image/png'))
     c.toBlob((b) => b && setFile(new File([b], `desk-year-${slug}.png`, { type: 'image/png' })), 'image/png')
   }, [data, run, slug])
   const canShareFile = !!file && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })
   return (
     <div className="reveal">
-      <canvas ref={ref} className="card" role="img" aria-label={`Desk Year ${data.year} share card: ${data.totals.commits} commits over ${data.totals.activeDays} days`} />
+      <canvas ref={ref} className="card" role="img" aria-label={`${run?.persona ?? 'Desk Year'} share card: ${data.totals.commits} commits over ${data.totals.activeDays} days`} />
       <div className="row center">
-        <button onClick={startRun}>Play it again</button>
+        <button onClick={startRun}>Grow it again</button>
         <button onClick={goHome}>Try another repo</button>
         {url && <a className="button primary" href={url} download={`desk-year-${slug}.png`}>Download card</a>}
         {canShareFile && <button onClick={() => navigator.share({ files: [file!], title: `Desk Year ${data.year}`, url: location.href }).catch(() => {})}>Share…</button>}

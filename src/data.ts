@@ -37,6 +37,8 @@ export interface RepoExtras {
   bigDayQuotes: string[]
   funniest: { msg: string; date: string }[]
   kinds: Record<ItemKind, number>
+  /** Quotable commit subjects we read, with their (UTC) date. */
+  msgs: { date: string; msg: string; ai: boolean }[]
 }
 
 export type ItemKind = 'fix' | 'feature' | 'chore' | 'plain'

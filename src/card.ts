@@ -1,92 +1,49 @@
 import type { YearData } from './data'
-import { MONTHS, fmtDate, fmtHour, fmtNum, persona } from './data'
-import type { RunResult } from './store'
+import { fmtDate, fmtNum } from './data'
+import { buildTree } from './tree/model'
+import { drawTree, fit } from './tree/draw'
 
 export const PLAY_URL = 'robertg761.github.io/desk-year'
 export const CARD_W = 1080, CARD_H = 1350
 
-const NOTE = ['#ffd866', '#ff9e64', '#a9dc76', '#78dce8', '#ab9df2', '#ff6188', '#fce566', '#7bd88f']
-
-/** Draws the shareable 1080x1350 card. Every stat on it is the real year; only the last line is the player's. */
-export function drawCard(canvas: HTMLCanvasElement, data: YearData, run: RunResult | null) {
+/** The shareable 1080x1350 card: the finished tree, its name, and the real numbers that grew it. */
+export function drawCard(canvas: HTMLCanvasElement, data: YearData) {
   canvas.width = CARD_W; canvas.height = CARD_H
   const g = canvas.getContext('2d')!
-  const t = data.totals
+  const t = data.totals, r = data.repo
+  const model = buildTree(data)
   const font = (w: number, s: number) => `${w} ${s}px ui-rounded, "SF Pro Rounded", "Nunito", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif`
-  const rr = (x: number, y: number, w: number, h: number, r: number) => { g.beginPath(); g.roundRect(x, y, w, h, r); g.fill() }
+  const rr = (x: number, y: number, w: number, h: number, rad: number) => { g.beginPath(); g.roundRect(x, y, w, h, rad); g.fill() }
 
-  // warm wall, desk along the bottom
-  const bg = g.createLinearGradient(0, 0, 0, CARD_H)
-  bg.addColorStop(0, '#fff3dc'); bg.addColorStop(1, '#ffd9a8')
-  g.fillStyle = bg; g.fillRect(0, 0, CARD_W, CARD_H)
-  g.fillStyle = '#b9825a'; g.fillRect(0, CARD_H - 150, CARD_W, 150)
-  g.fillStyle = '#9c6a45'; g.fillRect(0, CARD_H - 150, CARD_W, 14)
+  // the tree, full bleed, at the end of the year
+  const v = fit(model, CARD_W, CARD_H * 0.78, 0.94, 0.3)
+  drawTree(g, model, model.end + 3, CARD_W, CARD_H, v, { snow: false })
 
-  const P = 72
-  g.fillStyle = '#c2571f'; g.font = font(800, 30); g.fillText(`DESK YEAR ${data.year}`, P, 104)
-  const r = data.repo
-  g.fillStyle = '#7a6552'; g.font = font(600, 28); g.fillText(r ? `${r.fullName} · a year at the desk` : `@${data.owner} · a year in a developer's chair`, P, 146)
-  g.fillStyle = '#2b1d12'; g.font = font(900, 96); g.fillText(persona(t), P - 4, 262)
+  const P = 64
+  g.fillStyle = 'rgba(255,250,240,.9)'; rr(P - 20, 44, CARD_W - 2 * P + 40, 200, 28)
+  g.fillStyle = '#c2571f'; g.font = font(800, 28); g.fillText(`DESK YEAR ${data.year}`, P + 4, 92)
+  g.fillStyle = '#7a6552'; g.font = font(600, 26); g.textAlign = 'right'
+  g.fillText(r ? r.fullName : `@${data.owner} · ${t.reposTouched} public repos`, CARD_W - P - 4, 92); g.textAlign = 'left'
+  g.fillStyle = '#2b1d12'; g.font = font(900, model.name.title.length > 18 ? 70 : 84); g.fillText(model.name.title, P, 182)
+  g.fillStyle = '#7a6552'; g.font = font(700, 25); g.fillText(model.name.why.join('  ·  '), P + 4, 224)
 
-  // stat tiles
-  const aiPct = Math.round((t.aiCommits / Math.max(1, t.commits)) * 100)
+  // stats along the ground
+  const people = r ? r.people : data.shifts.length
   const stats: [string, string][] = [
-    [fmtNum(t.commits), 'commits'],
-    [String(t.activeDays), 'days at the desk'],
-    [`${t.longestStreak} days`, 'longest streak'],
-    [fmtHour(t.peakHour), r ? 'busiest hour, all time' : 'busiest hour'],
-    [MONTHS[t.peakMonth].slice(0, 3), `busiest month (${fmtNum(data.months[t.peakMonth])})`],
-    r ? (r.releases.length ? [fmtNum(r.releases.length), 'releases'] : [fmtNum(r.people), r.people === 1 ? 'committer' : 'committers']) : [`${aiPct}%`, 'signed by an AI agent'],
+    [fmtNum(t.commits), 'commits (leaves)'],
+    [String(t.activeDays), 'days of growth'],
+    [fmtNum(t.releases), t.releases === 1 ? 'release (flowers)' : 'releases (flowers)'],
+    [fmtNum(people), r ? (people === 1 ? 'bird (committer)' : 'birds (committers)') : 'birds (projects)'],
   ]
-  stats.forEach(([v, l], i) => {
-    const x = P + (i % 3) * 318, y = 316 + Math.floor(i / 3) * 172
-    g.fillStyle = '#fffaf0'; rr(x, y, 300, 152, 22)
-    g.fillStyle = '#2b1d12'; g.font = font(900, 58); g.fillText(v, x + 22, y + 76)
-    g.fillStyle = '#7a6552'; g.font = font(600, 23); g.fillText(l, x + 22, y + 118)
+  const y0 = CARD_H - 250, w = (CARD_W - 2 * P - 3 * 16) / 4
+  stats.forEach(([val, label], i) => {
+    const x = P + i * (w + 16)
+    g.fillStyle = 'rgba(255,250,240,.92)'; rr(x, y0, w, 120, 20)
+    g.fillStyle = '#2b1d12'; g.font = font(900, 50); g.fillText(val, x + 20, y0 + 62)
+    g.fillStyle = '#7a6552'; g.font = font(600, 20); g.fillText(label, x + 20, y0 + 98)
   })
-
-  // the wall calendar
-  const hx = P, hy = 700, s = 17.6
-  g.fillStyle = '#2b1d12'; rr(hx - 18, hy - 20, 53 * s + 33, 7 * s + 37, 18)
-  const start = Date.UTC(data.year, 0, 1), off = new Date(start).getUTCDay()
-  for (let d = 0; d < 365; d++) {
-    const key = new Date(start + d * 86400000).toISOString().slice(0, 10)
-    const n = data.days[key] || 0
-    const col = Math.floor((d + off) / 7), row = (d + off) % 7
-    const v = n ? Math.min(1, Math.log1p(n) / Math.log1p(120)) : 0
-    g.fillStyle = n ? `hsl(${42 - v * 14}, ${75 + v * 20}%, ${30 + v * 38}%)` : '#45362b'
-    g.beginPath(); g.roundRect(hx + col * s, hy + row * s, s - 3.5, s - 3.5, 3); g.fill()
-  }
-  g.fillStyle = '#c2571f'; g.font = font(700, 27)
-  g.fillText(`Biggest day ${fmtDate(t.biggestDay)}: ${t.biggestDayCount} commits.${t.releases ? ` ${t.releases} releases shipped.` : ''}`, P, 884)
-
-  // sticky notes: the year's projects
-  g.font = font(800, 24)
-  let nx = P, ny = 906
-  data.shifts.forEach((sh, i) => {
-    const label = sh.yard ? `${sh.name} · Yard #${sh.yard}` : sh.name
-    const w = g.measureText(label).width + 36
-    if (nx + w > CARD_W - P) { nx = P; ny += 60 }
-    g.save(); g.translate(nx + w / 2, ny + 26); g.rotate(((i * 37) % 7 - 3) * 0.012)
-    g.fillStyle = NOTE[i % NOTE.length]; rr(-w / 2, -26, w, 52, 8)
-    g.fillStyle = '#2b1d12'; g.textAlign = 'center'; g.fillText(label, 0, 9); g.textAlign = 'left'
-    g.restore()
-    nx += w + 14
-  })
-
-  // the player's line
-  const y0 = 1096
-  g.fillStyle = '#2b1d12'; rr(P, y0, CARD_W - P * 2, 96, 22)
-  g.fillStyle = '#fff3dc'; g.font = font(800, 36)
-  const outName = { energy: 'energy', coffee: 'coffee', morale: 'morale' }
-  g.fillText(!run ? 'Play the year yourself' : run.survived ? `Survived ${data.year} as ${run.persona}` : `Burned out ${fmtDate(run.outDate!)} (no ${outName[run.outMeter!]})`, P + 28, y0 + 60)
-  if (run) {
-    g.font = font(700, 24); g.fillStyle = '#e8a37c'; g.textAlign = 'right'
-    g.fillText(run.survived ? `⚡${run.meters.energy} ☕${run.meters.coffee} 🙂${run.meters.morale}` : run.persona, CARD_W - P - 28, y0 + 58)
-    g.textAlign = 'left'
-  }
-
-  g.fillStyle = '#fff3dc'; g.font = font(600, 22)
-  g.fillText(r ? `Real data: GitHub API, ${r.branch} branch of ${r.fullName}, merges not counted.` : `Real data: git history of ${t.reposTouched} public repos, Newfoundland time. Private repos excluded.`, P, CARD_H - 84)
-  g.fillText(`${r ? 'Play your repo' : 'Play it'}: ${PLAY_URL}  ·  Hackyard Yard #8 · Wrapped`, P, CARD_H - 48)
+  g.fillStyle = '#fff8e6'; g.font = font(700, 25)
+  g.fillText(`Golden fruit: ${fmtDate(t.biggestDay)}, ${fmtNum(t.biggestDayCount)} commits in one day. Longest streak: ${t.longestStreak} days.`, P, CARD_H - 92)
+  g.font = font(600, 21)
+  g.fillText(`${r ? `Real data from GitHub, ${r.branch} branch.` : 'Real data: public repos only.'}  Grow yours: ${PLAY_URL}`, P, CARD_H - 52)
 }

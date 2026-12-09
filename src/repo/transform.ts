@@ -120,6 +120,7 @@ export function buildRepoYear(raw: RawRepo): YearData {
     firstCommit: firstOfYear ? { msg: subject(firstOfYear.msg), date: firstOfYear.date.slice(0, 10), who: firstOfYear.login ?? firstOfYear.name } : null,
     bigDayQuotes: bigQuotes,
     funniest: readable.filter((c) => quotable(c) && WORDS[5][1].test(subject(c.msg))).map((c) => ({ msg: subject(c.msg), date: c.date.slice(0, 10) })).slice(0, 6),
+    msgs: readable.filter(quotable).map((c) => ({ date: c.date.slice(0, 10), msg: subject(c.msg), ai: isAi(c) })),
     kinds: readable.reduce((k, c) => (k[kindOf(subject(c.msg))]++, k), empty()),
   }
 

@@ -1,11 +1,9 @@
-import { Suspense, useEffect } from 'react'
-import { Canvas } from '@react-three/fiber'
-import { Room } from './scene/Room'
+import { useEffect } from 'react'
 import { useGame } from './store'
 import { parseRepo } from './repo/github'
 import { Home } from './ui/Home'
 import { Intro } from './ui/Intro'
-import { Story } from './ui/Story'
+import { Grow } from './ui/Grow'
 import { Reveal } from './ui/Reveal'
 
 export default function App() {
@@ -19,17 +17,15 @@ export default function App() {
     else if (q.get('play') === 'robert') useGame.getState().loadRobert()
   }, [])
   return (
-    <>
-      <Canvas camera={{ fov: 50, position: [0, 1.6, 2.6], near: 0.05, far: 50 }} dpr={[1, 2]}>
-        <Suspense fallback={null}><Room /></Suspense>
-      </Canvas>
-      <div className="overlay">
-        {phase === 'home' && <Home />}
-        {phase === 'loading' && <div className="panel center"><p className="loading">{step}…</p></div>}
-        {phase === 'intro' && <Intro />}
-        {phase === 'play' && <Story key={attempt} />}
-        {phase === 'reveal' && <Reveal />}
-      </div>
-    </>
+    <div className={`app ${phase}`}>
+      {phase === 'play' ? <Grow key={attempt} /> : (
+        <div className="overlay">
+          {phase === 'home' && <Home />}
+          {phase === 'loading' && <div className="panel center"><p className="loading">{step}…</p></div>}
+          {phase === 'intro' && <Intro />}
+          {phase === 'reveal' && <Reveal />}
+        </div>
+      )}
+    </div>
   )
 }
