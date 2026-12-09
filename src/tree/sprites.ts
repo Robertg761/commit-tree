@@ -3,11 +3,21 @@
 // drawImage and one fill, so the tree itself is just a few thousand drawImage stamps per frame.
 import { FAM } from './model'
 
-/** Sprite cell size in pixels, and the radius a clump is painted to inside it. */
+/** Sprite cell size in pixels, and the radius a clump is painted to inside it, at detail 1. */
 export const CELL = 84, CLUMP_R = 38
 export const SHADES = 5, VARIANTS = 4
 export const BLOSSOM_CELL = 64
 export type Form = 'broad' | 'needle' | 'weep'
+
+// Detail: every atlas is painted at K pixels per logical pixel (the paint code keeps its own
+// coordinates under g.scale(K)). The close camera stamps a clump 100 or more device pixels wide,
+// where the small cells would blur; the far views (the finale, the card) use detail 1.
+let K = 1
+export const detail = () => K
+export function setDetail(k: number) { K = k }
+/** The size of one cell in an atlas painted at the current detail, in atlas pixels. */
+export const cell = () => CELL * K
+export const blossomCell = () => BLOSSOM_CELL * K
 
 // hue, saturation, lightness of each leaf family (indexed by FAM)
 const FAMS: [number, number, number][] = []
@@ -34,9 +44,21 @@ function hueToward(a: number, b: number, f: number) {
 }
 const hsl = (h: number, s: number, l: number, a = 1) => `hsla(${h.toFixed(1)},${Math.max(0, Math.min(100, s)).toFixed(1)}%,${Math.max(0, Math.min(100, l)).toFixed(1)}%,${a})`
 
+// An atlas canvas is emptied once its bitmap is ready (the bitmap is what gets stamped), which
+// halves what the sprites hold. Its size is kept here.
+const dims = new WeakMap<HTMLCanvasElement, [number, number]>()
+const sizeOf = (c: HTMLCanvasElement): [number, number] => dims.get(c) ?? [c.width, c.height]
 function canvas(w: number, h: number) {
   const c = document.createElement('canvas'); c.width = w; c.height = h
+  dims.set(c, [w, h])
   return c
+}
+/** A canvas for an atlas of cols x rows cells at the current detail, ready to paint in detail-1 coordinates. */
+function atlasCanvas(cellSize: number, cols: number, rows: number) {
+  const c = canvas(cellSize * K * cols, cellSize * K * rows)
+  const g = c.getContext('2d')!
+  g.scale(K, K)
+  return [c, g] as const
 }
 
 /** One leaf: a pointed oval along angle a. */
@@ -106,11 +128,11 @@ function paintClump(g: CanvasRenderingContext2D, cx: number, cy: number, fam: nu
 const baseAtlas = new Map<string, HTMLCanvasElement>()
 /** Atlas for a leaf family: rows are shades (dark to light), columns are variants. */
 function leafAtlas(fam: number, form: Form) {
-  const key = `${fam}|${form}`
+  const key = `${fam}|${form}|${K}`
   let c = baseAtlas.get(key)
   if (c) return c
-  c = canvas(CELL * VARIANTS, CELL * SHADES)
-  const g = c.getContext('2d')!
+  const [cv, g] = atlasCanvas(CELL, VARIANTS, SHADES)
+  c = cv
   for (let s = 0; s < SHADES; s++) for (let v = 0; v < VARIANTS; v++) paintClump(g, v * CELL + CELL / 2, s * CELL + CELL / 2, fam, s, v, form)
   baseAtlas.set(key, c)
   return c
@@ -118,10 +140,10 @@ function leafAtlas(fam: number, form: Form) {
 
 /** Release blossoms: four kinds of five-petal flower. */
 function blossomAtlas() {
-  let c = baseAtlas.get('blossom')
+  let c = baseAtlas.get(`blossom|${K}`)
   if (c) return c
-  c = canvas(BLOSSOM_CELL * VARIANTS, BLOSSOM_CELL)
-  const g = c.getContext('2d')!
+  const [cv, g] = atlasCanvas(BLOSSOM_CELL, VARIANTS, 1)
+  c = cv
   const kinds: [string, string, string][] = [['#ffc6dc', '#ffe6f0', '#f28bb6'], ['#fff1f6', '#ffffff', '#f6b8d0'], ['#ff9fc5', '#ffd3e4', '#e0679a'], ['#ffd9e6', '#fff6f9', '#f4a3c2']]
   kinds.forEach(([petal, light, edge], v) => {
     const cx = v * BLOSSOM_CELL + BLOSSOM_CELL / 2, cy = BLOSSOM_CELL / 2, R = BLOSSOM_CELL * 0.4
@@ -137,16 +159,16 @@ function blossomAtlas() {
     for (let i = 0; i < 6; i++) { const a = rot + i; g.beginPath(); g.arc(cx + Math.cos(a) * R * 0.16, cy + Math.sin(a) * R * 0.16, R * 0.07, 0, Math.PI * 2); g.fill() }
     g.fillStyle = '#e08a2c'; g.beginPath(); g.arc(cx, cy, R * 0.1, 0, Math.PI * 2); g.fill()
   })
-  baseAtlas.set('blossom', c)
+  baseAtlas.set(`blossom|${K}`, c)
   return c
 }
 
 /** Snow resting on the top of a clump. */
 function snowAtlas() {
-  let c = baseAtlas.get('snow')
+  let c = baseAtlas.get(`snow|${K}`)
   if (c) return c
-  c = canvas(CELL * VARIANTS, CELL)
-  const g = c.getContext('2d')!
+  const [cv, g] = atlasCanvas(CELL, VARIANTS, 1)
+  c = cv
   for (let v = 0; v < VARIANTS; v++) {
     const r = rng(71 + v * 13)
     const cx = v * CELL + CELL / 2, cy = CELL / 2
@@ -156,7 +178,7 @@ function snowAtlas() {
       g.beginPath(); g.ellipse(x, y, CLUMP_R * (0.16 + r() * 0.14), CLUMP_R * (0.08 + r() * 0.06), (r() - 0.5) * 0.5, 0, Math.PI * 2); g.fill()
     }
   }
-  baseAtlas.set('snow', c)
+  baseAtlas.set(`snow|${K}`, c)
   return c
 }
 
@@ -182,13 +204,20 @@ function fast(c: HTMLCanvasElement): Sprite {
   if (b) return b
   if (b === undefined && typeof createImageBitmap === 'function') {
     bitmaps.set(c, null)
-    createImageBitmap(c).then((bm) => bitmaps.set(c, bm), () => {})
+    if (!dims.has(c)) dims.set(c, [c.width, c.height])
+    // the canvas has served its purpose once the bitmap exists: let its pixels go
+    createImageBitmap(c).then((bm) => { if (c.width) { bitmaps.set(c, bm); c.width = c.height = 0 } else bm.close() }, () => {})
   }
   return c
 }
 
 // tinted copies, made on demand and kept a while
 const tintCache = new Map<string, HTMLCanvasElement>()
+// They're kept by size, not by count: an atlas at detail 2.5 is six times one at detail 1. The
+// newest TINT_KEEP are never dropped, since one frame can use that many at once.
+const TINT_BYTES = 44e6, TINT_KEEP = 14
+let tintBytes = 0
+const bytesOf = (c: HTMLCanvasElement) => { const [w, h] = sizeOf(c); return w * h * 4 }
 export interface Tint { dim: number; snow: number }
 const q = (x: number, step: number) => Math.round(x / step) * step
 function tintOf(base: HTMLCanvasElement, key: string, tint: Tint) {
@@ -197,24 +226,28 @@ function tintOf(base: HTMLCanvasElement, key: string, tint: Tint) {
   const k = `${key}|${dim.toFixed(2)}|${snow.toFixed(1)}`
   let c = tintCache.get(k)
   if (c) { tintCache.delete(k); tintCache.set(k, c); return c }
-  c = canvas(base.width, base.height)
+  const [bw, bh] = sizeOf(base)
+  c = canvas(bw, bh)
   const g = c.getContext('2d')!
-  g.drawImage(base, 0, 0)
+  g.drawImage(fast(base), 0, 0)
   g.globalCompositeOperation = 'source-atop'
   if (snow > 0) { g.fillStyle = `rgba(232,239,250,${0.4 * snow})`; g.fillRect(0, 0, c.width, c.height) }
   if (dim > 0) { g.fillStyle = `rgba(36,28,58,${dim})`; g.fillRect(0, 0, c.width, c.height) }
   tintCache.set(k, c)
-  while (tintCache.size > 48) {
-    const old = tintCache.keys().next().value!
-    bitmaps.get(tintCache.get(old)!)?.close()
+  tintBytes += bytesOf(c)
+  while (tintCache.size > TINT_KEEP && tintBytes > TINT_BYTES) {
+    const old = tintCache.keys().next().value!, oc = tintCache.get(old)!
+    tintBytes -= bytesOf(oc)
+    bitmaps.get(oc)?.close(); bitmaps.delete(oc)
+    oc.width = oc.height = 0
     tintCache.delete(old)
   }
   return c
 }
 
-export const leaves = (fam: number, form: Form, tint: Tint) => fast(tintOf(leafAtlas(fam, form), `${fam}|${form}`, tint))
-export const blossoms = (tint: Tint) => fast(tintOf(blossomAtlas(), 'blossom', tint))
-export const snowCaps = (tint: Tint) => fast(tintOf(snowAtlas(), 'snow', { dim: tint.dim, snow: 0 }))
+export const leaves = (fam: number, form: Form, tint: Tint) => fast(tintOf(leafAtlas(fam, form), `${fam}|${form}|${K}`, tint))
+export const blossoms = (tint: Tint) => fast(tintOf(blossomAtlas(), `blossom|${K}`, tint))
+export const snowCaps = (tint: Tint) => fast(tintOf(snowAtlas(), `snow|${K}`, { dim: tint.dim, snow: 0 }))
 export const glow = () => fast(glowSprite())
 /** Any other atlas, dimmed for dusk like the leaves. */
 export const tinted = (base: HTMLCanvasElement, key: string, tint: Tint) => fast(tintOf(base, key, tint))

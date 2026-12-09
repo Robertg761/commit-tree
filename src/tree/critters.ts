@@ -159,15 +159,19 @@ export function hitCritter(m: TreeModel, t: number, x: number, y: number, pxPerU
 // ---------- sprites ----------
 
 const CELL = 128
+// The atlas is painted at 1 or 2 pixels per unit: 2 for the close camera (set by draw.ts each frame).
+let KC = 1
+export function setCritterDetail(k: number) { KC = k }
 const KINDS = ['hole', 'squirrel', 'owl', 'ladybug', 'wing', 'nest', 'egg', 'seat', 'mushroom', 'hive', 'bee', 'mushroom2'] as const
 type Cell = (typeof KINDS)[number]
-let atlas: HTMLCanvasElement | null = null
+const atlases = new Map<number, HTMLCanvasElement>()
 const cellOf = (k: Cell) => KINDS.indexOf(k)
 
 function paintAtlas() {
   const c = document.createElement('canvas')
-  c.width = CELL * KINDS.length; c.height = CELL
+  c.width = CELL * KC * KINDS.length; c.height = CELL * KC
   const g = c.getContext('2d')!
+  g.scale(KC, KC)
   const at = (k: Cell, f: () => void) => { g.save(); g.translate(cellOf(k) * CELL + CELL / 2, CELL / 2); f(); g.restore() }
   const ell = (x: number, y: number, rx: number, ry: number, fill: string, rot = 0) => { g.fillStyle = fill; g.beginPath(); g.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2); g.fill() }
 
@@ -251,11 +255,13 @@ function paintAtlas() {
 
 const signs = new Map<string, HTMLCanvasElement>()
 function signSprite(text: string) {
-  let c = signs.get(text)
+  const key = `${KC}|${text}`
+  let c = signs.get(key)
   if (c) return c
   c = document.createElement('canvas')
-  c.width = 256; c.height = 160
+  c.width = 256 * KC; c.height = 160 * KC
   const g = c.getContext('2d')!
+  g.scale(KC, KC)
   g.fillStyle = '#6a4528'; g.fillRect(120, 70, 16, 90)
   g.fillStyle = '#9a6a40'; g.beginPath(); g.roundRect(14, 14, 228, 70, 10); g.fill()
   g.fillStyle = '#b5834f'; g.beginPath(); g.roundRect(14, 14, 228, 24, 10); g.fill()
@@ -265,19 +271,21 @@ function signSprite(text: string) {
   g.font = `600 ${size}px Fraunces, Georgia, serif`
   while (g.measureText(text).width > 206 && size > 14) { size -= 2; g.font = `600 ${size}px Fraunces, Georgia, serif` }
   g.fillText(text, 128, 50)
-  signs.set(text, c)
+  signs.set(key, c)
   return c
 }
 
 /** Draw the critters that sit in front of the wood (everything but the squirrel's hole, see drawKnots). */
 export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, unit: number, time: number, still: boolean, tinted: (c: HTMLCanvasElement) => CanvasImageSource, layer: 'trunk' | 'front') {
   if (!m.critters.length) return
-  atlas ??= paintAtlas()
+  let atlas = atlases.get(KC)
+  if (!atlas) atlases.set(KC, (atlas = paintAtlas()))
   const A = tinted(atlas)
+  const C = CELL * KC // a cell in the atlas
   const stamp = (k: Cell, x: number, y: number, w: number, h = w, flip = false, alpha = 1) => {
     if (alpha < 1) g.globalAlpha = alpha
-    if (flip) { g.save(); g.translate(x, y); g.scale(-1, 1); g.drawImage(A, cellOf(k) * CELL, 0, CELL, CELL, -w / 2, -h / 2, w, h); g.restore() }
-    else g.drawImage(A, cellOf(k) * CELL, 0, CELL, CELL, x - w / 2, y - h / 2, w, h)
+    if (flip) { g.save(); g.translate(x, y); g.scale(-1, 1); g.drawImage(A, cellOf(k) * C, 0, C, C, -w / 2, -h / 2, w, h); g.restore() }
+    else g.drawImage(A, cellOf(k) * C, 0, C, C, x - w / 2, y - h / 2, w, h)
     if (alpha < 1) g.globalAlpha = 1
   }
   const u = unit // about a leaf's radius, in pixels
@@ -307,8 +315,8 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
         const flap = still ? 0.8 : 0.25 + 0.75 * Math.abs(Math.sin(tm * 9 + c.seed * 5))
         const w = u * 0.75 * e
         g.save(); g.translate(bx, by); g.rotate(Math.sin(ph) * 0.3)
-        g.drawImage(A, cellOf('wing') * CELL, 0, CELL, CELL, 0, -w / 2, (w * flap) / 2, w)
-        g.scale(-1, 1); g.drawImage(A, cellOf('wing') * CELL, 0, CELL, CELL, 0, -w / 2, (w * flap) / 2, w)
+        g.drawImage(A, cellOf('wing') * C, 0, C, C, 0, -w / 2, (w * flap) / 2, w)
+        g.scale(-1, 1); g.drawImage(A, cellOf('wing') * C, 0, C, C, 0, -w / 2, (w * flap) / 2, w)
         g.restore()
         g.fillStyle = '#3a2416'; g.fillRect(bx - 1, by - w * 0.25, 2, w * 0.5)
         break
