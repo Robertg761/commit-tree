@@ -24,7 +24,10 @@ export function fitBox(b: { minX: number; maxX: number; maxY: number }, W: numbe
 }
 
 // leaves and blossoms don't shrink with the tree as much as the wood does: a sapling's leaves are leaf-sized
-const LEAF_EXP = 0.3, WOOD_EXP = 0.45
+export const LEAF_EXP = 0.3
+const WOOD_EXP = 0.45
+/** The wind was tuned at about this many pixels per tree unit: closer than that, it sways no further in pixels. */
+const WIND_REF = 1100, FLUTTER_REF = 1700
 
 /** The view to use for tree-space positions on day t (hit tests, effects): the camera, scaled by how grown the tree is. */
 export function treeView(m: TreeModel, t: number, v: View): View {
@@ -191,7 +194,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   // wind: the higher up, the more it moves
   // (a dry spell is dead still: only a tap or the scroll stirs the tree)
   const gust = (0.6 + 0.4 * Math.sin(time * 0.45) + 0.25 * Math.sin(time * 1.3)) * (1 - wth.dry) + (o.gust ?? 0) * 3
-  const windA = still ? 0 : 0.0055 * gust
+  const windA = still ? 0 : 0.0055 * gust * Math.min(1, WIND_REF / S)
   const wph = time * 1.5
   const wx = (y: number) => windA * y * y * Math.sin(wph + y * 3.1)
   const X = (x: number, y: number) => v.x0 + (x + wx(y)) * S
@@ -214,23 +217,29 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   const popDur = popDurOf(m)
   let visible = 0
   for (const l of m.leaves) if (l.t <= t) visible++
-  const cache = !still && visible >= 400
+  // (close up a clump is big, and a few hundred stamped every frame is a lot of pixels: cache early)
+  const cache = !still && visible >= 80
   const turnQ = m.style.autumn.length ? Math.round(8.6 * clamp01((st - 258) / 62)) : 0
   const key = `${Math.round(dim / 0.04)}|${Math.round(snow * 3)}|${Math.round(sunR / 0.1)}|${turnQ}|${quality.toFixed(2)}|${detail}`
-  const kWant = [dev > 1.3 ? dev * 0.5 : dev, dev]
+  // the back of the crown is cached at half the screen's resolution on a dense screen, and at no
+  // more than three quarters once the governor has stepped down (it is shade behind the lit leaves)
+  const kWant = [dev > 1.3 ? dev * 0.5 : quality < 0.99 ? Math.min(dev, 0.75) : dev, dev]
   const need = [0, 1].map((i) => {
     const L = layers[i]
     if (!cache) return 0
     if (!L || L.m !== m || L.k !== kWant[i]) return 2
     if (L.key !== key && time - L.when > 0.5) return 1
-    if (t < L.settled - 0.02 || t - L.t > 6) return 1
+    // scrolled back: at once. Leaves ageing: within a few days of the year, but a fast scroll
+    // doesn't repaint for that more than three times a second
+    if (t < L.settled - 0.02 || (t - L.t > 6 && time - L.when > 0.3)) return 1
     if (Math.abs(S / L.S - 1) > 0.15 || L.overflow) return 1
-    if (L.clipped && Math.max(Math.abs(v.x0 - L.vx) / W, Math.abs(v.gy - L.gy) / H) > 0.2) return 1
+    if (L.open && !covers(L, S, v, W, H)) return 1
     for (let j = 0; j < m.limbs.length; j++) if (Math.abs(lamNow[j] - L.lam[j]) > 0.03) return 1
     return 0
   })
   const full = [need[0] === 2, need[1] === 2]
-  if (!full[0] && !full[1] && frameNo - lastFull >= 3) {
+  // one repaint at a time, and no more often than every third frame (every sixth when frames run long)
+  if (!full[0] && !full[1] && frameNo - lastFull >= (quality >= 0.99 ? 3 : 6)) {
     if (need[0] && need[1]) full[layers[0]!.frame <= layers[1]!.frame ? 0 : 1] = true
     else if (need[0] || need[1]) full[need[0] ? 0 : 1] = true
   }
@@ -581,8 +590,9 @@ function normal(i: number, n: number): [number, number] {
   return [-ty, tx]
 }
 
-/** Where leaves may go: off it they're skipped, and with mark set, one that doesn't fit sets over. */
-interface Box { x0: number; y0: number; x1: number; y1: number; mark: boolean; over: boolean }
+/** Where leaves may go: off it they're skipped, and with mark set, one that doesn't fit sets over,
+ *  unless it's off a side that was cut at the screen's edge on purpose (open: 1 left, 2 top, 4 right, 8 bottom). */
+interface Box { x0: number; y0: number; x1: number; y1: number; mark: boolean; over: boolean; open?: number }
 
 /** A cached layer of the crown: painted windless in screen pixels at one moment, drawn later. */
 interface Layer {
@@ -590,7 +600,9 @@ interface Layer {
   t: number; S: number; vx: number; gy: number; ox: number; oy: number; cw: number; ch: number; k: number
   /** Leaves that opened up to this time are in it. */
   settled: number
-  leafK: number; lam: Float32Array; when: number; frame: number; overflow: boolean; clipped: boolean
+  leafK: number; lam: Float32Array; when: number; frame: number; overflow: boolean
+  /** The sides where the crown runs on past the layer (close up, the layer only holds what's near the screen). */
+  open: number
   box: () => Box
 }
 const layers: (Layer | null)[] = [null, null]
@@ -611,8 +623,8 @@ function layerFor(i: number, m: TreeModel, t: number, key: string, S: number, v:
     if (py + r > y1) y1 = py + r
   }
   // close up, only what's on screen or near it
-  const cx0 = -W * 0.5, cy0 = -H * 0.5, cx1 = W * 1.5, cy1 = H * 1.5
-  const clipped = x0 < cx0 || y0 < cy0 || x1 > cx1 || y1 > cy1
+  const cx0 = -W * MARGIN_X, cy0 = -H * MARGIN_UP, cx1 = W * (1 + MARGIN_X), cy1 = H * (1 + MARGIN_DOWN)
+  const open = (x0 < cx0 ? 1 : 0) | (y0 < cy0 ? 2 : 0) | (x1 > cx1 ? 4 : 0) | (y1 > cy1 ? 8 : 0)
   x0 = Math.max(cx0, Math.floor(x0)); y0 = Math.max(cy0, Math.floor(y0)); x1 = Math.min(cx1, Math.ceil(x1)); y1 = Math.min(cy1, Math.ceil(y1))
   if (!(x1 > x0 && y1 > y0)) return null
   const cw = Math.ceil((x1 - x0) * k) + 1, ch = Math.ceil((y1 - y0) * k) + 1
@@ -621,8 +633,8 @@ function layerFor(i: number, m: TreeModel, t: number, key: string, S: number, v:
     const cv = document.createElement('canvas')
     const nl: Layer = {
       cv, g: cv.getContext('2d')!, m: null, key: '', t: 0, S: 1, vx: 0, gy: 0, ox: 0, oy: 0, cw: 0, ch: 0, k: 1,
-      settled: -Infinity, leafK: 1, lam: new Float32Array(16), when: 0, frame: 0, overflow: false, clipped: false,
-      box: () => ({ x0: nl.ox, y0: nl.oy, x1: nl.ox + nl.cw / nl.k, y1: nl.oy + nl.ch / nl.k, mark: true, over: false }),
+      settled: -Infinity, leafK: 1, lam: new Float32Array(16), when: 0, frame: 0, overflow: false, open: 0,
+      box: () => ({ x0: nl.ox, y0: nl.oy, x1: nl.ox + nl.cw / nl.k, y1: nl.oy + nl.ch / nl.k, mark: true, over: false, open: nl.open }),
     }
     L = layers[i] = nl
   }
@@ -632,8 +644,20 @@ function layerFor(i: number, m: TreeModel, t: number, key: string, S: number, v:
   g.setTransform(1, 0, 0, 1, 0, 0)
   g.clearRect(0, 0, Math.max(cw, L.cw) + 1, Math.max(ch, L.ch) + 1)
   g.setTransform(k, 0, 0, k, -x0 * k, -y0 * k)
-  Object.assign(L, { m, key, t, S, vx: v.x0, gy: v.gy, ox: x0, oy: y0, cw, ch, k, clipped })
+  Object.assign(L, { m, key, t, S, vx: v.x0, gy: v.gy, ox: x0, oy: y0, cw, ch, k, open })
   return L
+}
+/** How far past the screen a layer reaches when the crown is bigger than that (in screens): most
+ *  above, where the climb is headed. And how much must be left on a cut side before it is painted again. */
+const MARGIN_UP = 0.3, MARGIN_DOWN = 0.12, MARGIN_X = 0.14, MARGIN_MIN = 0.06
+
+/** Does a cut layer still reach past the screen's edges, where the camera is now? */
+function covers(L: Layer, S: number, v: View, W: number, H: number) {
+  const r = S / L.S
+  const x0 = v.x0 + (L.ox - L.vx) * r, y0 = v.gy + (L.oy - L.gy) * r
+  const x1 = x0 + (L.cw / L.k) * r, y1 = y0 + (L.ch / L.k) * r
+  const mx = W * MARGIN_MIN, my = H * MARGIN_MIN
+  return !((L.open & 1 && x0 > -mx) || (L.open & 2 && y0 > -my) || (L.open & 4 && x1 < W + mx) || (L.open & 8 && y1 < H + my))
 }
 
 /** Draw a cached layer where the tree is now (moved and scaled with the camera), leaning with the wind. */
@@ -644,6 +668,9 @@ function composite(g: CanvasRenderingContext2D, L: Layer, now: { S: number; x0: 
   // the wind bends the crown more the higher it is: a shear through the layer's top and bottom
   const y1 = dy, y2 = dy + dh
   const o1 = now.wx((now.gy - y1) / now.S) * now.S, o2 = now.wx((now.gy - y2) / now.S) * now.S
+  // (close up the layer spans little of the tree's height and the lean across it is a pixel or
+  // two: then it just slides, which is far cheaper to draw than a shear)
+  if (Math.abs(o2 - o1) < 2.5) { g.drawImage(L.cv, 0, 0, L.cw, L.ch, dx + (o1 + o2) / 2, dy, dw, dh); return }
   const c = (o2 - o1) / (y2 - y1 || 1)
   g.save()
   g.transform(1, 0, c, 1, o1 - c * y1, 0)
@@ -666,7 +693,7 @@ function drawLeaves(g: CanvasRenderingContext2D, m: TreeModel, t: number, st: nu
   const C = SP.cell(), span = SP.CELL / SP.CLUMP_R
   const atlases: (SP.Sprite | undefined)[] = []
   const caps = snow > 0.05 ? SP.snowCaps(tint) : null
-  const fl = still ? 0 : 0.0028
+  const fl = still ? 0 : 0.0028 * Math.min(1, FLUTTER_REF / leafK)
   const spark = Math.min(0.9, popDur * 0.6)
   for (const l of m.order) {
     if (l.t > to || l.t <= from) continue
@@ -682,8 +709,12 @@ function drawLeaves(g: CanvasRenderingContext2D, m: TreeModel, t: number, st: nu
     const flutter = fl * Math.sin(time * 2.3 + l.h1 * 40) * l.y
     const px = X(l.x + flutter, l.y), py = Y(l.y)
     const d = rr * span, h = d / 2
-    if (px + h < box.x0 || px - h > box.x1 || py + h < box.y0 || py - h > box.y1) { if (box.mark) box.over = true; continue }
-    if (box.mark && (px - h < box.x0 || px + h > box.x1 || py - h < box.y0 || py + h > box.y1)) box.over = true
+    if (box.mark) {
+      // a leaf that doesn't fit asks for a bigger layer, except past a side that's cut at the screen's edge
+      const o = box.open ?? 0
+      if ((px - h < box.x0 && !(o & 1)) || (py - h < box.y0 && !(o & 2)) || (px + h > box.x1 && !(o & 4)) || (py + h > box.y1 && !(o & 8))) box.over = true
+    }
+    if (px + h < box.x0 || px - h > box.x1 || py + h < box.y0 || py - h > box.y1) continue
     // fresh growth is lime, it darkens as it matures, and turns in autumn
     let fam = style.greens[Math.floor(l.h1 * style.greens.length)]
     if (age < 9 && style.kind !== 'evergreen') fam = age < 4 ? FAM.lime : (l.h1 < 0.5 ? FAM.lime : fam)

@@ -1,90 +1,154 @@
-// The camera during the year: close on the tree, on the part that's growing, so it climbs the
-// trunk as the tree grows up and you see the leaves, birds and critters arrive. The finale pulls
-// back to the whole tree (Grow.tsx).
+// The camera during the year: tight on the tree, like a climbing game. Leaf clumps stay the same
+// size on screen all year, so the young tree is seen whole and close, and as it grows it outgrows
+// the frame: the ground sinks away and the camera climbs with the newest growth, a little head room
+// above it for whatever comes next. Only the finale pulls back to show the whole tree (Grow.tsx).
 import type { TreeModel } from './model'
-import type { View } from './draw'
+import { LEAF_EXP, boundsTimeline, clumpR, fitBox, type View } from './draw'
 
-const fronts = new WeakMap<TreeModel, (t: number) => [number, number]>()
-const leafRs = new WeakMap<TreeModel, number>()
-/** typical leaf clump radius in tree units: small repos have big clumps */
-const leafR = (m: TreeModel) => {
-  let r = leafRs.get(m)
-  if (r === undefined) {
-    const rs = m.leaves.map((l) => l.r).sort((a, b) => a - b)
-    r = rs.length ? rs[rs.length >> 1] : 0.05
-    leafRs.set(m, r)
-  }
-  return r
+/** How much of the finished tree's height and width the frame holds at the end of the year. */
+const SEE_H = 0.32, SEE_W = 0.3
+/** Where the newest growth sits, from the top of the screen; and how low it may be pushed to keep the crown's top in frame. */
+const FRONT = 0.42, FRONT_LOW = 0.62, HEAD = 0.07
+/** How much closer the camera is on a young tree: the zoom goes with the tree's growth to minus this power. */
+const CLOSER = 0.45
+/** The story cards' column on a wide screen: the tree is centred in what's left. */
+const CARDS = 470
+
+/** What a tree does over its year, by day, whatever the screen: where it is growing, and how tall it stands. */
+interface Track {
+  n: number
+  /** How grown the tree is (model.scale). */
+  G: Float32Array
+  /** The newest growth, in tree space: smoothed, and never lower than it has been. */
+  fx: Float32Array; fy: Float32Array
+  /** The trunk's x at that height, in tree space. */
+  tx: Float32Array
+  /** The top of the crown, in drawn units (tree space times G). */
+  top: Float32Array
 }
+const tracks = new WeakMap<TreeModel, Track>()
 
-/** Where the newest growth is on each day, in tree space (before the tree's growth scale), smoothed. */
-function growthFront(m: TreeModel) {
-  let f = fronts.get(m)
-  if (f) return f
-  const n = Math.max(1, Math.ceil(m.end - m.start) + 3)
-  const fx = new Float32Array(n), fy = new Float32Array(n)
+function trackOf(m: TreeModel): Track {
+  let k = tracks.get(m)
+  if (k) return k
+  const n = Math.max(2, Math.ceil(m.end - m.start) + 3)
+  const G = new Float32Array(n), fx = new Float32Array(n), fy = new Float32Array(n), tx = new Float32Array(n), top = new Float32Array(n)
   const trunk = m.branches[0]
   const trunkX = (y: number) => {
-    for (let i = 1; i < trunk.ys.length; i++) if (trunk.ys[i] >= y) return trunk.xs[i]
+    for (let i = 1; i < trunk.ys.length; i++) if (trunk.ys[i] >= y) { const f = (y - trunk.ys[i - 1]) / Math.max(1e-6, trunk.ys[i] - trunk.ys[i - 1]); return trunk.xs[i - 1] + (trunk.xs[i] - trunk.xs[i - 1]) * f }
     return trunk.xs[trunk.xs.length - 1]
   }
-  const win = Math.max(1, Math.min(20, (m.end - m.start) * 0.06))
+  const span = m.end - m.start
+  // the newest growth is the leaves that opened in the last few weeks (days, in a short year)
+  const win = Math.max(1, Math.min(20, span * 0.06))
   const lam = new Float32Array(m.limbs.length)
+  const boundsAt = boundsTimeline(m)
+  let have = false
   for (let d = 0; d < n; d++) {
     const t = m.start + d
+    G[d] = m.scale(t)
+    top[d] = boundsAt(t).maxY
     for (let i = 0; i < lam.length; i++) lam[i] = m.lam(i, t)
     let sx = 0, sy = 0, w = 0
     for (const l of m.leaves) {
       if (l.t > t || l.t < t - win) continue
       let x = l.bx, y = l.by
-      if (l.limb >= 0) { const L = m.limbs[l.limb], k = lam[l.limb]; x = L.ax + (x - L.ax) * k; y = L.ay + (y - L.ay) * k }
-      sx += x; sy += y; w++
+      if (l.limb >= 0) { const L = m.limbs[l.limb], q = lam[l.limb]; x = L.ax + (x - L.ax) * q; y = L.ay + (y - L.ay) * q }
+      // the newest of them count for more
+      const a = 1 - 0.6 * (t - l.t) / win
+      sx += x * a; sy += y * a; w += a
     }
-    // with nothing new, look at the top of the trunk
-    const top = m.trunkAt(t)
-    const tx = trunkX(top)
-    fx[d] = w ? sx / w : tx
-    fy[d] = w ? 0.7 * (sy / w) + 0.3 * top : top
+    if (w) { fx[d] = sx / w; fy[d] = sy / w; have = true }
+    // in a quiet stretch nothing grows: stay where the last growth was
+    else if (have) { fx[d] = fx[d - 1]; fy[d] = fy[d - 1] }
+    // before the first leaf: the tip of the sapling
+    else { const y = m.trunkAt(t); fx[d] = trunkX(y); fy[d] = y }
   }
-  // smooth it, so the camera drifts rather than jumps between busy weeks
-  const k = Math.max(1, Math.round(win * 0.6))
-  const sm = (a: Float32Array) => {
+  // smooth it, so the camera drifts between busy weeks instead of jumping
+  const r = Math.max(1, Math.round(win * 0.6))
+  const smooth = (a: Float32Array, r: number) => {
     const o = new Float32Array(n)
-    for (let d = 0; d < n; d++) { let s = 0, c = 0; for (let j = Math.max(0, d - k); j <= Math.min(n - 1, d + k); j++) { s += a[j]; c++ } o[d] = s / c }
+    for (let d = 0; d < n; d++) { let s = 0, c = 0; for (let j = Math.max(0, d - r); j <= Math.min(n - 1, d + r); j++) { s += a[j]; c++ } o[d] = s / c }
     return o
   }
-  const gx = sm(fx), gy = sm(fy)
-  // the camera never climbs back down while the tree grows
-  for (let d = 1; d < n; d++) gy[d] = Math.max(gy[d], gy[d - 1] * 0.995)
-  f = (t: number) => {
-    const p = Math.max(0, Math.min(n - 1.001, t - m.start)), i = Math.floor(p), u = p - i
-    return [gx[i] + (gx[i + 1] - gx[i]) * u, gy[i] + (gy[i + 1] - gy[i]) * u]
-  }
-  fronts.set(m, f)
-  return f
+  const sx = smooth(fx, r), sy = smooth(fy, r), st = smooth(top, Math.max(1, r >> 1))
+  // a climb only goes up
+  for (let d = 1; d < n; d++) { if (sy[d] < sy[d - 1]) sy[d] = sy[d - 1]; if (st[d] < st[d - 1]) st[d] = st[d - 1] }
+  for (let d = 0; d < n; d++) tx[d] = trunkX(sy[d])
+  k = { n, G, fx: sx, fy: sy, tx, top: st }
+  tracks.set(m, k)
+  return k
 }
 
-/**
- * Where the camera wants to be on day t. `box` is how big the tree is now in drawn units
- * (boundsTimeline), `whole` the view of the finished tree, which caps how close it gets.
- */
-export function followTarget(m: TreeModel, t: number, box: { minX: number; maxX: number; maxY: number }, W: number, H: number, wide: boolean, whole: View): View {
-  const G = m.scale(t)
-  const [fxT, fyT] = growthFront(m)(t)
-  const fx = fxT * G, fy = fyT * G
-  const h = Math.max(0.05, box.maxY)
-  // how much of the tree to show: all of a young tree, about half of a grown one
-  const vis = Math.max(0.3, Math.min(h * 1.25, Math.max(h * 0.64, 0.42)))
-  const Wv = wide ? W - 470 : W
+/** The widest a leaf clump is drawn, as a radius in CSS pixels: about a ninth of the screen, so a
+ *  small repo's few big clumps don't fill a phone. */
+const leafCap = (Wv: number, H: number) => Math.max(40, Math.min(64, 0.11 * Math.min(Wv, H)))
+
+interface Path { W: number; H: number; wide: boolean; s: Float32Array; x0: Float32Array; gy: Float32Array }
+const paths = new WeakMap<TreeModel, Path>()
+
+/** The camera for every day of the year on this screen. */
+function pathOf(m: TreeModel, W: number, H: number, wide: boolean): Path {
+  let p = paths.get(m)
+  if (p && p.W === W && p.H === H && p.wide === wide) return p
+  const k = trackOf(m), n = k.n
+  const Wv = wide ? W - CARDS : W
   const ground = wide ? 0.86 : 0.8
-  let s = Math.min((H * 0.8) / vis, (Wv * 1.15) / vis)
-  s = Math.min(s, whole.s * 2.8)
-  // never so close that a leaf clump radius passes ~34 px: big clumps blur, and a small tree reads better whole
-  s = Math.max(whole.s, Math.min(s, 34 / (leafR(m) * Math.pow(G, 0.3))))
-  // the growing part a little above the middle; the ground stays at the bottom until the camera climbs past it
-  let gy = Math.max(H * 0.45 + fy * s, H * ground)
-  // keep the crown's top in frame too, as long as the growing part stays well on screen
-  gy = Math.max(gy, Math.min(H * 0.08 + box.maxY * s, H * 0.82 + fy * s))
-  const cx = 0.6 * fx + 0.4 * ((box.minX + box.maxX) / 2)
-  return { s, x0: Wv / 2 - cx * s, gy }
+  const far = wide ? fitBox(m.bounds, Wv, H, 0.86, 0.14) : fitBox(m.bounds, W, H, 0.8, 0.2)
+  // the zoom at the end of the year: a third of the tree's height, or as much of its width as a
+  // narrow screen needs, and never so close that a leaf clump passes the cap
+  const treeH = Math.max(0.2, m.bounds.maxY), treeW = Math.max(0.2, m.bounds.maxX - m.bounds.minX)
+  const s1 = Math.max(far.s, Math.min(H / (SEE_H * treeH), Wv / (SEE_W * treeW), leafCap(Wv, H) / clumpR(m)))
+  // a narrow screen leans further toward the side that's growing: there is less room beside the trunk
+  const lean = wide ? 0.5 : 0.8
+  const s = new Float32Array(n), x0 = new Float32Array(n), gy = new Float32Array(n)
+  for (let d = 0; d < n; d++) {
+    const G = k.G[d]
+    // A young tree is seen closer. Leaves are drawn at G^LEAF_EXP of their size, so this much
+    // keeps them nearly the same on screen all year (a little bigger on the sapling), while the
+    // wood and the distances between things grow through the frame.
+    const z = s1 * Math.pow(G, -CLOSER)
+    s[d] = z
+    const front = k.fy[d] * G * z, top = k.top[d] * z
+    // the ground stays at the bottom until the newest growth climbs past its place on screen
+    let g = Math.max(H * ground, H * FRONT + front)
+    // keep the crown's top in frame too, as long as the newest growth stays well on screen
+    g = Math.max(g, Math.min(H * HEAD + top, H * FRONT_LOW + front))
+    gy[d] = d && g < gy[d - 1] ? gy[d - 1] : g
+    // tight on the trunk, swaying toward the growth, the trunk never far from the middle
+    const off = Math.max(-0.3 * Wv, Math.min(0.3 * Wv, lean * (k.fx[d] - k.tx[d]) * G * z))
+    x0[d] = Wv / 2 - k.tx[d] * G * z - off
+  }
+  p = { W, H, wide, s, x0, gy }
+  paths.set(m, p)
+  return p
+}
+
+/** Where the camera wants to be on day t of the climb. */
+export function climbView(m: TreeModel, t: number, W: number, H: number, wide: boolean): View {
+  const p = pathOf(m, W, H, wide), n = p.s.length
+  const q = Math.max(0, Math.min(n - 1.001, t - m.start)), i = Math.floor(q), u = q - i
+  return { s: p.s[i] + (p.s[i + 1] - p.s[i]) * u, x0: p.x0[i] + (p.x0[i + 1] - p.x0[i]) * u, gy: p.gy[i] + (p.gy[i + 1] - p.gy[i]) * u }
+}
+
+/** The whole tree, centred under the title: the view the finale pulls back to. */
+export function finaleView(m: TreeModel, W: number, H: number, wide: boolean): View {
+  return fitBox(m.bounds, W, H, wide ? 0.86 : 0.8, wide ? 0.34 : 0.36)
+}
+
+/** A view part of the way (e, 0..1) from a to b, as one zoom about a fixed point of the screen. */
+export function zoomBetween(a: View, b: View, e: number, W: number, H: number): View {
+  const s = a.s * Math.pow(b.s / a.s, e)
+  // the middle of the screen, in drawn units, for each view
+  const ax = (W / 2 - a.x0) / a.s, ay = (a.gy - H / 2) / a.s, bx = (W / 2 - b.x0) / b.s, by = (b.gy - H / 2) / b.s
+  const d = 1 / b.s - 1 / a.s
+  const w = Math.abs(d) < 1e-9 ? e : (1 / s - 1 / a.s) / d
+  const cx = ax + (bx - ax) * w, cy = ay + (by - ay) * w
+  return { s, x0: W / 2 - cx * s, gy: H / 2 + cy * s }
+}
+
+/** How big a typical leaf clump is on screen on day t, as a radius in CSS pixels. `cam` is the
+ *  camera's view (before treeView). Effects and weather size themselves by it. */
+export function leafPx(m: TreeModel, t: number, cam: View) {
+  return clumpR(m) * cam.s * Math.pow(m.scale(t), LEAF_EXP)
 }
