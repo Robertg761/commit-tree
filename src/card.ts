@@ -45,5 +45,5 @@ export function drawCard(canvas: HTMLCanvasElement, data: YearData) {
   g.fillStyle = '#fff8e6'; g.font = font(700, 25)
   g.fillText(`Golden fruit: ${fmtDate(t.biggestDay)}, ${fmtNum(t.biggestDayCount)} commits in one day. Longest streak: ${t.longestStreak} days.`, P, CARD_H - 92)
   g.font = font(600, 21)
-  g.fillText(`${r ? `Real data from GitHub, ${r.branch} branch.` : 'Real data: public repos only.'}  Grow yours: ${PLAY_URL}`, P, CARD_H - 52)
+  g.fillText(`${r ? `Real data from GitHub: ${r.branch} branch only, merges not counted.` : 'Real data: public repos only.'}  Grow yours: ${PLAY_URL}`, P, CARD_H - 52)
 }

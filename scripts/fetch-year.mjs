@@ -13,6 +13,10 @@ const TZ = 'America/St_Johns';
 // 'Robert G' and 'robertg761' are the same account under other git configs (same email).
 const HUMAN = new Set(['Robertg761', 'Robert G', 'robertg761']);
 const AI = new Set(['Claude', 'Your Name', 'Codex']);
+// AI-assisted also means an AI credited in the message (same rule as pasted repos, src/repo/transform.ts).
+const AI_TRAIL = /^(co-authored-by|generated-by|assisted-by):[^\n]*\b(claude|copilot|codex|cursor|devin|gemini|aider|openhands|jules|chatgpt|gpt-\d)/im;
+const AI_FOOT = /generated with \[?claude code|🤖 generated with|claude-session: https/i;
+const RS = '\x1e';
 
 // Public, non-fork repos (checked against GitHub visibility on Dec 7 2026).
 const REPOS = [
@@ -62,16 +66,18 @@ const tagsByRepo = {};
 for (const repo of REPOS) {
   const dir = ensure(repo);
   const seen = new Set();
-  const out = git(['-C', dir, 'log', '--all', `--since=${YEAR - 1}-12-31`, `--format=%H${SEP}%an${SEP}%at${SEP}%s`]);
-  for (const line of out.split('\n')) {
-    if (!line) continue;
-    const [hash, an, at, subject] = line.split(SEP);
+  const out = git(['-C', dir, 'log', '--all', `--since=${YEAR - 1}-12-31`, `--format=%H${SEP}%an${SEP}%at${SEP}%s${SEP}%b${RS}`]);
+  for (const rec of out.split(RS)) {
+    const line = rec.replace(/^\n/, '')
+    if (!line.trim()) continue;
+    const [hash, an, at, subject, body = ''] = line.split(SEP);
     // --all sees every branch; rebased or cherry-picked copies share author time + subject.
     const key = `${at}|${subject}`;
     if (seen.has(hash) || seen.has(key)) continue;
     seen.add(hash); seen.add(key);
-    const isHuman = HUMAN.has(an), isAI = AI.has(an);
-    if (!isHuman && !isAI) continue;
+    const isHuman = HUMAN.has(an), aiAuthor = AI.has(an);
+    if (!isHuman && !aiAuthor) continue;
+    const isAI = aiAuthor || AI_TRAIL.test(body) || AI_FOOT.test(body);
     const t = local(+at);
     if (t.year !== YEAR) continue;
     commits.push({ repo, ...t, ai: isAI, subject: subject.trim(), epoch: +at });

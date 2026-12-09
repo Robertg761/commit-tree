@@ -127,8 +127,8 @@ export function buildStory(data: YearData): Scene[] {
     const aiPct = Math.round((t.aiCommits / t.commits) * 100)
     scenes.push({
       id: 'robot', date: sim.firstAi, kicker: fmtDate(sim.firstAi), title: 'The second chair',
-      text: `A commit lands in your repo, and the author is not you. An AI agent has pulled up the second chair. By the end of the year it will have signed ${fmtNum(t.aiCommits)} commits, ${aiPct}% of the total.`,
-      facts: [`First AI-signed commit: ${fmtDate(sim.firstAi)}`, `${fmtNum(t.aiCommits)} of ${fmtNum(t.commits)} commits signed by an AI agent`],
+      text: `A commit lands in your repo with an AI agent's name on it. The second chair is taken. By the end of the year AI agents will have signed or co-signed ${fmtNum(t.aiCommits)} commits, ${aiPct}% of the total.`,
+      facts: [`First AI-signed commit: ${fmtDate(sim.firstAi)}`, `${fmtNum(t.aiCommits)} of ${fmtNum(t.commits)} commits signed or co-signed by an AI`],
       ask: 'What do you say to it?',
       choices: [
         { label: 'Welcome. The bugs are over there.', reply: 'It fixes them. Then it finds more. You two are going to get along.', trait: 'bot' },

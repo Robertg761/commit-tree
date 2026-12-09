@@ -38,7 +38,7 @@ Every number, date, project name and commit message in the narration is read fro
 
 The choices are the player's. They change the jokes and the ending title, and never a fact. Two facts are not in git and come from Robert: Blockspell placed 2nd in Yard #6, and Hermit missed the Yard #7 ship lock by five minutes.
 
-The room follows the story: the wall calendar fills up to the scene's date, the clock shows its hour, sticky notes go up on each project's first commit, boxes land on the shelf as releases ship, and the robot takes the second chair on the day of the first AI-signed commit.
+In Robert's year the birds are his projects, arriving on each one's first commit, and the flowers are their tagged releases.
 
 ### Real data only
 
@@ -48,7 +48,7 @@ The room follows the story: the wall calendar fills up to the scene's date, the 
 node scripts/fetch-year.mjs            # writes public/data/2026.json
 ```
 
-**The counting rule:** every commit authored in 2026, Newfoundland time (America/St_Johns), on any branch of those repos, by Robert (`Robertg761`, `Robert G`, `robertg761`) or by an agent session in his repos (`Claude`, `Codex`, `Your Name`). Merge commits count. A commit that appears on several branches is counted once. Commits by other people in the same repos are not counted.
+**The counting rule:** every commit authored in 2026, Newfoundland time (America/St_Johns), on any branch of those repos, by Robert (`Robertg761`, `Robert G`, `robertg761`) or by an agent session in his repos (`Claude`, `Codex`, `Your Name`). Merge commits count. A commit that appears on several branches is counted once. Commits by other people in the same repos are not counted. A commit counts as AI-assisted when an agent is its author or its message carries an AI co-author or credit line (for example `Co-Authored-By: Claude`).
 
 ## Run
 
