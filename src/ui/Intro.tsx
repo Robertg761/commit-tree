@@ -16,6 +16,7 @@ export function Intro() {
       ) : (
         <p>Every number in this story is real: {fmtNum(data.totals.commits)} commits from {data.totals.reposTouched} public repos. The choices are yours. They change the jokes, never the facts.</p>
       )}
+      <p className="goal"><b>Your goal: survive the year.</b> Keep ⚡ Energy, ☕ Coffee and 🙂 Morale above zero until December. Every answer costs something, and the real year costs more: busy weeks drain you, quiet ones let you recover.</p>
       <button className="big" onClick={() => { sfx.unlock(); startRun() }} autoFocus>Sit down</button>
       <p><button className="link" onClick={goHome}>Pick another repo</button></p>
     </div>

@@ -78,7 +78,13 @@ export function drawCard(canvas: HTMLCanvasElement, data: YearData, run: RunResu
   const y0 = 1096
   g.fillStyle = '#2b1d12'; rr(P, y0, CARD_W - P * 2, 96, 22)
   g.fillStyle = '#fff3dc'; g.font = font(800, 36)
-  g.fillText(run ? `I played it as ${run.persona}` : 'Play the year yourself', P + 28, y0 + 60)
+  const outName = { energy: 'energy', coffee: 'coffee', morale: 'morale' }
+  g.fillText(!run ? 'Play the year yourself' : run.survived ? `Survived ${data.year} as ${run.persona}` : `Burned out ${fmtDate(run.outDate!)} (no ${outName[run.outMeter!]})`, P + 28, y0 + 60)
+  if (run) {
+    g.font = font(700, 24); g.fillStyle = '#e8a37c'; g.textAlign = 'right'
+    g.fillText(run.survived ? `⚡${run.meters.energy} ☕${run.meters.coffee} 🙂${run.meters.morale}` : run.persona, CARD_W - P - 28, y0 + 58)
+    g.textAlign = 'left'
+  }
 
   g.fillStyle = '#fff3dc'; g.font = font(600, 22)
   g.fillText(r ? `Real data: GitHub API, ${r.branch} branch of ${r.fullName}, merges not counted.` : `Real data: git history of ${t.reposTouched} public repos, Newfoundland time. Private repos excluded.`, P, CARD_H - 84)

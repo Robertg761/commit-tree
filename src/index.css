@@ -78,3 +78,23 @@ button.link { background: none; border: 0; padding: 0; color: var(--amber); text
 button.link:hover { background: none; }
 .loading { font-size: 1.1rem; animation: blink 1.2s ease-in-out infinite alternate; }
 @media (max-width: 560px) { .paste { flex-direction: column; } }
+
+/* ---- survive the year ---- */
+.goal { background: rgba(255, 194, 119, .1); border: 1px solid rgba(255, 194, 119, .35); border-radius: 12px; padding: .6em .9em; font-size: .95rem; }
+.meters { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; margin: -.1rem 0 .55rem; }
+.meter { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .1rem .4rem; font-size: .74rem; font-weight: 800; color: #6b5642; }
+.meter span { text-transform: uppercase; letter-spacing: .06em; }
+.meter b { grid-column: 1 / -1; grid-row: 2; height: 8px; background: #eadcc6; border-radius: 99px; overflow: hidden; }
+.meter b i { display: block; height: 100%; background: #7bbf6a; border-radius: 99px; transition: width .5s ease; }
+.meter.low b i { background: #e5202e; animation: blink .5s steps(2) infinite; }
+.meter.low { color: #c4101d; }
+.meter em { font-style: normal; grid-row: 1; grid-column: 2; }
+.meter em small, .fx i { font-style: normal; font-weight: 800; }
+.up { color: #2f8a3a !important; } .down { color: #c4101d !important; }
+.choices button { display: flex; align-items: center; gap: .2rem; }
+.choices button > span { flex: 1; }
+.fx { display: inline-flex; gap: .45rem; font-size: .8rem; white-space: nowrap; margin-left: .5rem; }
+.fx i { font-style: normal; }
+.meanwhile { background: #f3e7d3; border-radius: 10px; padding: .45em .75em; font-size: .9rem; margin: .5em 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; animation: rise .3s ease-out; }
+.meanwhile small { text-transform: uppercase; letter-spacing: .08em; font-weight: 800; font-size: .68rem; color: #a08a70; margin-right: .2rem; }
+@media (max-width: 560px) { .choices button { flex-wrap: wrap; } .fx { margin-left: 0; width: 100%; } .meters { gap: .4rem; } }

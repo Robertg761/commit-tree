@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { YearData } from './data'
+import type { Meter, Meters } from './survive'
 import { loadYear } from './data'
 import { loadRepoYear } from './repo/load'
 import { RepoError } from './repo/github'
@@ -15,7 +16,7 @@ function setUrl(q: string) {
   history.replaceState(null, '', u)
 }
 /** How one playthrough went: only the player's choices. None of it is a stat about the real year. */
-export interface RunResult { persona: string; line: string; picks: number }
+export interface RunResult { persona: string; line: string; picks: number; survived: boolean; outMeter?: Meter; outDate?: string; meters: Meters }
 
 /** Things the 3D room reads every frame without React re-renders. Written by the game loop. */
 export const live = {
