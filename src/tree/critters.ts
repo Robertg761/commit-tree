@@ -1,15 +1,18 @@
 // Little lives in the tree. Each one stands for something real in the year where it can (a squirrel
 // moves in at the longest streak, an owl for a night-time peak, ladybugs on weeks of fixes,
 // butterflies on weeks of new features, a nest in the busiest week, a hive for commits made with AI
-// agents, a swing for the longest rest, mushrooms after quiet stretches), and a sign at the foot of
-// the tree says whose it is. They're pre-painted sprites, stamped like the leaves.
+// agents, a swing for the longest rest), and a sign at the foot of the tree says whose it is. Each
+// quiet stretch leaves a keepsake on the branch that was growing when it began, in keeping with
+// its weather: icicles in snow, mushrooms after rain or fog, a cobweb in a dry spell. And they keep
+// to the seasons: butterflies are cocoons in winter, bees stay in from the cold and the rain, and
+// the busiest week's nest holds eggs in spring and summer but a stash of acorns in autumn and winter. They're pre-painted sprites, stamped like the leaves.
 import type { YearData } from '../data'
 import { fmtDate, fmtHour, fmtNum } from '../data'
 import { dayOfYear } from '../sim'
 import type { TreeModel } from './model'
-import { seasonMix } from './weather'
+import { kindOf, seasonMix, seasonOf, type WeatherKind } from './weather'
 
-export type CritterKind = 'squirrel' | 'owl' | 'ladybug' | 'butterfly' | 'nest' | 'hive' | 'swing' | 'mushroom' | 'sign'
+export type CritterKind = 'squirrel' | 'owl' | 'ladybug' | 'butterfly' | 'nest' | 'hive' | 'swing' | 'mushroom' | 'icicle' | 'web' | 'sign'
 export interface Critter {
   kind: CritterKind
   /** Where it sits, in tree space, on limb `limb` (or the trunk and ground, -1); it moves out as the limb lengthens. */
@@ -74,7 +77,7 @@ export function placeCritters(m: TreeModel, data: YearData): Critter[] {
     if (shoot) {
       const [x, y] = along(shoot.xs, shoot.ys, 0.3)
       const w = m.weeks[best]
-      add({ kind: 'nest', bx: x, by: y + 0.006, limb: shoot.limb, t: clampT(shoot.ts[1] + 0.5), size: 1, n: Math.max(1, Math.min(5, w.days)), kicker: w.len === 1 ? fmtDate(w.start) : `Week of ${fmtDate(w.start)}`, title: `The busiest ${w.len === 1 ? 'day' : 'week'}: ${fmtNum(w.commits)} commits, a nest`, quote: w.msgs[0] })
+      add({ kind: 'nest', bx: x, by: y + 0.006, limb: shoot.limb, t: clampT(shoot.ts[1] + 0.5), size: 1, n: Math.max(1, Math.min(5, w.days)), kicker: w.len === 1 ? fmtDate(w.start) : `Week of ${fmtDate(w.start)}`, title: `The busiest ${w.len === 1 ? 'day' : 'week'}: ${fmtNum(w.commits)} commits, ${stashSeason(clampT(shoot.ts[1] + 0.5)) ? 'a stash of acorns' : 'a nest'}`, quote: w.msgs[0] })
     }
   }
 
@@ -122,16 +125,54 @@ export function placeCritters(m: TreeModel, data: YearData): Critter[] {
     }
   }
 
-  // mushrooms come up after quiet stretches
-  m.gaps.slice(0, 5).forEach((g, i) => {
-    const side = i % 2 ? -1 : 1
-    add({ kind: 'mushroom', bx: trunkX(0) + side * (0.07 + 0.05 * i + r() * 0.03), by: 0, limb: -1, t: g.t1, size: 0.8 + r() * 0.5, kicker: `${fmtDate(dateOf(data.year, g.t0))} to ${fmtDate(dateOf(data.year, g.t1 - 1))}`, title: `${g.len} quiet days, and mushrooms after` })
+  // Every quiet stretch leaves a keepsake where the tree was growing when it began (which is
+  // where the camera is), in keeping with its weather: icicles while it is snowed in (they
+  // lengthen day by day, and melt when winter ends), mushrooms that come up in the rain or the
+  // fog, a cobweb spun in a dry spell. A stretch that runs into the next season leaves one for each.
+  const shoots = m.branches.filter((b) => b.kind === 2).sort((a, b) => a.ts[0] - b.ts[0])
+  // what already sits in the tree: a keepsake goes where it won't be hidden behind a bird or a flower
+  // (birds and the fruit are big: they count as closer than they are)
+  const taken: { bx: number; by: number; k: number }[] = [...m.flowers.map((f) => ({ bx: f.bx, by: f.by, k: 1 })), ...[...m.birds, ...(m.fruit ? [m.fruit] : [])].map((b) => ({ bx: b.bx, by: b.by + 0.012, k: 0.4 }))]
+  m.gaps.slice(0, 8).forEach((g) => {
+    // the last few shoots to start before the quiet began; on a bare young trunk, the trunk itself
+    const recent = shoots.filter((b) => b.ts[0] <= g.t0).slice(-3).reverse()
+    const range = `${fmtDate(dateOf(data.year, g.t0))} to ${fmtDate(dateOf(data.year, g.t1 - 1))}`
+    const put = (kind: WeatherKind, t: number, days: number, f: number) => {
+      let bx = 0, by = 0, limb = -1
+      if (recent.length) {
+        // the freest spot along them, the newest shoot first
+        let best = -1
+        recent.forEach((b, age) => {
+          for (const fr of [0.3, 0.5, 0.7, 0.88]) {
+            const [x, y] = along(b.xs, b.ys, fr)
+            let d = Infinity
+            for (const o of taken) d = Math.min(d, Math.hypot(o.bx - x, o.by - y) * o.k)
+            for (const o of out) d = Math.min(d, Math.hypot(o.bx - x, o.by - y) * 0.7)
+            d = Math.min(d, 0.05) * (1 - 0.12 * age)
+            if (d > best) { best = d; bx = x; by = y; limb = b.limb }
+          }
+        })
+      } else { by = Math.max(0.04, m.trunkAt(g.t0) * (0.5 + f * 0.5)); bx = trunkX(by) }
+      const what = kind === 'snow' ? 'icicle' : kind === 'dry' ? 'web' : 'mushroom'
+      const said = kind === 'snow' ? `${days} quiet days, snowed in: icicles` : kind === 'dry' ? `${days} quiet days in a dry spell: a spider moved in` : `${days} quiet days ${kind === 'rain' ? 'of rain' : 'in the fog'}, and mushrooms after`
+      add({ kind: what, bx, by, limb, t: clampT(t), size: 0.8 + r() * 0.4, n: Math.max(1, Math.round(days)), flip: kind === 'fog' ? true : kind === 'rain' ? false : r() < 0.5, kicker: range, title: said })
+    }
+    // where the season turns inside the stretch, if it does
+    let turn = -1
+    for (let d = g.t0 + 1; d < g.t1; d++) if (kindOf(d) !== kindOf(g.t0)) { turn = d; break }
+    const first = turn < 0 ? g.len : turn - g.t0
+    if (first >= 3 || turn < 0) put(kindOf(g.t0), g.t0 + Math.min(3, first / 2), first, 0.3)
+    if (turn >= 0 && g.t1 - turn >= 3) put(kindOf(turn), turn + Math.min(3, (g.t1 - turn) / 2), g.t1 - turn, 0.62)
   })
   return out
 }
 
+/** Autumn and winter: the nest is a larder, not a nursery. */
+const stashSeason = (t: number) => { const s = seasonOf(t); return s === 'autumn' || s === 'winter' }
+
+// (days are counted from 0 on January 1)
 const dateOf = (year: number, d: number) => {
-  const t = new Date(Date.UTC(year, 0, 1) + (Math.floor(d) - 1) * 86400000)
+  const t = new Date(Date.UTC(year, 0, 1) + Math.floor(d) * 86400000)
   return t.toISOString().slice(0, 10)
 }
 
@@ -149,7 +190,8 @@ export function hitCritter(m: TreeModel, t: number, x: number, y: number, pxPerU
   for (const c of m.critters) {
     if (t < c.t) continue
     const [cx, cy0] = critterAt(m, c, t)
-    const cy = cy0 + (c.kind === 'swing' ? -0.1 : c.kind === 'sign' || c.kind === 'mushroom' || c.kind === 'owl' ? 0.02 : 0)
+    if (c.kind === 'icicle' && seasonMix(t).winter < 0.4) continue // melted
+    const cy = cy0 + (c.kind === 'swing' ? -0.1 : c.kind === 'sign' || c.kind === 'mushroom' || c.kind === 'owl' ? 0.02 : c.kind === 'icicle' || c.kind === 'web' ? -0.015 : 0)
     const rad = Math.max(min, c.kind === 'sign' ? 0.06 : c.kind === 'swing' ? 0.05 : 0.025)
     const d = Math.hypot(cx - x, cy - y)
     if (d < rad && d < bd) { bd = d; best = c }
@@ -165,7 +207,7 @@ const CELL = 128
 // The atlas is painted at 1 or 2 pixels per unit: 2 for the close camera (set by draw.ts each frame).
 let KC = 1
 export function setCritterDetail(k: number) { KC = k }
-const KINDS = ['hole', 'squirrel', 'owl', 'ladybug', 'wing', 'nest', 'egg', 'seat', 'mushroom', 'hive', 'bee', 'mushroom2', 'chrysalis'] as const
+const KINDS = ['hole', 'squirrel', 'owl', 'ladybug', 'wing', 'nest', 'egg', 'seat', 'mushroom', 'hive', 'bee', 'mushroom2', 'chrysalis', 'icicle', 'web', 'acorn'] as const
 type Cell = (typeof KINDS)[number]
 const atlases = new Map<number, HTMLCanvasElement>()
 const cellOf = (k: Cell) => KINDS.indexOf(k)
@@ -262,6 +304,41 @@ function paintAtlas() {
     g.strokeStyle = 'rgba(140,108,64,.6)'; g.lineWidth = 2
     for (const y of [-12, 0, 12, 25]) { const w = 17 - Math.max(0, y) * 0.4; g.beginPath(); g.moveTo(-w, y); g.quadraticCurveTo(0, y + 6, w, y); g.stroke() }
   })
+  // icicles under a lip of snow
+  at('icicle', () => {
+    for (const [x, len, w] of [[-30, 36, 9], [-11, 62, 11], [9, 46, 10], [29, 28, 8]]) {
+      g.fillStyle = 'rgba(206,228,250,.96)'; g.beginPath(); g.moveTo(x - w, -50); g.lineTo(x + w, -50); g.lineTo(x + 1, -50 + len * 1.6); g.closePath(); g.fill()
+      g.fillStyle = 'rgba(255,255,255,.92)'; g.beginPath(); g.moveTo(x - w * 0.55, -50); g.lineTo(x, -50); g.lineTo(x - w * 0.1, -50 + len * 1.25); g.closePath(); g.fill()
+    }
+    ell(0, -50, 46, 9, '#f2f7fe'); ell(-8, -53, 30, 5, '#ffffff')
+  })
+  // a cobweb, fanned out under its branch, and the spider that spun it
+  at('web', () => {
+    const R = 33, a0 = Math.PI * 0.07, a1 = Math.PI * 0.93, N = 7
+    const pt = (i: number, k: number) => { const a = a0 + ((a1 - a0) * i) / N; return [Math.cos(a) * R * k, -56 + Math.sin(a) * R * k] as const }
+    g.strokeStyle = 'rgba(255,255,255,.92)'; g.lineCap = 'round'; g.lineWidth = 2
+    for (let i = 0; i <= N; i++) { const [x, y] = pt(i, 1.9); g.beginPath(); g.moveTo(0, -56); g.lineTo(x, y); g.stroke() }
+    g.lineWidth = 1.5
+    for (let k = 0.45; k <= 1.85; k += 0.28) {
+      g.beginPath()
+      for (let i = 0; i <= N; i++) {
+        const [x, y] = pt(i, k)
+        if (!i) { g.moveTo(x, y); continue }
+        const [mx, my] = pt(i - 0.5, k * 0.9)
+        g.quadraticCurveTo(mx, my, x, y)
+      }
+      g.stroke()
+    }
+    ell(12, 0, 5.5, 6.5, '#2a2019'); ell(12, -7, 3.2, 3.2, '#2a2019')
+    g.strokeStyle = '#2a2019'; g.lineWidth = 1.4
+    for (const d of [-1, 1]) for (let i = 0; i < 3; i++) { g.beginPath(); g.moveTo(12, -2 + i * 2.5); g.lineTo(12 + d * 10, -6 + i * 5); g.stroke() }
+  })
+  at('acorn', () => {
+    ell(0, 6, 17, 22, '#b9793a'); ell(-5, 2, 5, 9, 'rgba(255,255,255,.3)', -0.2)
+    g.fillStyle = '#6e4a2a'; g.beginPath(); g.ellipse(0, -10, 20, 12, 0, Math.PI, 0); g.lineTo(20, -8); g.quadraticCurveTo(0, -2, -20, -8); g.closePath(); g.fill()
+    g.strokeStyle = '#4f331c'; g.lineWidth = 2; for (const x of [-10, 0, 10]) { g.beginPath(); g.moveTo(x, -20); g.lineTo(x * 1.1, -9); g.stroke() }
+    g.strokeStyle = '#4f331c'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, -21); g.lineTo(2, -30); g.stroke()
+  })
   at('bee', () => { ell(-6, -18, 14, 10, 'rgba(230,244,255,.85)', -0.5); ell(6, -18, 14, 10, 'rgba(230,244,255,.85)', 0.5); ell(0, 0, 24, 17, '#f2c230'); for (const x of [-8, 4]) { g.fillStyle = '#21160e'; g.fillRect(x, -17, 6, 34) } ell(22, 0, 8, 8, '#21160e') })
   return c
 }
@@ -304,7 +381,8 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
   const u = unit // about a leaf's radius, in pixels
   for (const c of m.critters) {
     if (t < c.t) continue
-    const onTrunk = c.kind === 'squirrel' || c.kind === 'sign' || c.kind === 'mushroom'
+    // (keepsakes of quiet stretches sit on a branch, in front of the leaves; only one on a bare trunk goes with the trunk)
+    const onTrunk = c.kind === 'squirrel' || c.kind === 'sign' || ((c.kind === 'mushroom' || c.kind === 'icicle' || c.kind === 'web') && c.limb < 0)
     if ((layer === 'trunk') !== onTrunk) continue
     const age = t - c.t, pop = Math.min(1, age / 1.2), e = 1 - Math.pow(1 - pop, 3)
     const [tx, ty] = critterAt(m, c, t)
@@ -312,7 +390,25 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
     const tm = still ? 0 : time
     switch (c.kind) {
       case 'sign': { const s = signSprite(c.title.length > 22 ? c.title.split(':')[0] : c.title); const w = u * 2.3; g.drawImage(s, x - w / 2, y - w * 0.6, w, w * 0.625); break }
-      case 'mushroom': stamp(c.seed < 0.5 ? 'mushroom' : 'mushroom2', x, y - u * 0.45 * c.size * e, u * 0.9 * c.size * e); break
+      case 'mushroom': {
+        // red caps after rain, tan ones after fog; a longer stretch brings up more of them, and they grow in over a few days
+        const n = Math.min(3, 1 + Math.floor(c.n / 9)), up = Math.min(1, age / Math.max(1.5, Math.min(6, c.n * 0.5))), sz = c.size * (0.25 + 0.75 * (1 - Math.pow(1 - up, 2)))
+        for (let i = 0; i < n; i++) { const k = 1 - 0.22 * i; stamp(c.flip ? 'mushroom2' : 'mushroom', x + (i - (n - 1) / 2) * u * 0.6 * sz, y - u * 0.4 * sz * k, u * 0.82 * sz * k) }
+        break
+      }
+      case 'icicle': {
+        // they lengthen through the quiet stretch, and melt away when winter does
+        const a = Math.min(1, air.cold * 1.8)
+        if (a < 0.03) break
+        const grown = 0.35 + 0.65 * Math.min(1, age / Math.max(1, c.n)), w = u * 1.25 * c.size, h = w * grown
+        stamp('icicle', x, y + h * 0.39, w, h, c.flip, a)
+        break
+      }
+      case 'web': {
+        const sway = still ? 0 : Math.sin(tm * 0.9 + c.seed * 8) * 0.05, w = u * 1.6 * c.size * e
+        g.save(); g.translate(x, y); g.rotate(sway); stamp('web', 0, w * 0.44, w, w, c.flip, 0.92); g.restore()
+        break
+      }
       case 'squirrel': {
         stamp('hole', x, y, u * 0.95, u * 1.2)
         // it ducks in and peeks out again
@@ -345,7 +441,9 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
       }
       case 'nest': {
         const w = u * 1.4 * e
-        for (let i = 0; i < c.n; i++) stamp('egg', x + (i - (c.n - 1) / 2) * w * 0.2, y - w * 0.16 - (i % 2) * w * 0.04, w * 0.24)
+        // eggs in spring and summer; in autumn and winter it is a stash of acorns
+        const stash = stashSeason(c.t)
+        for (let i = 0; i < c.n; i++) stamp(stash ? 'acorn' : 'egg', x + (i - (c.n - 1) / 2) * w * 0.2, y - w * 0.16 - (i % 2) * w * 0.04, w * 0.24)
         stamp('nest', x, y, w)
         break
       }

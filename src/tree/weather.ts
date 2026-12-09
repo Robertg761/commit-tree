@@ -52,10 +52,11 @@ export const WEATHER: Record<WeatherKind, { icon: string; name: string; phrase: 
   fog: { icon: '🌫', name: 'Fogged in', phrase: 'fogged in' },
 }
 
-/** How quiet it is on day t: 1 inside a long quiet stretch, easing in and out over two days. */
-export function quietAt(gaps: Gap[], t: number) {
+/** How quiet it is on day t: 1 inside a long quiet stretch, easing in and out over two days.
+ *  A stretch that is still going when the data ends does not ease out: nothing has ended it. */
+export function quietAt(gaps: Gap[], t: number, end = Infinity) {
   let q = 0
-  for (const gp of gaps) { const v = Math.min(1, (t - gp.t0) / 2) * Math.min(1, (gp.t1 - t) / 2); if (v > q) q = v }
+  for (const gp of gaps) { const v = Math.min(1, (t - gp.t0) / 2) * (gp.t1 > end ? 1 : Math.min(1, (gp.t1 - t) / 2)); if (v > q) q = v }
   return q
 }
 /** The quiet stretch day t is in, if any. */
@@ -64,7 +65,7 @@ export const gapAt = (gaps: Gap[], t: number) => gaps.find((gp) => t >= gp.t0 &&
 const BOW_DAYS = 7
 export function weatherAt(m: TreeModel, t: number): Weather {
   const mix = seasonMix(t)
-  const quiet = quietAt(m.gaps, t)
+  const quiet = quietAt(m.gaps, t, m.end)
   const w: Weather = { quiet, snow: quiet * mix.winter, rain: quiet * mix.spring, dry: quiet * mix.summer, fog: quiet * mix.autumn, kind: 'snow', amt: 0, cold: mix.winter, bow: 0 }
   for (const k of ['snow', 'rain', 'dry', 'fog'] as const) if (w[k] > w.amt) { w.kind = k; w.amt = w[k] }
   // the sun comes back after rain
