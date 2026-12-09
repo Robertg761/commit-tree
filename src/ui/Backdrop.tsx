@@ -15,6 +15,7 @@ export function Backdrop({ t, seed = false, busy = false }: { t: number; seed?: 
     const gov = new Governor()
     let raf = 0, prev = 0
     const loop = (now: number) => {
+      if (!gov.due(now)) { raf = requestAnimationFrame(loop); return }
       const { t, seed, busy } = props.current
       const time = now / 1000
       if (prev) gov.frame(now - prev)

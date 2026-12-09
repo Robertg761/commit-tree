@@ -108,6 +108,7 @@ export function Grow() {
     const gov = new Governor(), meter = new Meter(c.parentElement)
     let raf = 0, frame = 0, prev = 0, shownDay = NaN, shownAt = 0, shownBar = NaN, shownFrost = NaN
     const loop = (now: number) => {
+      if (!gov.due(now)) { raf = requestAnimationFrame(loop); return }
       const s = st.current
       const dt = prev ? Math.min(0.1, (now - prev) / 1000) : 0
       if (prev) { if (gov.frame(now - prev)) setLowFx(gov.lowFx); meter.frame(now - prev, gov) }
