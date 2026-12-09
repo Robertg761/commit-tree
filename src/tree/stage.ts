@@ -103,23 +103,38 @@ export function grainTile() {
   return grain
 }
 
-/** A small FPS meter, shown with ?fps, so a slow machine can be checked by eye. */
+/** A small FPS meter, shown with ?fps, so a slow machine can be checked by eye. It also shows how
+ *  long each part of the frame takes to issue on the main thread (laps), averaged over half a second. */
 export class Meter {
   private el: HTMLDivElement | null = null
   private acc = 0
   private n = 0
+  private t0 = 0
+  private laps = new Map<string, number>()
+  readonly on: boolean
   constructor(parent: HTMLElement | null) {
-    if (!parent || !PARAMS.has('fps')) return
+    this.on = !!parent && PARAMS.has('fps')
+    if (!this.on) return
     this.el = document.createElement('div')
     this.el.className = 'fpsmeter'
-    parent.appendChild(this.el)
+    parent!.appendChild(this.el)
+  }
+  /** Start timing a frame's work. */
+  start() { if (this.on) this.t0 = performance.now() }
+  /** Close the current lap under a name. */
+  lap(name: string) {
+    if (!this.on) return
+    const now = performance.now()
+    this.laps.set(name, (this.laps.get(name) ?? 0) + now - this.t0)
+    this.t0 = now
   }
   frame(ms: number, gov: Governor) {
     if (!this.el || ms > 250) return
     this.acc += ms; this.n++
     if (this.acc < 500) return
-    this.el.textContent = `${Math.round((1000 * this.n) / this.acc)} fps · q${gov.level} · ${gov.dpr.toFixed(2)}x`
-    this.acc = 0; this.n = 0
+    const laps = [...this.laps].map(([k, v]) => `${k} ${(v / this.n).toFixed(1)}`).join(' · ')
+    this.el.textContent = `${Math.round((1000 * this.n) / this.acc)} fps · q${gov.level} · ${gov.dpr.toFixed(2)}x${laps ? ` · ms: ${laps}` : ''}`
+    this.acc = 0; this.n = 0; this.laps.clear()
   }
   dispose() { this.el?.remove() }
 }

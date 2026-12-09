@@ -111,6 +111,7 @@ export function Grow() {
       const s = st.current
       const dt = prev ? Math.min(0.1, (now - prev) / 1000) : 0
       if (prev) { if (gov.frame(now - prev)) setLowFx(gov.lowFx); meter.frame(now - prev, gov) }
+      meter.start()
       prev = now
       const was = s.t
       if (s.plant < 1) {
@@ -141,6 +142,7 @@ export function Grow() {
       if (frame % 10 === 0) ambience(snow, palette(s.t).dusk)
 
       const W = c.clientWidth, H = c.clientHeight
+      if (!W || !H) { raf = requestAnimationFrame(loop); return } // not laid out (hidden): nothing to paint
       // the camera follows the tree: close on the seed, pulling back as it grows, centred for the finale
       const wide = W > 900, fin = !!s.endAt && s.t >= model.end - 0.6
       if (fin !== s.finWas) { s.finWas = fin; setEnded(fin); if (fin) sfx.whoosh() }
@@ -162,24 +164,29 @@ export function Grow() {
       const sceneT = fin ? Math.min(366, model.end + (now - s.endAt) / 1000 * 6) : undefined
       const scene: SceneOpts = { t: sceneT ?? s.t, time, W, H, gy: v.gy, cx: v.x0, snow }
       // the scenery: sky, sun, hills and ground
+      meter.lap('logic')
       fitCanvas(sc, sg, W, H, gov.skyScale)
       drawBack(sg, scene); drawGround(sg, scene)
+      meter.lap('sky')
       // the tree, then the grass and weather in front of it, then the effects
       fitCanvas(c, g, W, H, gov.dpr)
       clear(g)
       const opts: DrawOpts & { quality?: number } = { time, plant: s.plant, gust: Math.max(s.gust, s.shook), sceneT, background: false, quality: gov.quality }
       drawTree(g, model, s.t, W, H, v, opts)
+      meter.lap('tree')
       drawFront(g, scene)
       s.fx.draw(g, W, H)
+      meter.lap('front')
       // frost is a CSS layer; only touch it when it changes
       const fr = Math.round(snow * 60) / 100
       if (fr !== shownFrost) { shownFrost = fr; frost.current!.style.opacity = String(fr) }
       // the progress bar moves every frame without React; the HUD text re-renders once a day
-      const bar = Math.round(frac(s.t) * 2000) / 20
+      const bar = Math.round(((s.t - model.start) / span) * 2000) / 20
       if (bar !== shownBar) { shownBar = bar; barFill.current!.style.width = `${bar}%`; barSeed.current!.style.left = `${bar}%` }
       // (at most ~15 times a second while scrolling fast: nobody reads a date that flickers past)
       const day = Math.floor(s.t)
       if (day !== shownDay && (now - shownAt > 66 || Math.abs(s.target - s.t) < 0.5)) { shownDay = day; shownAt = now; setT(s.t) }
+      meter.lap('hud')
       frame++
       raf = requestAnimationFrame(loop)
     }
