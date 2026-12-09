@@ -79,12 +79,12 @@ canvas.tree { touch-action: pan-y; cursor: crosshair; }
 .veil.snow { background: radial-gradient(circle at 50% 50%, rgba(235, 245, 255, 0) 30vmin, rgba(235, 245, 255, .55) 75vmax); }
 .veil.rain { background: linear-gradient(rgba(44, 62, 96, .42), rgba(52, 72, 104, .2) 45%, rgba(30, 46, 78, .4)); }
 .veil.dry { background: radial-gradient(circle at 50% 38%, rgba(255, 206, 110, .13) 18vmin, rgba(240, 160, 60, .46) 85vmax); }
-.veil.fog { background: linear-gradient(rgba(232, 233, 234, .6), rgba(232, 233, 234, .3) 42%, rgba(232, 233, 234, .7)); }
+.veil.fog { background: radial-gradient(ellipse 70% 60% at 50% 46%, rgba(232, 233, 234, .16), rgba(232, 233, 234, .66) 100%); }
 /* fog banks drift across in front of the tree (two soft bands, moved by the compositor) */
 .post > .fogbank { display: none; opacity: 0; will-change: opacity; }
-.fogbank i { position: absolute; left: -60%; width: 220%; height: 52%; background: radial-gradient(ellipse 50% 50% at 50% 50%, rgba(244, 245, 246, .78), rgba(244, 245, 246, 0) 70%); animation: fogdrift 41s ease-in-out infinite alternate; will-change: transform; }
-.fogbank i:first-child { top: 2%; }
-.fogbank i:last-child { top: 46%; animation-duration: 57s; animation-direction: alternate-reverse; }
+.fogbank i { position: absolute; left: -60%; width: 220%; height: 52%; background: radial-gradient(ellipse 50% 50% at 50% 50%, rgba(244, 245, 246, .6), rgba(244, 245, 246, 0) 70%); animation: fogdrift 41s ease-in-out infinite alternate; will-change: transform; }
+.fogbank i:first-child { top: -12%; }
+.fogbank i:last-child { top: 58%; animation-duration: 57s; animation-direction: alternate-reverse; }
 @keyframes fogdrift { from { transform: translateX(-14%); } to { transform: translateX(14%); } }
 .post > .grain { inset: -64px; background-repeat: repeat; animation: grain .42s steps(1, end) infinite; will-change: transform; }
 @keyframes grain {
