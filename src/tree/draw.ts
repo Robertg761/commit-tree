@@ -171,27 +171,38 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   const dim = pal.dusk * 0.4
   const tint: SP.Tint = { dim: dim * 0.75, snow }
 
-  // The leaves are cached in two layers (the back of the crown with the limbs behind the trunk,
-  // and the lit front), repainted only when the tree has really changed: a quarter of a day of
-  // growth, the light, or the zoom. In between, each layer is drawn with one call and swayed as
-  // a whole, so a still or slowly scrolling tree costs a few draws instead of ~1,600 stamps.
+  // The leaves are cached in two layers (the back of the crown and the lit front). A full repaint
+  // happens only when the tree has really changed (scrolling back, a step in the light or season,
+  // a big zoom, limbs lengthening) and at most every third frame. Otherwise leaves that have
+  // finished opening are stamped onto the layer as they arrive, leaves still opening are drawn
+  // live on top, and each layer is drawn with one call, swayed as a whole.
+  frameNo++
   const X0 = (x: number, _y: number) => v.x0 + x * S
   const tf = g.getTransform(), dev = Math.hypot(tf.a, tf.b) || 1
-  const cache = !still
-  const key = `${Math.round(dim / 0.02)}|${Math.round(snow / 0.1)}|${Math.round(sunR / 0.05)}|${Math.round(st)}|${quality.toFixed(2)}|${dev}`
-  const thr = Math.max(0.02, Math.min(0.25, (m.end - m.start) / 400))
+  const popDur = popDurOf(m)
+  let visible = 0
+  for (const l of m.leaves) if (l.t <= t) visible++
+  const cache = !still && visible >= 400
+  const turnQ = m.style.autumn.length ? Math.round(8.6 * clamp01((st - 258) / 62)) : 0
+  const key = `${Math.round(dim / 0.04)}|${Math.round(snow / 0.25)}|${Math.round(sunR / 0.1)}|${turnQ}|${quality.toFixed(2)}`
   const kWant = [dev > 1.3 ? dev * 0.5 : dev, dev]
-  const stale = [0, 1].map((i) => {
+  const need = [0, 1].map((i) => {
     const L = layers[i]
-    if (!L || L.m !== m || L.key !== key || L.k !== kWant[i]) return 9
-    // a pan can uncover an edge that was off screen when it was painted
-    const pan = Math.max(Math.abs(v.x0 - L.vx) / W, Math.abs(v.gy - L.gy) / H) / 0.06
-    return Math.max(Math.abs(t - L.t) / thr, Math.abs(S / L.S - 1) / 0.02, pan)
+    if (!cache) return 0
+    if (!L || L.m !== m || L.k !== kWant[i]) return 2
+    if (L.key !== key && time - L.when > 0.5) return 1
+    if (t < L.settled - 0.02 || t - L.t > 6) return 1
+    if (Math.abs(S / L.S - 1) > 0.15 || L.overflow) return 1
+    if (L.clipped && Math.max(Math.abs(v.x0 - L.vx) / W, Math.abs(v.gy - L.gy) / H) > 0.2) return 1
+    for (let j = 0; j < m.limbs.length; j++) if (Math.abs(lamNow[j] - L.lam[j]) > 0.03) return 1
+    return 0
   })
-  // when both are only a little out of date, refresh one per frame so no single frame does it all
-  const repaint = [stale[0] >= 1, stale[1] >= 1]
-  if (cache && repaint[0] && repaint[1] && stale[0] < 4 && stale[1] < 4) repaint[stale[0] >= stale[1] ? 1 : 0] = false
-  const buildBack = !cache || repaint[0]
+  const full = [need[0] === 2, need[1] === 2]
+  if (!full[0] && !full[1] && frameNo - lastFull >= 3) {
+    if (need[0] && need[1]) full[layers[0]!.frame <= layers[1]!.frame ? 0 : 1] = true
+    else if (need[0] || need[1]) full[need[0] ? 0 : 1] = true
+  }
+  if (full[0] || full[1]) lastFull = frameNo
 
   // wood colours for today
   const warm = mixc([255, 190, 130], [255, 255, 255], 1 - pal.dusk * 0.6)
@@ -246,7 +257,6 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   // limbs reaching away from us go behind the trunk, the rest in front of it
   const back = woodSet(snow), front = woodSet(snow), pTrunk = new Path2D()
   let trunkTopX = bx0, trunkTopY = by0, nT = 0
-  let bwX0 = Infinity, bwX1 = -Infinity, bwY0 = Infinity, bwY1 = -Infinity
   for (let bi = 0; bi < bs.length; bi++) {
     const b = bs[bi]
     // base radius from the commits flowing through it
@@ -261,8 +271,6 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     }
     base[bi] = r
     const isBack = b.z < -0.2
-    if (isBack && !buildBack) continue
-    const XB = isBack && cache ? X0 : X
     // how far it has grown
     const n = b.xs.length
     if (t < b.ts[0]) continue
@@ -276,12 +284,12 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     const ax = lb ? lb.ax : 0, ay = lb ? lb.ay : 0
     for (let i = 0; i <= end; i++) {
       const x = ax + (b.xs[i] - ax) * lk, y = ay + (b.ys[i] - ay) * lk
-      PX[cnt] = XB(x, y); PY[cnt] = Y(y); PR[cnt] = (b.kind === 0 ? TR[i] : r * b.taper[i]) * thick; cnt++
+      PX[cnt] = X(x, y); PY[cnt] = Y(y); PR[cnt] = (b.kind === 0 ? TR[i] : r * b.taper[i]) * thick; cnt++
     }
     if (end < n - 1 && fr > 0) {
       const x0 = b.xs[end] + (b.xs[end + 1] - b.xs[end]) * fr, y0 = b.ys[end] + (b.ys[end + 1] - b.ys[end]) * fr
       const x = ax + (x0 - ax) * lk, y = ay + (y0 - ay) * lk
-      PX[cnt] = XB(x, y); PY[cnt] = Y(y); PR[cnt] = (b.kind === 0 ? TR[end] : r * b.taper[end]) * thick * 0.3; cnt++
+      PX[cnt] = X(x, y); PY[cnt] = Y(y); PR[cnt] = (b.kind === 0 ? TR[end] : r * b.taper[end]) * thick * 0.3; cnt++
     } else if (end < n - 1) PR[cnt - 1] *= 0.3
     // a growing branch ends in a bud, not a cut: carry it on to a point
     if (end < n - 1 && cnt >= 2 && b.kind !== 0) {
@@ -314,7 +322,6 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       while (skip < cnt - 2 && Math.hypot(PX[skip] - PX[0], PY[skip] - PY[0]) < pr * 1.05) skip++
     }
     const w = isBack ? back : front
-    if (w === back) for (let i = 0; i < cnt; i++) { const r = PR[i] * 1.3 + 1; if (PX[i] - r < bwX0) bwX0 = PX[i] - r; if (PX[i] + r > bwX1) bwX1 = PX[i] + r; if (PY[i] - r < bwY0) bwY0 = PY[i] - r; if (PY[i] + r > bwY1) bwY1 = PY[i] + r }
     // a limb in front of the trunk comes out of its bark rather than being drawn across it
     addTube(b, cnt, w.shadow, b.kind >= 2 ? w.inner : w.body, w.light, w.snow, lx, ly, skip)
   }
@@ -328,23 +335,48 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
 
   // back to front: the far side of the crown, the limbs behind the trunk, the shaded leaves,
   // the trunk, the limbs in front of it, then the lit leaves
-  const leavesOf = (lg: CanvasRenderingContext2D, layer: 0 | 1 | 2, XX: typeof X, tm: number) => drawLeaves(lg, m, t, st, leafK, S, XX, Y, tint, sunR, tm, still, quality, snow, layer)
+  const screen = { x0: 0, y0: 0, x1: W, y1: H, mark: false, over: false }
+  const leavesOf = (lg: CanvasRenderingContext2D, layer: 0 | 1 | 2, XX: typeof X, YY: typeof Y, lk: number, tm: number, from: number, to: number, box: Box) =>
+    drawLeaves(lg, m, t, st, lk, XX, YY, tint, sunR, tm, still, quality, snow, layer, from, to, box, popDur)
   const sway = { S, x0: v.x0, gy: v.gy, wx }
-  let now: number
-  if (cache) {
-    if (repaint[0]) {
-      // the back of the crown is mostly hidden: on dense screens it's painted at half
-      // resolution, a quarter of the pixels, with a softness that reads as depth
-      const L = layerFor(0, m, t, key, S, v, kWant[0], X0, Y, leafK, W, H, bwX0, bwX1, bwY0, bwY1)
-      if (L) { L.shown = leavesOf(L.g, 0, X0, 0); paintWood(L.g, back); leavesOf(L.g, 1, X0, 0) }
+  /** Bring layer i up to date: repaint it whole, or stamp on the leaves that have finished opening. */
+  const layer = (i: 0 | 1) => {
+    const kinds: (0 | 1 | 2)[] = i === 0 ? [0, 1] : [2]
+    const settle = t - popDur
+    if (full[i]) {
+      const L = layerFor(i, m, t, key, S, v, kWant[i], X0, Y, leafK, W, H, Math.max(2, (m.end - m.start) * 0.05))
+      if (!L) return null
+      Object.assign(L, { settled: settle, when: time, frame: frameNo, leafK, overflow: false })
+      if (L.lam.length < lamNow.length) L.lam = new Float32Array(lamNow.length)
+      L.lam.set(lamNow.subarray(0, m.limbs.length))
+      const box = L.box()
+      for (const kd of kinds) leavesOf(L.g, kd, X0, Y, leafK, 0, -Infinity, settle, box)
+      return L
     }
-    const L = layers[0]
-    now = L && L.m === m ? L.shown : 0
-    if (L && L.m === m) composite(g, L, sway)
-  } else {
-    now = leavesOf(g, 0, X, time)
+    const L = layers[i]
+    if (!L || L.m !== m) return null
+    if (settle > L.settled) {
+      const Xc = (x: number, _y: number) => L.vx + x * L.S, Yc = (y: number) => L.gy - y * L.S
+      const box = L.box()
+      for (const kd of kinds) leavesOf(L.g, kd, Xc, Yc, L.leafK, 0, L.settled, settle, box)
+      if (box.over) L.overflow = true
+      L.settled = settle
+    }
+    return L
+  }
+  const now = visible
+  if (cache) {
+    // the limbs behind the trunk, then the back of the crown, then the leaves there still opening
     paintWood(g, back)
-    leavesOf(g, 1, X, time)
+    const L = layer(0)
+    if (L) composite(g, L, sway)
+    const from = L ? L.settled : -Infinity
+    leavesOf(g, 0, X, Y, leafK, time, from, t, screen)
+    leavesOf(g, 1, X, Y, leafK, time, from, t, screen)
+  } else {
+    leavesOf(g, 0, X, Y, leafK, time, -Infinity, t, screen)
+    paintWood(g, back)
+    leavesOf(g, 1, X, Y, leafK, time, -Infinity, t, screen)
   }
   // the dark rim of the limbs in front goes under the trunk, so they grow out of its bark
   g.fillStyle = rgb(shadow); g.fill(front.shadow)
@@ -378,13 +410,10 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     babyLeaf(g, trunkTopX + r * 0.85, trunkTopY - r * 0.4, r, Math.PI + 0.55 + (1 - ease) * 0.8, c)
   }
   if (cache) {
-    if (repaint[1]) {
-      const L = layerFor(1, m, t, key, S, v, kWant[1], X0, Y, leafK, W, H, Infinity, -Infinity, Infinity, -Infinity)
-      if (L) leavesOf(L.g, 2, X0, 0)
-    }
-    const L = layers[1]
-    if (L && L.m === m) composite(g, L, sway)
-  } else leavesOf(g, 2, X, time)
+    const L = layer(1)
+    if (L) composite(g, L, sway)
+    leavesOf(g, 2, X, Y, leafK, time, L ? L.settled : -Infinity, t, screen)
+  } else leavesOf(g, 2, X, Y, leafK, time, -Infinity, t, screen)
 
   // flowers: releases
   {
@@ -509,31 +538,50 @@ function normal(i: number, n: number): [number, number] {
   return [-ty, tx]
 }
 
+/** Where leaves may go: off it they're skipped, and with mark set, one that doesn't fit sets over. */
+interface Box { x0: number; y0: number; x1: number; y1: number; mark: boolean; over: boolean }
+
 /** A cached layer of the crown: painted windless in screen pixels at one moment, drawn later. */
 interface Layer {
   cv: HTMLCanvasElement; g: CanvasRenderingContext2D; m: TreeModel | null; key: string
-  t: number; S: number; vx: number; gy: number; ox: number; oy: number; cw: number; ch: number; k: number; shown: number
+  t: number; S: number; vx: number; gy: number; ox: number; oy: number; cw: number; ch: number; k: number
+  /** Leaves that opened up to this time are in it. */
+  settled: number
+  leafK: number; lam: Float32Array; when: number; frame: number; overflow: boolean; clipped: boolean
+  box: () => Box
 }
 const layers: (Layer | null)[] = [null, null]
+let frameNo = 0, lastFull = -99
 
-/** Get layer i ready to repaint over the crown's current extent (plus the box given), at k device pixels per CSS pixel. */
-function layerFor(i: number, m: TreeModel, t: number, key: string, S: number, v: View, k: number, X: (x: number, y: number) => number, Y: (y: number) => number, leafK: number, W: number, H: number, x0: number, x1: number, y0: number, y1: number) {
+/** A leaf takes a day and a half to open, less in a year of only a few days. */
+const popDurOf = (m: TreeModel) => Math.max(0.15, Math.min(1.5, (m.end - m.start) / 40))
+
+/** Get layer i ready to repaint over the crown's extent now and a little ahead, at k device pixels per CSS pixel. */
+function layerFor(i: number, m: TreeModel, t: number, key: string, S: number, v: View, k: number, X: (x: number, y: number) => number, Y: (y: number) => number, leafK: number, W: number, H: number, ahead: number) {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity
   for (const l of m.leaves) {
-    if (t < l.t) continue
+    if (l.t > t + ahead) continue
     const px = X(l.x, l.y), py = Y(l.y), r = l.r * leafK * 1.5 + 2
     if (px - r < x0) x0 = px - r
     if (px + r > x1) x1 = px + r
     if (py - r < y0) y0 = py - r
     if (py + r > y1) y1 = py + r
   }
-  // a little room off screen, so a small pan doesn't uncover an edge before the next repaint
-  x0 = Math.max(-W * 0.1, Math.floor(x0)); y0 = Math.max(-H * 0.1, Math.floor(y0)); x1 = Math.min(W * 1.1, Math.ceil(x1)); y1 = Math.min(H * 1.1, Math.ceil(y1))
+  // close up, only what's on screen or near it
+  const cx0 = -W * 0.5, cy0 = -H * 0.5, cx1 = W * 1.5, cy1 = H * 1.5
+  const clipped = x0 < cx0 || y0 < cy0 || x1 > cx1 || y1 > cy1
+  x0 = Math.max(cx0, Math.floor(x0)); y0 = Math.max(cy0, Math.floor(y0)); x1 = Math.min(cx1, Math.ceil(x1)); y1 = Math.min(cy1, Math.ceil(y1))
   if (!(x1 > x0 && y1 > y0)) return null
   const cw = Math.ceil((x1 - x0) * k) + 1, ch = Math.ceil((y1 - y0) * k) + 1
   let L = layers[i]
   if (!L) {
     const cv = document.createElement('canvas')
-    L = layers[i] = { cv, g: cv.getContext('2d')!, m: null, key: '', t: 0, S: 1, vx: 0, gy: 0, ox: 0, oy: 0, cw: 0, ch: 0, k: 1, shown: 0 }
+    const nl: Layer = {
+      cv, g: cv.getContext('2d')!, m: null, key: '', t: 0, S: 1, vx: 0, gy: 0, ox: 0, oy: 0, cw: 0, ch: 0, k: 1,
+      settled: -Infinity, leafK: 1, lam: new Float32Array(16), when: 0, frame: 0, overflow: false, clipped: false,
+      box: () => ({ x0: nl.ox, y0: nl.oy, x1: nl.ox + nl.cw / nl.k, y1: nl.oy + nl.ch / nl.k, mark: true, over: false }),
+    }
+    L = layers[i] = nl
   }
   // grow only, so the canvas isn't reallocated every repaint
   if (L.cv.width < cw || L.cv.height < ch) { L.cv.width = Math.max(L.cv.width, cw + 64); L.cv.height = Math.max(L.cv.height, ch + 64) }
@@ -541,7 +589,7 @@ function layerFor(i: number, m: TreeModel, t: number, key: string, S: number, v:
   g.setTransform(1, 0, 0, 1, 0, 0)
   g.clearRect(0, 0, Math.max(cw, L.cw) + 1, Math.max(ch, L.ch) + 1)
   g.setTransform(k, 0, 0, k, -x0 * k, -y0 * k)
-  Object.assign(L, { m, key, t, S, vx: v.x0, gy: v.gy, ox: x0, oy: y0, cw, ch, k })
+  Object.assign(L, { m, key, t, S, vx: v.x0, gy: v.gy, ox: x0, oy: y0, cw, ch, k, clipped })
   return L
 }
 
@@ -565,21 +613,19 @@ function woodSet(snow: number): WoodSet {
   return { shadow: new Path2D(), body: new Path2D(), inner: new Path2D(), light: new Path2D(), snow: snow > 0.02 ? new Path2D() : null }
 }
 
-/** Stamp the leaf clumps of one layer: 0 the far side of the crown, 1 the shaded ones in the middle, 2 the lit ones in front. Returns how many showed (all layers). */
-function drawLeaves(g: CanvasRenderingContext2D, m: TreeModel, t: number, st: number, leafK: number, S: number, X: (x: number, y: number) => number, Y: (y: number) => number, tint: SP.Tint, sunR: number, time: number, still: boolean, quality: number, snow: number, layer: 0 | 1 | 2) {
+/** Stamp the leaf clumps of one layer (0 the far side of the crown, 1 the shaded ones in the
+ *  middle, 2 the lit ones in front) that opened after `from` and by `to`. */
+function drawLeaves(g: CanvasRenderingContext2D, m: TreeModel, t: number, st: number, leafK: number, X: (x: number, y: number) => number, Y: (y: number) => number, tint: SP.Tint, sunR: number, time: number, still: boolean, quality: number, snow: number, layer: 0 | 1 | 2, from: number, to: number, box: Box, popDur: number) {
   const style = m.style
   const form: SP.Form = style.kind === 'evergreen' ? 'needle' : style.kind === 'willow' ? 'weep' : 'broad'
   const turn = style.autumn.length ? 0.86 * clamp01((st - 258) / 62) : 0
   const C = SP.CELL, scaleK = 1 / SP.CLUMP_R
   const atlases: (SP.Sprite | undefined)[] = []
   const caps = snow > 0.05 ? SP.snowCaps(tint) : null
-  let shown = 0
   const fl = still ? 0 : 0.0028
-  // a leaf takes a day and a half to open, less in a year of only a few days
-  const popDur = Math.max(0.15, Math.min(1.5, (m.end - m.start) / 40))
+  const spark = Math.min(0.9, popDur * 0.6)
   for (const l of m.order) {
-    if (t < l.t) continue
-    shown++
+    if (l.t > to || l.t <= from) continue
     const shade = l.sl + (l.sr - l.sl) * sunR
     const row = Math.min(SP.SHADES - 1, Math.floor(shade * SP.SHADES))
     if ((l.d < -0.3 ? 0 : row <= 1 ? 1 : 2) !== layer) continue
@@ -589,20 +635,20 @@ function drawLeaves(g: CanvasRenderingContext2D, m: TreeModel, t: number, st: nu
     const k = pop < 1 ? 1 + 2.7 * Math.pow(pop - 1, 3) + 1.7 * Math.pow(pop - 1, 2) : 1 // ease out, with a little overshoot
     const rr = l.r * leafK * Math.max(0, k)
     if (rr < 0.6) continue
+    const flutter = fl * Math.sin(time * 2.3 + l.h1 * 40) * l.y
+    const px = X(l.x + flutter, l.y), py = Y(l.y)
+    const d = C * rr * scaleK, h = d / 2
+    if (px + h < box.x0 || px - h > box.x1 || py + h < box.y0 || py - h > box.y1) { if (box.mark) box.over = true; continue }
+    if (box.mark && (px - h < box.x0 || px + h > box.x1 || py - h < box.y0 || py + h > box.y1)) box.over = true
     // fresh growth is lime, it darkens as it matures, and turns in autumn
     let fam = style.greens[Math.floor(l.h1 * style.greens.length)]
     if (age < 9 && style.kind !== 'evergreen') fam = age < 4 ? FAM.lime : (l.h1 < 0.5 ? FAM.lime : fam)
     if (l.h2 < turn) fam = style.autumn[Math.floor(l.h1 * 7) % style.autumn.length]
     const atlas = atlases[fam] ?? (atlases[fam] = SP.leaves(fam, form, tint))
-    const flutter = fl * Math.sin(time * 2.3 + l.h1 * 40) * l.y
-    const px = X(l.x + flutter, l.y), py = Y(l.y)
-    const d = C * rr * scaleK
-    g.drawImage(atlas, l.v * C, row * C, C, C, px - d / 2, py - d / 2, d, d)
-    if (caps && row >= 2) { g.globalAlpha = snow; g.drawImage(caps, l.v * C, 0, C, C, px - d / 2, py - d / 2, d, d); g.globalAlpha = 1 }
-    if (!still && age < 0.9 && l.h1 < 0.3) sparkle(g, px, py - rr, (1 - age / 0.9) * 0.9, rr * 0.8)
+    g.drawImage(atlas, l.v * C, row * C, C, C, px - h, py - h, d, d)
+    if (caps && row >= 2) { g.globalAlpha = snow; g.drawImage(caps, l.v * C, 0, C, C, px - h, py - h, d, d); g.globalAlpha = 1 }
+    if (!still && age < spark && l.h1 < 0.3) sparkle(g, px, py - rr, (1 - age / spark) * 0.9, rr * 0.8)
   }
-  void S
-  return shown
 }
 
 function hexRGB(c: string): [number, number, number] { return [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) as [number, number, number] }
