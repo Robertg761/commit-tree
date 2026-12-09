@@ -3,7 +3,7 @@ import { fmtDate, fmtNum } from './data'
 import { buildTree } from './tree/model'
 import { drawTree, fit } from './tree/draw'
 
-export const PLAY_URL = 'robertg761.github.io/desk-year'
+export const PLAY_URL = 'robertg761.github.io/commit-tree'
 export const CARD_W = 1080, CARD_H = 1350
 
 /** The shareable 1080x1350 card: the finished tree, its name, and the real numbers that grew it. */
@@ -21,7 +21,7 @@ export function drawCard(canvas: HTMLCanvasElement, data: YearData) {
 
   const P = 64
   g.fillStyle = 'rgba(255,250,240,.9)'; rr(P - 20, 44, CARD_W - 2 * P + 40, 200, 28)
-  g.fillStyle = '#c2571f'; g.font = font(800, 28); g.fillText(`DESK YEAR ${data.year}`, P + 4, 92)
+  g.fillStyle = '#c2571f'; g.font = font(800, 28); g.fillText(`COMMIT TREE ${data.year}`, P + 4, 92)
   g.fillStyle = '#7a6552'; g.font = font(600, 26); g.textAlign = 'right'
   g.fillText(r ? r.fullName : `@${data.owner} · ${t.reposTouched} public repos`, CARD_W - P - 4, 92); g.textAlign = 'left'
   g.fillStyle = '#2b1d12'; g.font = font(900, model.name.title.length > 18 ? 70 : 84); g.fillText(model.name.title, P, 182)
