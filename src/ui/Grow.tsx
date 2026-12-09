@@ -14,6 +14,8 @@ import { SoundToggle } from './SoundToggle'
 
 const dateOf = (year: number, t: number) => addDays(`${year}-01-01`, Math.floor(t))
 const PLANT_SECONDS = 3.4
+/** How tightly the year follows the scroll (rad/s): about 0.4 s to settle after a wheel step. */
+const SPRING = 10
 
 interface Tip { x: number; y: number; kicker: string; title: string; quote?: string }
 
@@ -66,7 +68,7 @@ export function Grow() {
   const frost = useRef<HTMLDivElement>(null)
   const barFill = useRef<HTMLElement>(null)
   const barSeed = useRef<HTMLElement>(null)
-  const st = useRef({ t: model.start, target: model.start, plant: 0, view: null as View | null, cam: null as View | null, lastDay: -1, endAt: 0, snowWas: 0, gust: 0, lastTarget: model.start, fx: new Fx(), shook: 0, finWas: false })
+  const st = useRef({ t: model.start, target: model.start, plant: 0, view: null as View | null, cam: null as View | null, lastDay: -1, endAt: 0, snowWas: 0, gust: 0, lastTarget: model.start, fx: new Fx(), shook: 0, finWas: false, v: 0 })
   const boundsAt = useMemo(() => boundsTimeline(model), [model])
   const [ended, setEnded] = useState(false)
   const [t, setT] = useState(model.start)
@@ -108,6 +110,7 @@ export function Grow() {
     const gov = new Governor(), meter = new Meter(c.parentElement)
     let raf = 0, frame = 0, prev = 0, shownDay = NaN, shownAt = 0, shownBar = NaN, shownFrost = NaN
     const loop = (now: number) => {
+      if (!gov.due(now)) { raf = requestAnimationFrame(loop); return }
       const s = st.current
       const dt = prev ? Math.min(0.1, (now - prev) / 1000) : 0
       if (prev) { if (gov.frame(now - prev)) setLowFx(gov.lowFx); meter.frame(now - prev, gov) }
@@ -121,7 +124,15 @@ export function Grow() {
         if (p0 < 0.28 && s.plant >= 0.28) sfx.plantLand()
         if (p0 < 0.42 && s.plant >= 0.42) sfx.sprout()
         if (s.plant >= 1) setPlanted(true)
-      } else s.t += (s.target - s.t) * Math.min(1, dt * 5)
+      } else {
+        // follow the scroll on a critically damped spring: it eases in and out of each wheel step
+        // instead of lurching at full speed the instant the target moves (exact step, any dt)
+        const x0 = s.t - s.target, e = Math.exp(-SPRING * dt), k = s.v + SPRING * x0
+        s.t = s.target + (x0 + k * dt) * e
+        s.v = (s.v - SPRING * k * dt) * e
+        if (Math.abs(s.t - s.target) < 1e-4 && Math.abs(s.v) < 1e-3) { s.t = s.target; s.v = 0 }
+        if (s.t > model.end || s.t < model.start) { s.t = Math.min(model.end, Math.max(model.start, s.t)); s.v = 0 } // never past the year
+      }
       // scrolling fast whips up the wind
       if (dt > 0) { const speed = Math.abs(s.target - s.lastTarget) / dt / Math.max(1, span) * 60; s.gust = Math.max(s.gust * (1 - dt * 1.5), Math.min(1, speed / 25)) }
       s.lastTarget = s.target

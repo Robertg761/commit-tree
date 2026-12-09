@@ -27,6 +27,14 @@ export class Governor {
   /** The best level this machine has held. An upgrade that fails raises it. */
   private best = 0
   private tried = -1
+  /** The display's own frame interval, measured from requestAnimationFrame. */
+  vsync = 1000 / 60
+  /** On a 120 Hz (or faster) screen that we can't fill, draw every other refresh: an even 60 beats an uneven 90. */
+  capped = false
+  private raw: number[] = []
+  private seen = 0
+  private lastTick = 0
+  private lastDraw = 0
 
   constructor() {
     const q = PARAMS.get('q')
@@ -44,7 +52,27 @@ export class Governor {
   /** Glass blur behind the HUD is dropped on the two lowest steps. */
   get lowFx() { return this.level >= LAST - 1 }
 
-  /** Feed one frame's interval in ms. Returns true when the level changed. */
+  /** Call on every requestAnimationFrame. False means skip drawing this one (we're pacing to half the refresh). */
+  due(now: number) {
+    const d = now - this.lastTick
+    this.lastTick = now
+    if (d > 2 && d < 100) {
+      this.raw.push(d)
+      if (this.raw.length >= 60) {
+        // the refresh interval is about the shortest common gap: slow frames only make gaps longer, and
+        // the odd early callback is rarer than one in five. Two windows in a row must agree.
+        const v = this.raw.sort((a, b) => a - b)[12]
+        this.vsync = Math.abs(v - this.seen) < 2 ? v : Math.max(v, this.vsync)
+        this.seen = v
+        this.raw = []
+      }
+    }
+    if (this.capped && now - this.lastDraw < this.vsync * 2 - 2) return false
+    this.lastDraw = now
+    return true
+  }
+
+  /** Feed one drawn frame's interval in ms. Returns true when the level changed. */
   frame(ms: number) {
     if (this.pinned || ms <= 0 || ms > 250) return false // a stall (tab switch, GC, resize), not a trend
     this.hist.push(ms)
@@ -53,6 +81,12 @@ export class Governor {
     if (this.hist.length < 30 || this.since < 800) return false
     const s = [...this.hist].sort((a, b) => a - b)
     const median = s[15], p90 = s[27]
+    // a fast screen we keep missing: pace to every other refresh before giving up any resolution
+    if (!this.capped && this.vsync < 12 && this.hist.filter((x) => x > this.vsync * 1.5).length > 6) {
+      this.capped = true
+      this.hist = []; this.since = 0; this.smooth = 0
+      return false
+    }
     // below ~48 fps: step down
     if (median > 21 && this.level < LAST) {
       if (this.tried === this.level && this.since < 5000) this.best = this.level + 1 // the last upgrade didn't hold
@@ -133,7 +167,9 @@ export class Meter {
     this.acc += ms; this.n++
     if (this.acc < 500) return
     const laps = [...this.laps].map(([k, v]) => `${k} ${(v / this.n).toFixed(1)}`).join(' · ')
-    this.el.textContent = `${Math.round((1000 * this.n) / this.acc)} fps · q${gov.level} · ${gov.dpr.toFixed(2)}x${laps ? ` · ms: ${laps}` : ''}`
+    // the refresh rate is only knowable when frames keep up with it, so name it only for fast screens
+    const hz = gov.vsync < 14 ? ` (${Math.round(1000 / gov.vsync)} Hz screen${gov.capped ? ', paced to half' : ''})` : ''
+    this.el.textContent = `${Math.round((1000 * this.n) / this.acc)} fps${hz} · q${gov.level} · ${gov.dpr.toFixed(2)}x${laps ? ` · ms: ${laps}` : ''}`
     this.acc = 0; this.n = 0; this.laps.clear()
   }
   dispose() { this.el?.remove() }
