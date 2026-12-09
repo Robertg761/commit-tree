@@ -5,7 +5,7 @@ import type { TreeModel, Branch } from './model'
 import { FAM } from './model'
 import { drawBack, drawFront, drawGround, clamp01, hash, palette, mixc, rgb, type SceneOpts } from './scene'
 import * as SP from './sprites'
-import { drawCritters } from './critters'
+import { drawCritters, setCritterDetail } from './critters'
 import { CLEAR, seasonMix, weatherAt } from './weather'
 
 export interface View { s: number; x0: number; gy: number }
@@ -55,6 +55,31 @@ export function boundsTimeline(m: TreeModel) {
     const G = m.scale(t), r = lr * Math.pow(G, LEAF_EXP)
     return { minX: b.minX * G - r, maxX: b.maxX * G + r, maxY: Math.max(b.maxY, m.trunkAt(t) + 0.03) * G + r }
   }
+}
+
+// The typical leaf clump radius of a tree, in tree units: what the camera and the sprite detail go by.
+const clumpRs = new WeakMap<TreeModel, number>()
+export function clumpR(m: TreeModel) {
+  let r = clumpRs.get(m)
+  if (r === undefined) {
+    const rs = m.leaves.map((l) => l.r).sort((a, b) => a - b)
+    r = rs.length ? rs[rs.length >> 1] : 0.05
+    clumpRs.set(m, r)
+  }
+  return r
+}
+// Sprite detail (sprites.ts): 1 for far views; close up, one higher level picked for this screen
+// and kept, so there are only ever two sets of atlases.
+let hiDetail = 0
+function detailFor(clumpPx: number, dev: number) {
+  const need = (clumpPx * dev) / SP.CLUMP_R
+  if (need < (SP.detail() > 1 ? 1.05 : 1.3)) return 1
+  if (!hiDetail) {
+    // what the sharpest this screen gets would ask for (the governor caps the pixel ratio at 2)
+    const best = (clumpPx * Math.min(2, Math.max(dev, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1))) / SP.CLUMP_R
+    hiDetail = Math.min(2.5, Math.max(1.5, Math.ceil(best * 0.85 * 2) / 2))
+  }
+  return hiDetail
 }
 
 // a bark texture, made once: streaks and knots
@@ -158,6 +183,11 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   const S = v.s * G
   const thick = v.s * Math.pow(G, WOOD_EXP) * (0.4 + 0.6 * ease)
   const leafK = v.s * Math.pow(G, LEAF_EXP)
+  // how sharp the sprites need to be for this zoom (sprites.ts): close up, bigger cells
+  const tf = g.getTransform(), dev = Math.hypot(tf.a, tf.b) || 1
+  const detail = detailFor(clumpR(m) * leafK, dev)
+  SP.setDetail(detail)
+  setCritterDetail(detail > 1 ? 2 : 1)
   // wind: the higher up, the more it moves
   // (a dry spell is dead still: only a tap or the scroll stirs the tree)
   const gust = (0.6 + 0.4 * Math.sin(time * 0.45) + 0.25 * Math.sin(time * 1.3)) * (1 - wth.dry) + (o.gust ?? 0) * 3
@@ -181,13 +211,12 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   // live on top, and each layer is drawn with one call, swayed as a whole.
   frameNo++
   const X0 = (x: number, _y: number) => v.x0 + x * S
-  const tf = g.getTransform(), dev = Math.hypot(tf.a, tf.b) || 1
   const popDur = popDurOf(m)
   let visible = 0
   for (const l of m.leaves) if (l.t <= t) visible++
   const cache = !still && visible >= 400
   const turnQ = m.style.autumn.length ? Math.round(8.6 * clamp01((st - 258) / 62)) : 0
-  const key = `${Math.round(dim / 0.04)}|${Math.round(snow * 3)}|${Math.round(sunR / 0.1)}|${turnQ}|${quality.toFixed(2)}`
+  const key = `${Math.round(dim / 0.04)}|${Math.round(snow * 3)}|${Math.round(sunR / 0.1)}|${turnQ}|${quality.toFixed(2)}|${detail}`
   const kWant = [dev > 1.3 ? dev * 0.5 : dev, dev]
   const need = [0, 1].map((i) => {
     const L = layers[i]
@@ -409,7 +438,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   }
   // the squirrel's knothole and the things at the foot of the tree sit on the trunk, under the limbs in front
   const unit = leafK * 0.035
-  const tintC = (c: HTMLCanvasElement) => SP.tinted(c, 'critters', tint)
+  const tintC = (c: HTMLCanvasElement) => SP.tinted(c, `critters|${detail > 1 ? 2 : 1}`, tint)
   drawCritters(g, m, t, X, Y, unit, time, still, tintC, 'trunk')
   paintWood(g, front, false)
 
@@ -430,7 +459,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
 
   // flowers: releases
   {
-    const atlas = SP.blossoms(tint), glow = SP.glow(), C = SP.BLOSSOM_CELL
+    const atlas = SP.blossoms(tint), glow = SP.glow(), C = SP.blossomCell()
     for (const fl of m.flowers) {
       if (t < fl.t) continue
       const age = t - fl.t
@@ -632,7 +661,8 @@ function drawLeaves(g: CanvasRenderingContext2D, m: TreeModel, t: number, st: nu
   const style = m.style
   const form: SP.Form = style.kind === 'evergreen' ? 'needle' : style.kind === 'willow' ? 'weep' : 'broad'
   const turn = style.autumn.length ? 0.86 * clamp01((st - 258) / 62) : 0
-  const C = SP.CELL, scaleK = 1 / SP.CLUMP_R
+  // C is a cell in the atlas (bigger at higher detail); a clump of radius rr is drawn rr * span wide
+  const C = SP.cell(), span = SP.CELL / SP.CLUMP_R
   const atlases: (SP.Sprite | undefined)[] = []
   const caps = snow > 0.05 ? SP.snowCaps(tint) : null
   const fl = still ? 0 : 0.0028
@@ -650,7 +680,7 @@ function drawLeaves(g: CanvasRenderingContext2D, m: TreeModel, t: number, st: nu
     if (rr < 0.6) continue
     const flutter = fl * Math.sin(time * 2.3 + l.h1 * 40) * l.y
     const px = X(l.x + flutter, l.y), py = Y(l.y)
-    const d = C * rr * scaleK, h = d / 2
+    const d = rr * span, h = d / 2
     if (px + h < box.x0 || px - h > box.x1 || py + h < box.y0 || py - h > box.y1) { if (box.mark) box.over = true; continue }
     if (box.mark && (px - h < box.x0 || px + h > box.x1 || py - h < box.y0 || py + h > box.y1)) box.over = true
     // fresh growth is lime, it darkens as it matures, and turns in autumn
