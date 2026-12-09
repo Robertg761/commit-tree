@@ -74,12 +74,13 @@ canvas.tree { touch-action: pan-y; cursor: crosshair; }
 .vignette { background: radial-gradient(circle at 50% 47%, rgba(10, 8, 30, 0) 35vmin, rgba(10, 8, 30, .55) 80vmax); opacity: .69; transition: opacity 1.2s ease; }
 .grow.ended .vignette { opacity: 1; }
 .frost { background: radial-gradient(circle at 50% 50%, rgba(235, 245, 255, 0) 30vmin, rgba(235, 245, 255, .55) 75vmax); opacity: 0; will-change: opacity; }
-.post > .grain { inset: -128px; background-repeat: repeat; animation: grain .42s steps(1, end) infinite; will-change: transform; }
+.post > .grain { inset: -64px; background-repeat: repeat; animation: grain .42s steps(1, end) infinite; will-change: transform; }
 @keyframes grain {
-  0% { transform: translate(0, 0); } 10% { transform: translate(-37px, 52px); } 20% { transform: translate(61px, -18px); } 30% { transform: translate(-90px, -73px); }
-  40% { transform: translate(23px, 101px); } 50% { transform: translate(-64px, 11px); } 60% { transform: translate(85px, 67px); } 70% { transform: translate(-12px, -104px); }
-  80% { transform: translate(47px, 33px); } 90% { transform: translate(-101px, 88px); }
+  0% { transform: translate(0, 0); } 10% { transform: translate(-37px, 52px); } 20% { transform: translate(61px, -18px); } 30% { transform: translate(-45px, -59px); }
+  40% { transform: translate(23px, 41px); } 50% { transform: translate(-64px, 11px); } 60% { transform: translate(55px, 37px); } 70% { transform: translate(-12px, -54px); }
+  80% { transform: translate(47px, 33px); } 90% { transform: translate(-51px, 28px); }
 }
+.grow.lowfx .post > .grain { display: none; }
 /* on the slowest machines, a plain tint instead of a live blur behind the glass */
 .grow.lowfx .glass { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(255, 255, 255, .24); }
 .fpsmeter { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 9; font: 700 12px/1 ui-monospace, Menlo, Consolas, monospace; color: #fff; background: rgba(0, 0, 0, .55); padding: 5px 8px; border-radius: 8px; pointer-events: none; }
@@ -155,7 +156,10 @@ canvas.tree { touch-action: pan-y; cursor: crosshair; }
 .finale button::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 10px rgba(255, 196, 107, .15), 0 10px 40px rgba(255, 170, 60, .7); opacity: 0; animation: glow 2.4s ease-in-out 3s infinite; pointer-events: none; }
 @keyframes glow { 50% { opacity: 1; } }
 .grow.ended .hud, .grow.ended .progress { opacity: .55; transition: opacity 1s; }
-.grow { animation: fade 1.2s ease-out; }
+/* fade the stage in with a lifting veil rather than fading the whole scroller (which would make the
+   browser composite every layer through an extra full-screen pass while the seed is planted) */
+.stage::before { content: ""; position: absolute; inset: 0; z-index: 10; background: #1d2350; pointer-events: none; opacity: 0; animation: unveil 1.2s ease-out backwards; }
+@keyframes unveil { from { opacity: 1; } to { opacity: 0; } }
 
 /* ---- the card ---- */
 .reveal { animation: rise .7s cubic-bezier(.2,.8,.2,1); display: flex; flex-direction: column; align-items: center; gap: .9rem; padding: 2vh 1rem; max-height: 100vh; }

@@ -167,8 +167,9 @@ export class Meter {
     this.acc += ms; this.n++
     if (this.acc < 500) return
     const laps = [...this.laps].map(([k, v]) => `${k} ${(v / this.n).toFixed(1)}`).join(' · ')
-    const hz = Math.round(1000 / gov.vsync)
-    this.el.textContent = `${Math.round((1000 * this.n) / this.acc)} fps (${hz} Hz${gov.capped ? ', paced to half' : ''}) · q${gov.level} · ${gov.dpr.toFixed(2)}x${laps ? ` · ms: ${laps}` : ''}`
+    // the refresh rate is only knowable when frames keep up with it, so name it only for fast screens
+    const hz = gov.vsync < 14 ? ` (${Math.round(1000 / gov.vsync)} Hz screen${gov.capped ? ', paced to half' : ''})` : ''
+    this.el.textContent = `${Math.round((1000 * this.n) / this.acc)} fps${hz} · q${gov.level} · ${gov.dpr.toFixed(2)}x${laps ? ` · ms: ${laps}` : ''}`
     this.acc = 0; this.n = 0; this.laps.clear()
   }
   dispose() { this.el?.remove() }
