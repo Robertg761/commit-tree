@@ -208,7 +208,7 @@ function useNoteTexture(color: string, name: string, sub: string, badge: string 
 }
 
 function Note({ i, shift }: { i: number; shift: YearData['shifts'][number] }) {
-  const tex = useNoteTexture(NOTE_COLORS[i], shift.name, `${shift.commits} commits`, shift.yard ? `YARD #${shift.yard}` : null, '#7a2d00')
+  const tex = useNoteTexture(NOTE_COLORS[i], shift.name, shift.note ?? `${shift.commits} commits`, shift.yard ? `YARD #${shift.yard}` : null, '#7a2d00')
   const side = i < 4 ? -1 : 1
   const j = i % 4
   const x = side * (0.72 + (j % 2) * 0.26)

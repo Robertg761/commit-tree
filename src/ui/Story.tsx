@@ -3,6 +3,7 @@ import { useGame, live } from '../store'
 import { fmtNum } from '../data'
 import { dayOfYear } from '../sim'
 import { buildStory, personaFor, PERSONAS, type Trait } from '../story'
+import { buildRepoStory, repoEnding, REPO_PERSONAS } from '../repo/story'
 import { sfx } from '../sfx'
 
 const SPEED = 55 // characters a second
@@ -11,7 +12,8 @@ const SPEED = 55 // characters a second
 export function Story() {
   const data = useGame((s) => s.data)!
   const finishRun = useGame((s) => s.finishRun)
-  const scenes = useMemo(() => buildStory(data), [data])
+  const scenes = useMemo(() => (data.repo ? buildRepoStory(data) : buildStory(data)), [data])
+  const personas = data.repo ? REPO_PERSONAS : PERSONAS
   const [i, setI] = useState(0)
   const [picked, setPicked] = useState<number | null>(null)
   const [typed, setTyped] = useState(0)
@@ -51,7 +53,7 @@ export function Story() {
   }
   const next = () => { sfx.flip(); setI((n) => n + 1); setPicked(null); setTyped(0) }
   const finish = () => {
-    const p = PERSONAS[personaFor(traits)]
+    const p = personas[personaFor(traits)]
     finishRun({ persona: p.name, line: p.line, picks: scenes.length })
   }
 
@@ -68,12 +70,12 @@ export function Story() {
 
   if (ended) {
     const t = data.totals
-    const p = PERSONAS[personaFor(traits)]
+    const p = personas[personaFor(traits)]
     return (
       <div className="story ending">
         <p className="kicker">{data.year} · that's a wrap</p>
         <h2>One year at this desk</h2>
-        <p>{fmtNum(t.commits)} commits on {t.activeDays} days. {fmtNum(t.releases)} releases. {data.sim.crunches.length} Hackyard builds, one robot, one silver medal, and one lock missed by five minutes.</p>
+        <p>{data.repo ? repoEnding(data) : `${fmtNum(t.commits)} commits on ${t.activeDays} days. ${fmtNum(t.releases)} releases. ${data.sim.crunches.length} Hackyard builds, one robot, one silver medal, and one lock missed by five minutes.`}</p>
         <div className="persona">
           <small>You played it as</small>
           <b>{p.name}</b>

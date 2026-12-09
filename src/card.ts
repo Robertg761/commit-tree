@@ -24,7 +24,8 @@ export function drawCard(canvas: HTMLCanvasElement, data: YearData, run: RunResu
 
   const P = 72
   g.fillStyle = '#c2571f'; g.font = font(800, 30); g.fillText(`DESK YEAR ${data.year}`, P, 104)
-  g.fillStyle = '#7a6552'; g.font = font(600, 28); g.fillText(`@${data.owner} · a year in a developer's chair`, P, 146)
+  const r = data.repo
+  g.fillStyle = '#7a6552'; g.font = font(600, 28); g.fillText(r ? `${r.fullName} · a year at the desk` : `@${data.owner} · a year in a developer's chair`, P, 146)
   g.fillStyle = '#2b1d12'; g.font = font(900, 96); g.fillText(persona(t), P - 4, 262)
 
   // stat tiles
@@ -33,9 +34,9 @@ export function drawCard(canvas: HTMLCanvasElement, data: YearData, run: RunResu
     [fmtNum(t.commits), 'commits'],
     [String(t.activeDays), 'days at the desk'],
     [`${t.longestStreak} days`, 'longest streak'],
-    [fmtHour(t.peakHour), 'busiest hour'],
+    [fmtHour(t.peakHour), r ? 'busiest hour, all time' : 'busiest hour'],
     [MONTHS[t.peakMonth].slice(0, 3), `busiest month (${fmtNum(data.months[t.peakMonth])})`],
-    [`${aiPct}%`, 'signed by an AI agent'],
+    r ? (r.releases.length ? [fmtNum(r.releases.length), 'releases'] : [fmtNum(r.people), r.people === 1 ? 'committer' : 'committers']) : [`${aiPct}%`, 'signed by an AI agent'],
   ]
   stats.forEach(([v, l], i) => {
     const x = P + (i % 3) * 318, y = 316 + Math.floor(i / 3) * 172
@@ -57,7 +58,7 @@ export function drawCard(canvas: HTMLCanvasElement, data: YearData, run: RunResu
     g.beginPath(); g.roundRect(hx + col * s, hy + row * s, s - 3.5, s - 3.5, 3); g.fill()
   }
   g.fillStyle = '#c2571f'; g.font = font(700, 27)
-  g.fillText(`Biggest day ${fmtDate(t.biggestDay)}: ${t.biggestDayCount} commits. ${t.releases} releases shipped.`, P, 884)
+  g.fillText(`Biggest day ${fmtDate(t.biggestDay)}: ${t.biggestDayCount} commits.${t.releases ? ` ${t.releases} releases shipped.` : ''}`, P, 884)
 
   // sticky notes: the year's projects
   g.font = font(800, 24)
@@ -80,6 +81,6 @@ export function drawCard(canvas: HTMLCanvasElement, data: YearData, run: RunResu
   g.fillText(run ? `I played it as ${run.persona}` : 'Play the year yourself', P + 28, y0 + 60)
 
   g.fillStyle = '#fff3dc'; g.font = font(600, 22)
-  g.fillText(`Real data: git history of ${t.reposTouched} public repos, Newfoundland time. Private repos excluded.`, P, CARD_H - 84)
-  g.fillText(`Play it: ${PLAY_URL}  ·  Hackyard Yard #8 · Wrapped`, P, CARD_H - 48)
+  g.fillText(r ? `Real data: GitHub API, ${r.branch} branch of ${r.fullName}, merges not counted.` : `Real data: git history of ${t.reposTouched} public repos, Newfoundland time. Private repos excluded.`, P, CARD_H - 84)
+  g.fillText(`${r ? 'Play your repo' : 'Play it'}: ${PLAY_URL}  ·  Hackyard Yard #8 · Wrapped`, P, CARD_H - 48)
 }

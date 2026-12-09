@@ -1,29 +1,23 @@
 import { useGame } from '../store'
-import { fmtNum } from '../data'
+import { fmtDate, fmtNum } from '../data'
 import { sfx } from '../sfx'
 
 export function Intro() {
   const data = useGame((s) => s.data)!
-  const lightsOn = useGame((s) => s.lightsOn)
-  const turnOn = useGame((s) => s.turnOnLights)
   const startRun = useGame((s) => s.startRun)
+  const goHome = useGame((s) => s.goHome)
+  const r = data.repo
   return (
     <div className="panel center intro">
-      {!lightsOn ? (
-        <>
-          <p className="kicker">Hackyard Yard #8 · Wrapped</p>
-          <h1>Desk Year</h1>
-          <p>A short story about one developer's {data.year}. You make the calls. The git log keeps the receipts.</p>
-          <button className="big" onClick={() => { sfx.unlock(); sfx.tick(); turnOn() }} autoFocus>Flip the light switch</button>
-        </>
+      <p className="kicker">{r ? `${r.fullName} · ${data.year}` : `January 1, ${data.year}`}</p>
+      <h1>{r ? r.name : `You are ${data.owner}.`}</h1>
+      {r ? (
+        <p>{r.description ? `“${r.description}” ` : ''}You sit at its desk for {data.year}. Every number in this story is real: {fmtNum(data.totals.commits)} commits on {r.branch}, read from GitHub on {fmtDate(r.fetchedAt.slice(0, 10))}. The choices are yours. They change the jokes, never the facts.</p>
       ) : (
-        <>
-          <p className="kicker">January 1, {data.year}</p>
-          <h1>You are {data.owner}.</h1>
-          <p>Every number in this story is real: {fmtNum(data.totals.commits)} commits from {data.totals.reposTouched} public repos. The choices are yours. They change the jokes, never the facts.</p>
-          <button className="big" onClick={() => { sfx.unlock(); startRun() }} autoFocus>Sit down</button>
-        </>
+        <p>Every number in this story is real: {fmtNum(data.totals.commits)} commits from {data.totals.reposTouched} public repos. The choices are yours. They change the jokes, never the facts.</p>
       )}
+      <button className="big" onClick={() => { sfx.unlock(); startRun() }} autoFocus>Sit down</button>
+      <p><button className="link" onClick={goHome}>Pick another repo</button></p>
     </div>
   )
 }

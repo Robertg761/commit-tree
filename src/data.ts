@@ -1,7 +1,7 @@
 export type Kind = 'fix' | 'feature' | 'chore'
 export interface Card { msg: string; raw: string; kind: Kind; why: string; date: string; ai: boolean }
 export interface Shift {
-  id: string; name: string; repo: string; blurb?: string; yard?: number; cursed?: boolean
+  id: string; name: string; repo: string; blurb?: string; note?: string; yard?: number; cursed?: boolean
   commits: number; aiCommits: number; activeDays: number; first: string | null; last: string | null
   tags: { name: string; date: string }[]; kinds: Record<Kind, number>; deck: Card[]
 }
@@ -17,6 +17,26 @@ export interface YearData {
   shifts: Shift[]
   sim: SimData
   shelf: { repo: string; commits: number }[]
+  /** Only for a pasted repo: what one repo has that a whole year of repos doesn't. */
+  repo?: RepoExtras
+}
+
+export interface RepoExtras {
+  fullName: string; owner: string; name: string; description: string | null; url: string
+  stars: number; forks: number; createdAt: string; language: string | null; languages: [string, number][]
+  fetchedAt: string; windowStart: string; listed: number; branch: string
+  people: number; newcomers: number; bots: string[]
+  top: { login: string; commits: number; first: string | null; newcomer: boolean }[]
+  releases: { tag: string; name: string; date: string; prerelease: boolean }[]
+  punch: [number, number, number][]
+  /** Commits we could read the messages of (newest of the year + the oldest page + the busiest day). */
+  sampleSize: number; sampleFrom: string | null; sampleTo: string | null
+  words: { fix: number; feat: number; revert: number; wip: number; typo: number; oops: number; docs: number; deps: number }
+  ai: number; aiNames: string[]; botCommits: number
+  firstCommit: { msg: string; date: string; who: string } | null
+  bigDayQuotes: string[]
+  funniest: { msg: string; date: string }[]
+  kinds: Record<ItemKind, number>
 }
 
 export type ItemKind = 'fix' | 'feature' | 'chore' | 'plain'

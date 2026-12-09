@@ -1,7 +1,19 @@
 import { create } from 'zustand'
 import type { YearData } from './data'
+import { loadYear } from './data'
+import { loadRepoYear } from './repo/load'
+import { RepoError } from './repo/github'
+import { tooQuiet } from './repo/story'
 
-export type Phase = 'loading' | 'intro' | 'play' | 'reveal'
+export type Phase = 'home' | 'loading' | 'intro' | 'play' | 'reveal'
+export interface LoadError { message: string; kind: string; resetAt?: number; repo?: string }
+
+/** Keep the address bar shareable: ?repo=owner/name plays that repo, ?play=robert plays Robert's year. */
+function setUrl(q: string) {
+  const u = new URL(location.href)
+  u.search = q
+  history.replaceState(null, '', u)
+}
 /** How one playthrough went: only the player's choices. None of it is a stat about the real year. */
 export interface RunResult { persona: string; line: string; picks: number }
 
@@ -21,13 +33,17 @@ export function resetLive() { Object.assign(live, { mug: 1, hour: 9, day: -1, ro
 
 interface State {
   data: YearData | null
-  error: string | null
+  error: LoadError | null
+  step: string
+  goHome: () => void
+  loadRepo: (name: string) => Promise<void>
+  loadRobert: () => Promise<void>
   phase: Phase
   lightsOn: boolean
   run: RunResult | null
   attempt: number
   setData: (d: YearData) => void
-  setError: (e: string) => void
+  setError: (e: LoadError | null) => void
   setPhase: (p: Phase) => void
   turnOnLights: () => void
   startRun: () => void
@@ -35,7 +51,27 @@ interface State {
 }
 
 export const useGame = create<State>((set) => ({
-  data: null, error: null, phase: 'loading', lightsOn: false, run: null, attempt: 0,
+  data: null, error: null, phase: 'home', lightsOn: false, run: null, attempt: 0, step: '',
+  goHome: () => { resetLive(); setUrl(''); set({ phase: 'home', data: null, error: null, run: null, lightsOn: false }) },
+  loadRepo: async (name) => {
+    resetLive()
+    set({ phase: 'loading', error: null, data: null, run: null, step: 'Knocking on the door' })
+    try {
+      const data = await loadRepoYear(name, (step) => set({ step }))
+      if (tooQuiet(data)) throw new RepoError(`${data.repo!.fullName} only has ${data.totals.commits} commit${data.totals.commits === 1 ? '' : 's'} on ${data.repo!.branch} this year. That's too quiet for a story. Try a busier repo.`, 'empty')
+      setUrl(`?repo=${data.repo!.fullName}`)
+      set({ data, phase: 'intro', lightsOn: true })
+    } catch (e) {
+      const err = e instanceof RepoError ? { message: e.message, kind: e.kind, resetAt: e.resetAt } : { message: String((e as Error)?.message ?? e), kind: 'network' }
+      set({ phase: 'home', error: { ...err, repo: name } })
+    }
+  },
+  loadRobert: async () => {
+    resetLive()
+    set({ phase: 'loading', error: null, data: null, run: null, step: 'Unlocking the office' })
+    try { const data = await loadYear(); setUrl('?play=robert'); set({ data, phase: 'intro', lightsOn: true }) }
+    catch (e) { set({ phase: 'home', error: { message: String((e as Error).message), kind: 'network' } }) }
+  },
   setData: (data) => set({ data, phase: 'intro' }),
   setError: (error) => set({ error }),
   setPhase: (phase) => set({ phase }),
