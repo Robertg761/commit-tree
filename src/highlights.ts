@@ -89,7 +89,15 @@ export function buildHighlights(data: YearData, m: TreeModel): Highlight[] {
     const t = fl.length ? Math.max(...fl.map(({ f }) => f.t)) + 0.3 : dayOfYear(day) + 0.6
     const names = spree.map((x) => x.name), allRel = r ? rel.length : Math.max(rel.length, T.releases)
     const of = spree[0].of ? ` of ${spree[0].of}` : ''
-    out.push(spree.length > 1 ? {
+    // (the year's count leads when it is the bigger news; the day's few are the detail)
+    const many = allRel >= spree.length + 3
+    const named = `${names.length > 3 ? `**${names[0]}** and ${say(names.length - 1)} more` : list(names.map((x, i) => (i ? x : `**${x}**`)))}${of}`
+    out.push(spree.length > 1 && many ? {
+      id: 'release', t, icon: 'blossom', kicker: `${first ? 'First blossoms' : 'Blossoms'} · ${fmtDate(day)}`,
+      hero: { n: allRel }, unit: `releases in ${y}`,
+      line: `${first ? `The first ${say(spree.length)} open on **${fmtDate(day)}**` : `**${cap(say(spree.length))}** on ${fmtDate(day)} alone, the most in one day`}: ${named}. Every release opens a blossom.`,
+      anchor: fl.length ? { kind: 'flowers', idx: fl.map(({ i }) => i) } : undefined, weight: 8,
+    } : spree.length > 1 ? {
       id: 'release', t, icon: 'blossom', kicker: `${first ? 'First blossoms' : 'Blossoms'} · ${fmtDate(day)}`,
       hero: { n: spree.length }, unit: 'releases in one day',
       line: `${names.length > 3 ? `**${names[0]}** and ${say(names.length - 1)} more` : `**${names[0]}**, ${list(names.slice(1))}`}${of}, all tagged on ${fmtDate(day)}${allRel > spree.length ? `, ${first ? 'the first' : 'the most in one day'} of **${fmtNum(allRel)}** this year` : ''}. Every release opens a blossom.`,
@@ -147,9 +155,9 @@ export function buildHighlights(data: YearData, m: TreeModel): Highlight[] {
     const short = gap.len <= 14
     out.push({
       id: 'quiet', t: kept ? Math.max(kept.t + 0.6, gap.t0 + 2) : (gap.t0 + gap.t1) / 2, icon: season === 'snow' ? 'snow' : kind,
-      kicker: `${kind === 'icicle' ? 'Icicles' : kind === 'web' ? 'The web' : 'Mushrooms'} · ${short ? 'longest break' : 'longest quiet stretch'}`,
-      hero: { n: gap.len }, unit: short ? 'days off: the longest break all year' : 'days without a commit',
-      line: `${short ? `**${fmtDate(from)}** to **${fmtDate(to)}**.` : `From **${fmtDate(from)}** to **${fmtDate(to)}** nothing lands.`} ${after}`,
+      kicker: `${kind === 'icicle' ? 'Icicles' : kind === 'web' ? 'The web' : 'Mushrooms'} · ${short ? 'longest break' : 'longest rest'}`,
+      hero: { n: gap.len }, unit: short ? 'days off: the longest break all year' : 'days of rest, the longest all year',
+      line: `${short ? `**${fmtDate(from)}** to **${fmtDate(to)}**.` : `From **${fmtDate(from)}** to **${fmtDate(to)}**, the tree rests.`} ${after}`,
       anchor: kept ? { kind: 'critter', c: kept } : undefined, weight: 7,
     })
   }
@@ -333,12 +341,16 @@ export function openingOf(data: YearData) {
 /** The sky of the hour the tree is named for (the year is one long day: scene.ts), for the finale and the card. */
 const SKY: Record<string, number> = { Midnight: 364, Sleepless: 365, Dawn: 8, Morning: 64, Noonday: 196, Sunlit: 262, Sunset: 314, Dusk: 330, Starlit: 360, Moonlit: 364 }
 export const skyOf = (word: string) => SKY[word] ?? 312
+/** The season the finished tree is shown in, in the finale and on the card: the crown turned, before it falls. */
+export const CROWN_T = 290
 
 /** What the finale says: the tree's name, why, and the three numbers the share card carries. */
 export function finaleOf(data: YearData, m: TreeModel) {
   const r = data.repo, n = m.name
   return {
-    kick: r ? `${r.fullName} in ${data.year} grew into` : `@${data.owner}\u2019s ${data.year} grew into`,
+    // (the repo's name is kept on one line: the owner was on the opening)
+    kick: r ? `In ${data.year}, ${r.name} grew into` : `@${data.owner}\u2019s ${data.year} grew into`,
+    kickName: r ? r.name : `@${data.owner}`,
     title: n.title,
     why: [{ b: n.word, rest: ` ${nb(n.hourWhy)} ` }, { b: n.noun, rest: ` ${n.nounWhy}` }],
     facts: factsOf(data),

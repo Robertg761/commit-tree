@@ -3,7 +3,7 @@ import { fmtDate } from './data'
 import { buildTree } from './tree/model'
 import { drawTree, fit } from './tree/draw'
 import { drawBack, drawFront, drawGround, drawPost } from './tree/scene'
-import { factsOf, skyOf } from './highlights'
+import { CROWN_T, factsOf, skyOf } from './highlights'
 import { paintIcon } from './icons'
 
 export const PLAY_URL = 'robertg761.github.io/commit-tree'
@@ -51,7 +51,7 @@ export function drawCard(canvas: HTMLCanvasElement, data: YearData) {
   const scene = { t: skyT, time: 0, W: CARD_W, H: CARD_H, gy: v.gy, cx: v.x0, still: true }
   drawBack(g, scene)
   drawGround(g, scene)
-  drawTree(g, model, model.end + 3, CARD_W, CARD_H, v, { weather: false, still: true, sceneT: Math.max(300, Math.min(skyT, 340)), background: false })
+  drawTree(g, model, model.end + 3, CARD_W, CARD_H, v, { weather: false, still: true, sceneT: CROWN_T, skyT, background: false })
   drawFront(g, scene)
 
   // the words sit on a deep fade of the sky's own colour, dense by the time they start
