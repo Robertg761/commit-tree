@@ -197,7 +197,7 @@ export function Grow() {
       const near = nearSpec(model, W, H, wide)
       const leaf = leafPx(model, s.t, v, near)
       s.fx.cr = leaf
-      s.twig = s.view.s > near.px(s.t) * 0.7 ? near.leaf * SPRAY : 0
+      s.twig = s.view.s > near.px(s.t) * 0.82 ? near.leaf * SPRAY : 0
       s.fx.step(dt)
       if (s.shook > 0) s.shook = Math.max(0, s.shook - dt * 1.2)
       const time = now / 1000

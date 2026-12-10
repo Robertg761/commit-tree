@@ -181,7 +181,8 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   // pulled back (the finale) as clumps. Between the two, one fades into the other.
   const nearSet = o.near && !still ? nearOf(m, o.near) : null
   const ratio = nearSet ? (v.s * m.scale(t)) / o.near!.px(t) : 0
-  const farA = nearSet ? 1 - smooth((ratio - 0.55) / 0.3) : 1, nearA = 1 - farA
+  // (the finale's view is never more than two thirds of the climbing camera's scale: camera.ts s1)
+  const farA = nearSet ? 1 - smooth((ratio - 0.72) / 0.2) : 1, nearA = 1 - farA
   // (in the close view the only clumps left are the blurred ones behind: the small sprites do)
   const detail = farA < 0.01 ? 1 : detailFor(clumpR(m) * leafK, dev)
   SP.setDetail(detail)
