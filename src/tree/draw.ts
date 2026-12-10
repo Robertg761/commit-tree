@@ -259,6 +259,9 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     const L = layers[i]
     if (!on[i]) return 0
     if (!L || L.m !== m) return 2
+    // (a jump through the year, or well back before what it holds: it is another crown, and shown
+    // until its turn came it would be a hard-edged slab of the wrong season: at once)
+    if (Math.abs(t - L.t) > 20 || t < L.settled - 1) return 2
     if (L.k !== kWant[i]) return 1
     if (L.key !== key && time - L.when > 0.5) return 1
     // scrolled back: at once. Leaves ageing: within a few days of the year, but a fast scroll
@@ -381,7 +384,10 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   resetWood()
   barkLook({ shadow, body, light, lx, ly, dim: pal.dusk * 0.5, ref: refPx, quality, W, H, marks: m.style.bark?.marks })
   // (up close, a week's branch whose leaves are all too crowded to draw isn't drawn either: no bare sticks)
-  const bare = nearSet && nearA > 0.5 ? nearSet.keep : null, upto = bare ? nearSet!.upto : null
+  // (pulling back they grow out again, to their whole length, as the close view fades: all at once in
+  // one frame, dozens of twigs and a limb's far half would spring out of the crown)
+  const prune = nearSet ? smooth((nearA - 0.3) / 0.45) : 0
+  const bare = nearSet && prune > 0.001 ? nearSet.keep : null, upto = bare ? nearSet!.upto : null
   const leadPx = Math.max(0.02, m.leadAt(t)) * S
   tips.length = 0; crotches.length = 0
   for (let bi = 0; bi < bs.length; bi++) {
@@ -398,21 +404,30 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       r = Math.min(r, b.parent === 0 ? TR[b.at] * (0.42 + 0.36 * smooth((trunk.ys[b.at] - zFork + 0.12) / 0.12)) : base[b.parent] * bs[b.parent].taper[b.at] * 0.45)
     }
     base[bi] = r
-    if (bare && b.kind >= 2 && !bare[bi]) continue
     const isBack = b.z < -0.2
     // how far it has grown
-    // (up close a branch stops where the last thing drawn grows from it: past that it would be a bare stick)
-    const n = upto && b.kind >= 1 && b.kind <= 3 ? Math.min(b.xs.length, Math.max(2, upto[bi] + 1)) : b.xs.length
+    // (up close a branch stops where the last thing drawn grows from it: past that it would be a bare stick;
+    // and a week's branch with nothing drawn on it isn't drawn at all)
+    const len = b.xs.length
+    let cap = len - 1
+    if (upto && b.kind >= 1 && b.kind <= 3) cap = Math.min(len - 1, Math.max(1, upto[bi]))
+    if (bare && b.kind >= 2 && !bare[bi]) cap = 0
+    if (cap < len - 1) cap += (len - 1 - cap) * (1 - prune)
+    if (cap < 0.05) continue
+    if (t < b.ts[0]) continue
+    let endT = 0
+    while (endT < len - 1 && b.ts[endT + 1] <= t) endT++
+    let frT = 0
+    if (endT < len - 1) { const d = b.ts[endT + 1] - b.ts[endT]; frT = d > 0 ? clamp01((t - b.ts[endT]) / d) : 1 }
+    const pos = Math.min(endT + frT, cap)
+    const end = Math.min(len - 1, Math.floor(pos))
+    let fr = end < len - 1 ? pos - end : 0
+    const n = Math.min(len, end + 2)
     // (cut short like that, it is the stalk of the twig that grows on from its end: slender, narrowing all the way)
     // (a limb cut short so is the same: never a sawn-off stump in the air)
-    const cut = b.kind >= 1 && n < b.xs.length
-    if (cut) cutAt[bi] = n - 1
-    if (t < b.ts[0]) continue
-    let end = 0
-    while (end < n - 1 && b.ts[end + 1] <= t) end++
-    let fr = 0
-    if (end < n - 1) { const d = b.ts[end + 1] - b.ts[end]; fr = d > 0 ? clamp01((t - b.ts[end]) / d) : 1 }
-    const growing = end < n - 1
+    const cut = b.kind >= 1 && cap < len - 1 - 1e-6
+    if (cut) cutAt[bi] = Math.round(cap)
+    const growing = endT + frT < cap - 1e-6
     let cnt = 0
     if (PX.length < n + 8) { PX = new Float32Array(n + 12); PY = new Float32Array(n + 12); PR = new Float32Array(n + 12); DL = new Float32Array(n + 12) }
     const lb = b.limb >= 0 ? m.limbs[b.limb] : null, lk = lb ? lamNow[b.limb] : 1
@@ -427,7 +442,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       if (py > y1) y1 = py
     }
     for (let i = 0; i <= end; i++) put(ax + (b.xs[i] - ax) * lk, ay + (b.ys[i] - ay) * lk, b.kind === 0 ? TR[i] : r * b.taper[i])
-    if (growing && fr > 0.02) {
+    if ((growing || cut) && fr > 0.02 && end < len - 1) {
       const xx = b.xs[end] + (b.xs[end + 1] - b.xs[end]) * fr, yy = b.ys[end] + (b.ys[end + 1] - b.ys[end]) * fr
       put(ax + (xx - ax) * lk, ay + (yy - ay) * lk, b.kind === 0 ? TR[end] + (TR[end + 1] - TR[end]) * fr : r * (b.taper[end] + (b.taper[end + 1] - b.taper[end]) * fr))
     } else fr = 0
@@ -1079,8 +1094,24 @@ function composite(g: CanvasRenderingContext2D, L: Layer, now: { S: number; x0: 
 // picture fades in over the last one (a repaint that took in a few new clumps, or the autumn's
 // next colour, would otherwise swap the whole back of the crown in one frame).
 const FADE = 0.55
-interface Soft { c: HTMLCanvasElement[]; stamp: string; prev: Layer | null; now: Layer | null; t0: number; mixed: boolean }
-const soft: Soft | null = typeof document === 'undefined' ? null : { c: [0, 1, 2, 3, 4, 5].map(() => document.createElement('canvas')), stamp: '', prev: null, now: null, t0: -99, mixed: false }
+interface Soft { c: HTMLCanvasElement[]; stamp: string; prev: Layer | null; now: Layer | null; t0: number; mixed: boolean; dur: number; lin: boolean }
+const soft: Soft | null = typeof document === 'undefined' ? null : { c: [0, 1, 2, 3, 4, 5].map(() => document.createElement('canvas')), stamp: '', prev: null, now: null, t0: -99, mixed: false, dur: FADE, lin: false }
+/** Fade out the sides of a w x h picture where it was cut (open: 1 left, 2 top, 4 right, 8 bottom). */
+function feather(out: CanvasRenderingContext2D, w: number, h: number, open: number) {
+  if (!open) return
+  out.globalCompositeOperation = 'destination-out'
+  const fx = w * 0.09, fy = h * 0.08
+  const side = (x0: number, y0: number, x1: number, y1: number, rx: number, ry: number, rw: number, rh: number) => {
+    const gr = out.createLinearGradient(x0, y0, x1, y1)
+    gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)')
+    out.fillStyle = gr; out.fillRect(rx, ry, rw, rh)
+  }
+  if (open & 1) side(0, 0, fx, 0, 0, 0, fx, h)
+  if (open & 4) side(w, 0, w - fx, 0, w - fx, 0, fx, h)
+  if (open & 2) side(0, 0, 0, fy, 0, 0, w, fy)
+  if (open & 8) side(0, h, 0, h - fy, 0, h - fy, w, fy)
+  out.globalCompositeOperation = 'source-over'
+}
 function soften(L: Layer, haze = '', hazeA = 0, time = 0): Layer {
   if (!soft) return L
   const w = L.cw, h = L.ch, aw = Math.ceil(w / 2), ah = Math.ceil(h / 2), bw = Math.ceil(w / 4), bh = Math.ceil(h / 4)
@@ -1097,8 +1128,11 @@ function soften(L: Layer, haze = '', hazeA = 0, time = 0): Layer {
     // (mid-fade, what is on screen is the mix: that is what the next fade starts from)
     const was = soft.now, c = soft.c
     if (was && was.m === L.m) {
-      if (soft.prev && soft.mixed && time - soft.t0 < FADE) { soft.prev = { ...was, cv: c[5] }; [c[4], c[5]] = [c[5], c[4]] }
-      else { soft.prev = was; [c[3], c[4]] = [c[4], c[3]] }
+      // (and from there it goes on at the pace it had, not from a standstill: scrolling, a repaint comes
+      // every few frames, and a fade that eased in afresh each time would never get far from the
+      // first picture: a slab of last season's crown held behind this one's for as long as the scroll)
+      if (soft.prev && soft.mixed && time - soft.t0 < soft.dur) { soft.prev = { ...was, cv: c[5] }; [c[4], c[5]] = [c[5], c[4]]; soft.lin = true }
+      else { soft.prev = was; [c[3], c[4]] = [c[4], c[3]]; soft.lin = false }
       soft.t0 = time; soft.mixed = false
     } else { soft.prev = null; soft.t0 = -99 }
     soft.stamp = stamp
@@ -1120,28 +1154,20 @@ function soften(L: Layer, haze = '', hazeA = 0, time = 0): Layer {
     // (far things take on the colour of the air)
     if (haze) { out.globalCompositeOperation = 'source-atop'; out.globalAlpha = hazeA; out.fillStyle = haze; out.fillRect(0, 0, w, h); out.globalAlpha = 1 }
     // (the cut sides fade out)
-    if (L.open) {
-      out.globalCompositeOperation = 'destination-out'
-      const fx = w * 0.09, fy = h * 0.08
-      const side = (x0: number, y0: number, x1: number, y1: number, rx: number, ry: number, rw: number, rh: number) => {
-        const gr = out.createLinearGradient(x0, y0, x1, y1)
-        gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)')
-        out.fillStyle = gr; out.fillRect(rx, ry, rw, rh)
-      }
-      if (L.open & 1) side(0, 0, fx, 0, 0, 0, fx, h)
-      if (L.open & 4) side(w, 0, w - fx, 0, w - fx, 0, fx, h)
-      if (L.open & 2) side(0, 0, 0, fy, 0, 0, w, fy)
-      if (L.open & 8) side(0, h, 0, h - fy, 0, h - fy, w, fy)
-    }
+    feather(out, w, h, L.open)
     out.globalCompositeOperation = 'source-over'
     soft.now = { ...L, cv: O }
+    // (the slow fade is for a few new clumps taking their place as the year goes on; a long way through
+    // the year since the last picture, or back, or only the haze over it changing, a quick one: a slow
+    // fade from another season's crown would hold its colour behind this one's leaves)
+    soft.dur = soft.prev && L.t > soft.prev.t + 0.01 && L.t - soft.prev.t <= 4 ? FADE : 0.16
   }
   const now = soft.now!
-  const prev = soft.prev, u = (time - soft.t0) / FADE
+  const prev = soft.prev, u = (time - soft.t0) / soft.dur
   if (!prev || u >= 1 || u < 0) return now
   // the old picture and the new, mixed (added at a and 1 - a: the mass behind never thins mid-fade),
   // in the new one's frame of the tree
-  const a = u * u * (3 - 2 * u)
+  const a = soft.lin ? u : u * u * (3 - 2 * u)
   const x = fit(soft.c[5], w, h)
   x.globalCompositeOperation = 'lighter'
   x.globalAlpha = a; x.drawImage(now.cv, 0, 0, w, h, 0, 0, w, h)
@@ -1149,7 +1175,10 @@ function soften(L: Layer, haze = '', hazeA = 0, time = 0): Layer {
   const px = (now.vx + ((prev.ox - prev.vx) / prev.S) * now.S - now.ox) * now.k
   const py = (now.gy - ((prev.gy - prev.oy) / prev.S) * now.S - now.oy) * now.k
   x.globalAlpha = 1 - a; x.drawImage(prev.cv, 0, 0, prev.cw, prev.ch, px, py, prev.cw * r, prev.ch * r)
-  x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1
+  x.globalAlpha = 1
+  // (the old picture is cut where the new one's canvas ends: feathered there too, never a straight edge)
+  feather(x, w, h, 15)
+  x.globalCompositeOperation = 'source-over'
   soft.mixed = true
   return { ...now, cv: soft.c[5] }
 }

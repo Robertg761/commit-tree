@@ -24,6 +24,9 @@ export class Fx {
   /** Seconds since this was made, and when the last release let its petals go. */
   private clock = 0
   private lastBurst = -9
+  /** A box on screen (CSS px) that the lanterns don't cross, the finale's words say: over it they fade
+   *  out, over a margin of 48 px. Set it to null when there are no words. */
+  keepOut: { x0: number; y0: number; x1: number; y1: number } | null = null
   /** The screen, as of the last frame drawn. */
   private W = Infinity
   private H = Infinity
@@ -94,7 +97,13 @@ export class Fx {
         g.globalAlpha = a; g.drawImage(moteBit(p.color), p.x - r, p.y - r, r * 2, r * 2); g.globalAlpha = 1
       } else if (p.kind === 'lantern') {
         const fl = 0.7 + 0.3 * Math.sin(p.life * 5 + p.rot)
-        const al = Math.min(1, p.life) * Math.min(1, (p.max - p.life) / 2) * fl
+        let al = Math.min(1, p.life) * Math.min(1, (p.max - p.life) / 2) * fl
+        const ko = this.keepOut
+        if (ko) {
+          const dx = Math.max(ko.x0 - p.x, 0, p.x - ko.x1), dy = Math.max(ko.y0 - p.y, 0, p.y - ko.y1), d = Math.hypot(dx, dy) / 48
+          if (d < 1) al *= d * d * (3 - 2 * d)
+        }
+        if (al <= 0.005) continue
         // a stamped glow rather than a fresh gradient for each of forty lanterns every frame
         g.globalAlpha = Math.max(0, Math.min(1, 1.2 * al)); g.drawImage(glowSprite(), p.x - p.size * 6, p.y - p.size * 6, p.size * 12, p.size * 12)
         g.globalAlpha = Math.max(0, Math.min(1, al)); g.fillStyle = 'rgb(255,240,200)'; g.beginPath(); g.arc(p.x, p.y, p.size, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1

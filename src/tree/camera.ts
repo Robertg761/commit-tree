@@ -121,7 +121,8 @@ function pathOf(m: TreeModel, W: number, H: number, wide: boolean): Path {
   // (the same for every tree: a trunk 0.05 of the tree's height through would be trunkPx in radius)
   const s1 = Math.max(far.s * 1.5, trunkPx(Wv) / 0.05)
   // a narrow screen leans further toward the side that's growing: there is less room beside the trunk
-  const lean = wide ? 0.5 : 0.8
+  // (but not much: swinging from side to side as the growth moves, the climb reads as a slide)
+  const lean = wide ? 0.36 : 0.55
   const s = new Float32Array(n), x0 = new Float32Array(n), gy = new Float32Array(n)
   for (let d = 0; d < n; d++) {
     const G = k.G[d]
@@ -163,9 +164,23 @@ function pathOf(m: TreeModel, W: number, H: number, wide: boolean): Path {
       let g = sm[d] * z + H * 0.5
       // the newest leaves no higher than a third of the way down, no lower than three quarters
       g = Math.max(H * 0.33 + front, Math.min(H * 0.74 + front, g))
+      // (and a sapling's leading tip, the newest growth there is, stays in frame while the eye can)
+      g = Math.max(g, Math.min(H * HEAD + k.top[d] * z, H * FRONT_LOW + front))
       g = Math.max(g, H * ground)
       gy[d] = d && g < gy[d - 1] ? gy[d - 1] : g
     }
+  }
+  // (the sapling's tip can push the climb ahead of that pace for a week or two: eased in and out of it)
+  {
+    const R = 6, sg = new Float32Array(n)
+    for (let d = 0; d < n; d++) { let t = 0, c = 0; for (let j = Math.max(0, d - R); j <= Math.min(n - 1, d + R); j++) { const w = 1 - Math.abs(j - d) / (R + 1); t += Math.max(gy[j], gy[d] - 1e9) * w; c += w } sg[d] = t / c }
+    for (let d = 0; d < n; d++) gy[d] = Math.max(d ? gy[d - 1] : 0, sg[d], H * ground)
+  }
+  // the sideways sway eased over a few weeks of the year, so the camera drifts rather than swings
+  {
+    const R = 12, sx = new Float32Array(n)
+    for (let d = 0; d < n; d++) { let t = 0, c = 0; for (let j = Math.max(0, d - R); j <= Math.min(n - 1, d + R); j++) { const w = 1 - Math.abs(j - d) / (R + 1); t += x0[j] * w; c += w } sx[d] = t / c }
+    x0.set(sx)
   }
   p = { W, H, wide, s1, s, x0, gy }
   paths.set(m, p)
