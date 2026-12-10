@@ -50,6 +50,14 @@ function toneOf(fam: number, turned: boolean) {
   }
 }
 
+/** A tone of the turned crown in one willow's own gold (pal 0 lemon, 1 gold, 2 amber, 3 green-tipped). */
+function paletteTone(pal: number, tone: number, h: number, high: number) {
+  if (pal === 0) return tone === GOLD ? (h < 0.7 ? LEMON : GOLD) : tone === AMBER ? GOLD : tone
+  if (pal === 2) return tone === LIME_YELLOW ? LEMON : tone === LEMON ? GOLD : tone === GOLD && h < 0.5 ? AMBER : tone
+  if (pal === 3 && high < 0.55 && h < 0.45) return h < 0.16 ? LIME : LIME_YELLOW
+  return tone
+}
+
 function rng(seed: number) {
   let s = seed >>> 0 || 1
   return () => { s = Math.imul(s ^ (s >>> 15), 2246822507); s = Math.imul(s ^ (s >>> 13), 3266489909); s ^= s >>> 16; return (s >>> 0) / 4294967296 }
@@ -209,17 +217,23 @@ function cellOf(sp: CanvasImageSource, key: string, sx: number, sy: number, w: n
 
 /** What the painter needs of a tree, worked out once: per leaf of m.order, how far its strands
  *  hang on the finished tree (tree units) and which layer of the crown it is in. */
-interface Curtain { hang: Float32Array; layer: Uint8Array; rMed: number; lo: number; hi: number; x0: number; x1: number; holes: [number, number, number, number][] }
+interface Curtain { hang: Float32Array; layer: Uint8Array; part: Float32Array; rMed: number; lo: number; hi: number; x0: number; x1: number; holes: [number, number, number, number][]; pal: number }
 const curtains = new WeakMap<TreeModel, Curtain>()
 function curtainOf(m: TreeModel): Curtain {
   let c = curtains.get(m)
   if (c) return c
-  const n = m.order.length, hang = new Float32Array(n), layer = new Uint8Array(n)
+  const n = m.order.length, hang = new Float32Array(n), layer = new Uint8Array(n), part = new Float32Array(n)
+  // Each willow its own (model.ts seed): its gold (lemon, gold, amber, or still green-tipped), how
+  // far down its curtains fall, and how many curtains it hangs in, parted by darker gaps.
+  const R = rng(Math.floor((m.style.seed ?? 0.5) * 1e9) + 7)
+  const pal = Math.floor(R() * 4), lenK = 0.7 + 0.32 * R(), nC = 2.6 + R() * 2.6, ph = R(), pk = 0.6 + 0.4 * R()
+  // (a busy year's crown is dense: more of it a step back, in the shade, so it has depth and isn't a wall)
+  const dens = Math.max(1, n / 420)
   const rs = m.leaves.map((l) => l.r).sort((a, b) => a - b)
   const rMed = rs.length ? rs[rs.length >> 1] : 0.03
   const tr = m.branches[0], tx = tr.xs[0]
   // (the trunk's half-width near the ground, roughly, and how far either side of it the front curtain parts)
-  const part = Math.max(0.07, m.style.trunkR * 2.6)
+  const parts = Math.max(0.07, m.style.trunkR * 2.6)
   // Where something lives on the wood (critters.ts) or the golden fruit hangs, the curtain in front
   // of it parts: the strands from above stop short of it, so it sits on its branch in a hollow of
   // the willow, not stuck on the face of the curtain.
@@ -238,17 +252,23 @@ function curtainOf(m: TreeModel): Curtain {
     const l = m.order[i]
     // (half the bundles hang in front of the wood: a willow's limbs are inside its curtains; and
     // some of those a step behind the rest, so the front curtain has depth to it, not one sheet)
-    const ly = l.d < -0.3 ? 0 : l.d < -0.02 || hash(l.h1 * 71.7 + l.h2 * 3.3) < 0.28 ? 1 : 2
+    let ly = l.d < -0.3 ? 0 : l.d < -0.02 || hash(l.h1 * 71.7 + l.h2 * 3.3) < 0.28 ? 1 : 2
+    // (the partings between its curtains, from the top down: the front strands there a step back, a few gone)
+    const u = (l.bx - x0) / Math.max(0.05, x1 - x0)
+    const pv = pk * smooth((Math.cos(6.2832 * (u * nC + ph)) - 0.25) / 0.6) * (0.5 + 0.5 * smooth((l.by - lo) / Math.max(0.05, hi - lo) * 1.6))
+    part[i] = pv
+    if (ly === 2 && (hash(l.h2 * 41.3 + l.v * 0.7) < pv * 0.9 || hash(l.h1 * 19.9 + 0.3) < (1 - 1 / dens) * 0.55)) ly = 1
     layer[i] = ly
     // the hem: near the ground all round, a little uneven
     let hem = 0.03 + 0.05 * hash(l.h1 * 13.1 + l.h2 * 7.7)
     // (in front of the trunk the curtain parts: it ends higher there, and thinner)
-    if (ly === 2) hem += 0.2 * smooth(1 - Math.abs(l.bx - tx) / part) * (0.6 + 0.4 * hash(l.h2 * 31.3))
+    if (ly === 2) hem += 0.2 * smooth(1 - Math.abs(l.bx - tx) / parts) * (0.6 + 0.4 * hash(l.h2 * 31.3))
     const f = 0.55 + 0.45 * Math.pow(hash(l.h1 * 57.3 + l.v), 0.6)
-    let h = Math.max(l.r * 1.2, (l.by - hem) * f)
+    let h = Math.max(l.r * 1.2, (l.by - hem) * f * lenK)
+    if (ly > 0 && hash(l.h1 * 7.3 + l.h2 * 29.1) < pv * 0.6) h = 0
     hang[i] = h
   }
-  c = { hang, layer, rMed, lo, hi, x0, x1, holes }
+  c = { hang, layer, part, rMed, lo, hi, x0, x1, holes, pal }
   curtains.set(m, c)
   // (the colours it will have pulled back, at the end of its year, are made ready while the page is idle)
   const turn = turnOf(m, m.end)
@@ -324,6 +344,8 @@ export function drawWillow(g0: CanvasRenderingContext2D, m: TreeModel, t: number
     let tone = toneOf(tf >= 0 ? tf : fam, tf >= 0)
     // (and a few of the lowest, the last to turn, still a little lime)
     if (tone === LEMON && l.by < cur.lo + (cur.hi - cur.lo) * 0.35 && l.h1 < 0.3) tone = LIME_YELLOW
+    // (its own gold: lemon, deep amber, or still green-tipped low down)
+    if (tf >= 0) tone = paletteTone(cur.pal, tone, l.h2, (l.by - cur.lo) / Math.max(0.05, cur.hi - cur.lo))
     // its light: its own (model.ts), deeper behind the trunk, lit in front
     // (its own light, model.ts: the sun's side of its week's growth and of the crown; and the dome's:
     // the top of it in the sun, what hangs from low down in the shade under it; deeper behind the trunk)
@@ -331,7 +353,7 @@ export function drawWillow(g0: CanvasRenderingContext2D, m: TreeModel, t: number
     const high = (l.by - cur.lo) / Math.max(0.05, cur.hi - cur.lo)
     // (and the curtain hangs in folds: lit locks and shaded hollows between them, down its length)
     const fold = Math.sin((l.bx - cx) * 34 + 1.7) * 0.5 + Math.sin((l.bx - cx) * 13 + 0.4) * 0.35
-    const rf = [0.1, 0.7, 1.8][layer] + 1.7 * shade + 1.5 * (high - 0.5) + (l.h2 - 0.5) * 0.7 + fold * (layer ? 0.9 : 0.4)
+    const rf = [0.1, 0.7, 1.8][layer] + 1.7 * shade + 1.5 * (high - 0.5) + (l.h2 - 0.5) * 0.7 + fold * (layer ? 0.9 : 0.4) - (layer < 2 ? 1.6 * cur.part[i] : 0)
     const row = Math.max(0, Math.min(SHADES - 1, Math.round(rf)))
     // the length of atlas cell nearest its own shape
     const ratio = hang / w
@@ -366,7 +388,7 @@ export function drawWillow(g0: CanvasRenderingContext2D, m: TreeModel, t: number
       }
       g.restore()
     }
-    glaze(g, X(cur.x0, 0), X(cur.x1, 0), Y(cur.hi), Y(0), sunR, tint.dim)
+    glaze(g, X(cur.x0, 0), X(cur.x1, 0), Y(cur.hi), Y(0), sunR, tint.dim, cur.pal)
     // (the dusk and the snow's light, as sprites.ts tints them)
     const snow = Math.round(tint.snow / 0.1) * 0.1, dim = Math.round(tint.dim / 0.02) * 0.02
     if (snow >= 0.05 || dim >= 0.01) {
@@ -387,7 +409,7 @@ const asideCv: HTMLCanvasElement | null = typeof document === 'undefined' ? null
  * warm and bright, the far side and the hollow under the dome deeper, toward amber (a violet glaze
  * over gold is mud). (x0, x1) the crown's sides, (yt, yb) its top and the ground, on screen.
  */
-function glaze(g: CanvasRenderingContext2D, x0: number, x1: number, yt: number, yb: number, sunR: number, dim: number) {
+function glaze(g: CanvasRenderingContext2D, x0: number, x1: number, yt: number, yb: number, sunR: number, dim: number, pal = 1) {
   const W = x1 - x0, H = yb - yt, sx = x0 + W * (0.5 + 0.38 * (sunR * 2 - 1)), sy = yt + H * 0.18
   const R = Math.hypot(W, H) * 0.95, sun = 1 - Math.min(1, dim / 0.3) * 0.6
   g.save()
@@ -401,6 +423,14 @@ function glaze(g: CanvasRenderingContext2D, x0: number, x1: number, yt: number, 
   const vg = g.createLinearGradient(0, yt, 0, yb)
   vg.addColorStop(0, 'rgba(150,70,24,0)'); vg.addColorStop(0.55, 'rgba(150,70,24,0)'); vg.addColorStop(1, 'rgba(140,60,30,0.22)')
   g.fillStyle = vg; g.fillRect(x0 - W, yt - H, W * 3, H * 3)
+  // (and its own gold: a pale lemon willow, a deep amber one, or one still green toward its hem)
+  if (pal === 0) { g.fillStyle = 'rgba(255,248,160,0.2)'; g.fillRect(x0 - W, yt - H, W * 3, H * 3) }
+  else if (pal === 2) { g.fillStyle = 'rgba(196,96,24,0.17)'; g.fillRect(x0 - W, yt - H, W * 3, H * 3) }
+  else if (pal === 3) {
+    const lg = g.createLinearGradient(0, yt, 0, yb)
+    lg.addColorStop(0, 'rgba(150,190,60,0)'); lg.addColorStop(0.45, 'rgba(150,190,60,0.04)'); lg.addColorStop(1, 'rgba(130,180,50,0.34)')
+    g.fillStyle = lg; g.fillRect(x0 - W, yt - H, W * 3, H * 3)
+  }
   g.restore()
 }
 

@@ -76,6 +76,8 @@ export interface Style {
   greens: number[]; autumn: number[]
   /** The three colours a twig turns through in autumn (paint.ts turnFam), if not its kind's. */
   turns?: number[]
+  /** A willow's own draw of its kind's looks (willow.ts: its gold, how long its curtains, how they part), 0..1. */
+  seed?: number
   /** Its bark's colours in daylight (draw.ts), and what is drawn on it (bark.ts): a birch's dark marks across the grain. */
   bark?: { body: number[]; light: number[]; shadow: number[]; marks?: 'birch' }
   /** The leaf of its far clumps (sprites.ts LeafShape), if not the plain broad one. */
@@ -279,6 +281,8 @@ export function buildTree(data: YearData): TreeModel {
       const pick = Math.floor(vr() * (1 + (look.alt?.length ?? 0)))
       if (look.turns) st.turns = pick ? look.alt![pick - 1] : look.turns
       if (st.kind !== 'evergreen') { st.rx *= 0.93 + 0.14 * vr(); st.ry *= 0.94 + 0.12 * vr() }
+      // (willows differ more: wider or narrower again, and their own curtains: willow.ts)
+      if (st.kind === 'willow') { st.rx *= 0.92 + 0.16 * vr(); st.seed = vr() }
       if (look.bark) st.bark = look.bark
       if (look.leaf) st.leaf = look.leaf
       st.rx *= look.rx ?? 1; st.ry *= look.ry ?? 1; st.cy += look.cy ?? 0; st.zA += look.zA ?? 0
