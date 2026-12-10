@@ -1,8 +1,8 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useGame } from '../store'
 import { MONTHS, fmtDate, fmtNum, type YearData } from '../data'
 import { addDays, dayOfYear } from '../sim'
-import { buildHighlights, finaleOf, openingOf, skyOf, type Anchor, type Highlight } from '../highlights'
+import { CROWN_T, buildHighlights, finaleOf, openingOf, skyOf, type Anchor, type Highlight } from '../highlights'
 import { DWELL, EDGE, OPEN, pace, shown } from '../pace'
 import { iconURL } from '../icons'
 import { buildTree, type TreeModel } from '../tree/model'
@@ -27,14 +27,14 @@ const SPRING = 10
 /** How closely the camera keeps to its path (per second): close, so a fast scroll never leaves the growth off screen. */
 const FOLLOW = 9
 /** How quickly the camera eases over to a highlight's subject, and back (per second); how far it goes is set by the scroll. */
-const LEAN = 10
+const LEAN = 5
+/** The fastest the camera's lean moves (px per second): a subject that appears never whips the view over. */
+const LEAN_MAX = 600
 /** The finale's pull-back from the top of the crown to the whole tree, and the way back in, in seconds. */
 const PULL_BACK = 3.4, PULL_IN = 2.2
 /** How long the scroll is still before it settles onto a highlight it stopped part-way into (ms): a
  *  wheel or trackpad pauses between strokes, a lifted finger has finished. */
-const IDLE = 350, IDLE_TOUCH = 200
-/** The season the finished tree is shown in, in the finale and on the card: the crown turned, before it falls. */
-export const CROWN_T = 312
+const IDLE = 350, IDLE_TOUCH = 200, IDLE_NOTCH = 160, IDLE_PAD = 450
 /** How much of the camera's climb the far scenery follows. */
 const FAR = 0.12
 const easeSine = (u: number) => (1 - Math.cos(Math.PI * u)) / 2
@@ -48,16 +48,16 @@ function settleTo(at: number[], p: number, dir: number): number | null {
   const CLOSE_GAP = 0.45, mid = (i: number) => at[i] + DWELL / 2
   for (let i = 0; i < at.length; i++) {
     const a = at[i], e = a + DWELL
-    if (p > e + 0.1) continue
-    if (p < a - 0.1) return null
+    if (p > e + 0.08) continue
+    if (p < a - 0.08) return null
     if (p >= a + EDGE - 0.02 && p <= e - EDGE + 0.02) return null // reading it
     if (dir >= 0) {
       if (p < a + EDGE) return mid(i)
-      if (p < e) return i + 1 < at.length && at[i + 1] - e < CLOSE_GAP ? mid(i + 1) : e + 0.04
+      if (p < e) return i + 1 < at.length && at[i + 1] - e < CLOSE_GAP ? mid(i + 1) : e + 0.1
       return null
     }
     if (p > e - EDGE) return mid(i)
-    if (p > a) return i > 0 && a - (at[i - 1] + DWELL) < CLOSE_GAP ? mid(i - 1) : a - 0.04
+    if (p > a) return i > 0 && a - (at[i - 1] + DWELL) < CLOSE_GAP ? mid(i - 1) : a - 0.1
     return null
   }
   return null
@@ -85,7 +85,7 @@ interface Tip { x: number; y: number; kicker: string; title: string; quote?: str
 /** How strong the veil over the stage gets for each weather (index.css .veil). */
 const VEIL: Record<WeatherKind, number> = { snow: 0.55, rain: 0.7, dry: 0.7, fog: 0.6 }
 
-type Glide = { from: number; to: number; at: number; dur: number; jump: boolean; v0: number; leave: number }
+type Glide = { from: number; to: number; at: number; dur: number; jump: boolean; v0: number }
 /** A glide's scroll position (px) at u (0..1): it starts at v0 (px per second) and comes to rest at `to`. */
 const glideAt = (g: Glide, u: number) => g.from + (g.to - g.from) * (3 * u * u - 2 * u * u * u) + g.v0 * g.dur * (u - 2 * u * u + u * u * u)
 /** Its speed now, px per second. */
@@ -147,9 +147,11 @@ function subjectAt(m: TreeModel, a: Anchor, t: number, v: View, cr: number): { x
 }
 
 /** The light on the thing a highlight is about: a bright rim with a faint pool inside (none on the fruit: it glows itself). */
-function drawHalo(g: CanvasRenderingContext2D, x: number, y: number, r: number, a: number, peak: boolean) {
+function drawHalo(g: CanvasRenderingContext2D, x: number, y: number, r: number, a: number, peak: boolean, pale = 0) {
   if (a <= 0.01) return
   g.save()
+  // (on a pale sky a cream rim alone is lost: a thin dark line inside it holds the ring)
+  if (pale > 0.01) { g.strokeStyle = `rgba(34,40,78,${0.34 * pale * a})`; g.lineWidth = 2; g.beginPath(); g.arc(x, y, r * 0.93, 0, Math.PI * 2); g.stroke() }
   const pool = g.createRadialGradient(x, y, 0, x, y, r * 1.5)
   const inner = peak ? 0 : 0.09
   pool.addColorStop(0, `rgba(255,232,180,${inner * a})`); pool.addColorStop(0.8 / 1.5, `rgba(255,232,180,${inner * 0.4 * a})`)
@@ -240,7 +242,7 @@ export function Grow() {
   const fogbank = useRef<HTMLDivElement>(null)
   const barFill = useRef<HTMLElement>(null)
   const barSeed = useRef<HTMLElement>(null)
-  const st = useRef({ t: model.start, p: 0, target: 0, plant: 0, view: null as View | null, cam: null as View | null, camW: 0, camH: 0, tween: null as { from: View; at: number; dur: number; ease: (u: number) => number } | null, glide: null as Glide | null, dir: 1, hold: 0, lowWait: false, sub: null as { x: number; y: number; r: number } | null, text: null as { x0: number; y0: number; x1: number; y1: number } | null, finAt: 0, lastDay: -1, endAt: 0, quietWas: 0, gust: 0, lastT: model.start, fx: new Fx(), shook: 0, finWas: false, v: 0, twig: 0, act: -1, lean: { x: 0, y: 0 }, halo: 0, keep: { x0: 0, x1: 0, y0: 0, y1: 0 } })
+  const st = useRef({ t: model.start, p: 0, target: 0, plant: 0, view: null as View | null, cam: null as View | null, camW: 0, camH: 0, tween: null as { from: View; at: number; dur: number; ease: (u: number) => number } | null, glide: null as Glide | null, dir: 1, hold: 0, lowWait: false, sub: null as { x: number; y: number; r: number } | null, text: null as { x0: number; y0: number; x1: number; y1: number } | null, finAt: 0, lastDay: -1, endAt: 0, quietWas: 0, gust: 0, lastT: model.start, fx: new Fx(), shook: 0, finWas: false, v: 0, twig: 0, act: -1, lean: { x: 0, y: 0 }, halo: 0, keep: { x0: 0, x1: 0, y0: 0, y1: 0 }, leave: null as { i: number; at: number; dir: number } | null, vis: 0, tap: null as { x: number; y: number; at: number } | null, holdQ: 1, holdSky: 1, wideWas: false })
   const [ended, setEnded] = useState(false)
   // (the finale's words fade out when the scroll goes back into the year, rather than vanish)
   const [finShown, setFinShown] = useState(false)
@@ -253,21 +255,44 @@ export function Grow() {
   const [act, setAct] = useState(-1)
   const [planted, setPlanted] = useState(false)
   const [tip, setTip] = useState<Tip | null>(null)
+  // (the tip re-renders only when it shows something else; following the pointer, it is only moved)
+  const tipEl = useRef<HTMLDivElement>(null), tipKey = useRef('')
+  const showTip = useCallback((h: Omit<Tip, 'x' | 'y'> | null, x: number, y: number) => {
+    const key = h ? `${h.kicker}|${h.title}|${h.quote ?? ''}` : ''
+    if (key === tipKey.current) {
+      const el = tipEl.current
+      if (el) { el.style.left = `${Math.min(x + 14, window.innerWidth - 300)}px`; el.style.top = `${Math.max(8, y - 70)}px` }
+      return
+    }
+    tipKey.current = key
+    setTip(h ? { ...h, x, y } : null)
+  }, [])
+  const hideTip = useCallback(() => showTip(null, 0, 0), [showTip])
   const [lowFx, setLowFx] = useState(false)
 
   /** Carry the scroll to p (screens) over a moment, as the loop's own animation; `jump` passes over
    *  the highlights on the way without showing them. A wheel, a touch or a key stops it. */
-  const glideTo = useCallback((p: number, jump: boolean, dur?: number) => {
+  const glideTo = useCallback((p: number, jump: boolean, dur?: number, vStart = 0) => {
     const el = scroller.current, s = st.current
     if (!el) return
     const H = Math.max(1, el.clientHeight), from = el.scrollTop, to = Math.max(0, Math.min(el.scrollHeight - H, p * H))
     const dp = Math.abs(to - from) / H
     if (dp < 0.002) return
-    // (a glide started while another runs carries on at that one's speed: a second key press never stalls it)
-    const now = performance.now(), g0 = s.glide
-    const v0 = g0 ? glideSpeed(g0, now) : 0
-    s.glide = { from, to, at: now, dur: dur ?? Math.min(2.4, 0.5 + 0.3 * dp), jump: jump && dp > 1.1, v0, leave: g0 ? g0.leave : s.act }
-  }, [])
+    const now = performance.now(), g0 = s.glide, T = dur ?? Math.min(2.4, 0.5 + 0.3 * dp)
+    // (a glide started while another runs carries on at that one's speed, so a second key press never
+    // stalls it; one that turns back starts from rest, and none sets off faster than it can stop)
+    let v0 = g0 ? glideSpeed(g0, now) : vStart
+    if (Math.sign(v0) !== Math.sign(to - from)) v0 = 0
+    else v0 = Math.sign(v0) * Math.min(Math.abs(v0), (2.5 * Math.abs(to - from)) / T)
+    s.glide = { from, to, at: now, dur: T, jump: jump && dp > 1.1, v0 }
+    // the highlight being left fades over a quarter second, and stays gone while the scroll carries on away
+    const i = s.act
+    if (i >= 0) {
+      const P = to / H
+      if (P >= pc.at[i] - 0.03 && P <= pc.at[i] + DWELL + 0.03) s.leave = null
+      else if (!s.leave || s.leave.i !== i) s.leave = { i, at: now, dir: Math.sign(to - from) }
+    }
+  }, [pc])
 
   // read the scroll, in screens; when it comes to rest part-way into a highlight (or out of one),
   // finish the move, so a highlight is never left half-faded
@@ -278,7 +303,7 @@ export function Grow() {
       if (s.glide || touching) return
       const p = el.scrollTop / Math.max(1, el.clientHeight)
       const to = settleTo(pc.at, p, s.dir)
-      if (to !== null) glideTo(to, false)
+      if (to !== null) glideTo(to, false, undefined, s.v * el.clientHeight)
     }
     let wait = IDLE
     const later = () => { clearTimeout(idle); idle = window.setTimeout(settle, wait) }
@@ -287,10 +312,15 @@ export function Grow() {
       s.target = top / Math.max(1, el.clientHeight)
       if (Math.abs(top - lastTop) > 0.5) s.dir = top > lastTop ? 1 : -1
       lastTop = top
-      setTip(null)
-      if (!s.glide) later()
+      hideTip()
+      if (!s.glide) {
+        // (turning back into a highlight that was being left brings it back)
+        if (s.leave && s.dir !== s.leave.dir) s.leave = null
+        later()
+      }
     }
-    const stop = () => { s.glide = null; wait = IDLE }
+    // (a mouse wheel's notch has finished at once; a trackpad pauses between strokes)
+    const stop = (e: WheelEvent) => { s.glide = null; wait = e.deltaMode === 1 || Math.abs(e.deltaY) >= 50 ? IDLE_NOTCH : IDLE_PAD }
     const down = () => { touching = true; s.glide = null; clearTimeout(idle) }
     const up = () => { touching = false; wait = IDLE_TOUCH; later() }
     el.addEventListener('scroll', onScroll, { passive: true })
@@ -331,7 +361,7 @@ export function Grow() {
       el.removeEventListener('touchstart', down); el.removeEventListener('touchend', up); el.removeEventListener('touchcancel', up)
       window.removeEventListener('keydown', onKey)
     }
-  }, [pc, glideTo])
+  }, [pc, glideTo, hideTip])
 
   // sound: the meadow hums once the visitor has touched the page
   useEffect(() => {
@@ -350,6 +380,12 @@ export function Grow() {
     const sc = sky.current!, sg = sc.getContext('2d', { alpha: false })!
     const stg = stage.current!, el = scroller.current!
     const gov = new Governor(), meter = new Meter(c.parentElement)
+    const totalAt = pc.at.length && hs[pc.at.length - 1].id === 'leaves' ? pc.at.length - 1 : -1
+    // (the finale comes in at the very end; it goes once the scroll is back at the last highlight's end)
+    const finP = pc.posOf(model.end - 0.6), lastE = pc.at.length ? pc.at[pc.at.length - 1] + DWELL : 0
+    const finOut = Math.min(finP - 0.05, Math.max(lastE + 0.1, finP - 0.3))
+    const wholeIn = totalAt >= 0 ? pc.at[totalAt] - 0.12 : Infinity
+    const wholeOut = totalAt > 0 ? Math.min(wholeIn - 0.04, Math.max(pc.at[totalAt] - 0.25, pc.at[totalAt - 1] + DWELL + 0.02)) : wholeIn - 0.13
     let raf = 0, frame = 0, prev = 0, shownDay = NaN, shownAt = 0, shownBar = NaN, shownVeil = NaN, shownKind = '', shownFog = NaN
     const vars: Record<string, string> = {}
     const setVar = (k: string, v: string) => { if (vars[k] !== v) { vars[k] = v; stg.style.setProperty(k, v) } }
@@ -359,19 +395,22 @@ export function Grow() {
       const dt = prev ? Math.min(0.1, (now - prev) / 1000) : 0
       // (the governor learns from the growing tree, not from the cheap sapling of the opening; and the
       // glass blur behind the words is only dropped between highlights, never while one is being read)
-      if (prev) { if (s.plant >= 1 && s.p > OPEN * 0.8 && gov.frame(now - prev)) s.lowWait = true; meter.frame(now - prev, gov) }
+      if (prev) { if (s.plant >= 1 && s.p > OPEN * 0.8 && !s.hold && gov.frame(now - prev)) s.lowWait = true; meter.frame(now - prev, gov) }
       // a glide (a key, a click on the month bar, settling onto a highlight) moves the scroll itself
       if (s.glide) {
-        const gl = s.glide, u = Math.max(0, Math.min(1, (now - gl.at) / 1000 / gl.dur))
+        const gl = s.glide
+        // (one asked for while the seed is planted waits for it, then sets off from where the scroll is held)
+        if (s.plant < 1) { gl.at = now; gl.from = el.scrollTop; gl.v0 = 0 }
+        const u = Math.max(0, Math.min(1, (now - gl.at) / 1000 / gl.dur))
         el.scrollTop = glideAt(gl, u)
         s.target = el.scrollTop / Math.max(1, el.clientHeight)
         if (u >= 1) s.glide = null
       }
       // while planting, the scroll waits at the opening (a first scroll hurries the seed along)
-      if (s.plant < 1 && el.scrollTop > OPEN * 0.6 * el.clientHeight) { el.scrollTop = OPEN * 0.6 * el.clientHeight; s.target = OPEN * 0.6 }
+      if (s.plant < 1 && el.scrollTop > OPEN * 0.3 * el.clientHeight) { el.scrollTop = OPEN * 0.3 * el.clientHeight; s.target = OPEN * 0.3 }
       const jumpTo = s.glide?.jump ? s.glide.to / Math.max(1, el.clientHeight) : NaN
       /** The highlight being left by a glide fades over a quarter second, rather than vanishing. */
-      const leave = s.glide ? s.glide.leave : -1, leaveK = s.glide ? 1 - smooth(0, 0.25, (now - s.glide.at) / 1000) : 1
+      const leave = s.leave ? s.leave.i : -1, leaveK = s.leave ? 1 - smooth(0, 0.25, (now - s.leave.at) / 1000) : 1
       meter.start()
       prev = now
       const was = s.t
@@ -410,7 +449,7 @@ export function Grow() {
       }
       // a quiet stretch turns on the weather of its season (weather.ts)
       // (the finale is fair weather: the year is done)
-      const wx = s.finWas ? CLEAR : weatherAt(model, s.t)
+      const wx = s.wideWas ? CLEAR : weatherAt(model, s.t)
       if (wx.quiet > 0.5 && s.quietWas <= 0.5) sfx.weather(wx.kind)
       s.quietWas = wx.quiet
       if (frame % 10 === 0) ambience(wx, palette(s.t).dusk)
@@ -418,67 +457,83 @@ export function Grow() {
       const W = c.clientWidth, H = c.clientHeight
       if (!W || !H) { raf = requestAnimationFrame(loop); return } // not laid out (hidden): nothing to paint
       // (once the finale is up, it stays until the scroll is well back into the year)
-      const wide = wideOf(W), fin = !!s.endAt && s.t >= model.end - (s.finWas ? 2.5 : 0.6)
+      const wide = wideOf(W), fin = !!s.endAt && (s.finWas ? s.p >= finOut : s.t >= model.end - 0.6)
 
       // which highlight is up, and how much of it shows (none of those passed on the way, in a jump)
       const within = (i: number, q: number) => q >= pc.at[i] - 0.03 && q <= pc.at[i] + DWELL + 0.03
       let ai = -1
       for (let i = 0; i < pc.at.length; i++) if (within(i, s.p)) { ai = i; break }
       if (fin || s.plant < 1 || (ai >= 0 && !isNaN(jumpTo) && !within(ai, jumpTo) && ai !== leave)) ai = -1
-      if (ai !== s.act) { s.act = ai; setAct(ai); s.halo = 0; stg.dataset.in = '0' }
-      const vis = ai >= 0 ? shown(s.p, pc.at[ai]) * (ai === leave ? leaveK : 1) : 0
+      // (one the scroll has just left stays up until it has faded: a fast scroll never cuts it off)
+      if (ai < 0 && s.act >= 0 && s.vis > 0.02 && !fin && s.plant >= 1 && (isNaN(jumpTo) || s.act === leave)) ai = s.act
+      if (ai !== s.act) { s.act = ai; setAct(ai); s.halo = 0; s.vis = 0; stg.dataset.in = '0' }
+      if (s.leave && !within(s.leave.i, s.p)) s.leave = null
+      // (it fades in over a third of a second at least, and out over a fifth, however fast the scroll goes)
+      const want = ai >= 0 ? shown(s.p, pc.at[ai]) * (ai === leave ? leaveK : 1) : 0
+      s.vis = want < s.vis ? Math.max(want, s.vis - dt / 0.2) : Math.min(want, s.vis + dt / 0.35)
+      const vis = s.vis
       const u = ai >= 0 ? s.p - pc.at[ai] : 0
       // (the number counts, and the bars grow, once the words can be read)
       const inNow = ai >= 0 && vis > (stg.dataset.in === '1' ? 0.1 : 0.2) ? '1' : '0'
       if (stg.dataset.in !== inNow) stg.dataset.in = inNow
       if (s.lowWait && vis < 0.05) { s.lowWait = false; setLowFx(gov.lowFx) }
       // (nor does the picture go softer, or sharper, while a highlight is up: its resolution is held)
+      if (!s.hold && (vis > 0.05 || fin)) { s.holdQ = gov.quality; s.holdSky = gov.skyScale }
       s.hold = vis > 0.05 || fin ? s.hold || gov.dpr : 0
       const open = s.plant < 0.25 ? 0 : (1 - smooth(0.04, 0.3, s.p)) * smooth(0.25, 0.6, s.plant)
       setVar('--hv', vis.toFixed(3))
-      setVar('--hy', ((1 - smooth(0, EDGE, u)) * 26 - smooth(DWELL - EDGE, DWELL, u) * 18).toFixed(1))
+      setVar('--hy', (u < DWELL / 2 ? (1 - vis) ** 2 * 26 : -(1 - vis) * 18).toFixed(1))
       setVar('--ov', open.toFixed(3))
       if (stg.dataset.open !== (open > 0.05 ? '1' : '0')) stg.dataset.open = open > 0.05 ? '1' : '0'
       // the date pill, between highlights only (not in the short step between two a few days apart)
       let close = false
       for (let i = 0; i + 1 < pc.at.length; i++) if (s.p > pc.at[i] + DWELL - 0.05 && s.p < pc.at[i + 1] + 0.05 && pc.at[i + 1] - pc.at[i] - DWELL < 0.35) close = true
-      setVar('--pv', (s.plant < 1 || fin || close || !isNaN(jumpTo) ? 0 : (1 - smooth(0, 0.08, vis)) * Math.max(0, 1 - open * 1.6)).toFixed(3))
+      setVar('--pv', (s.plant < 1 || fin || close || !isNaN(jumpTo) ? 0 : (1 - smooth(0, 0.4, vis)) * Math.max(0, 1 - open * 1.6)).toFixed(3))
 
       // the camera is tight on the tree and climbs it with the newest growth through the year
       // (camera.ts); the finale is the one time it pulls back, to show the whole tree
+      // (the year's total, its last highlight, is shown on the whole tree too: the pull-back starts there)
+      const whole = fin || (totalAt >= 0 && s.plant >= 1 && s.p >= (s.wideWas ? wholeOut : wholeIn))
       if (fin !== s.finWas) {
-        s.finWas = fin; setEnded(fin); if (fin) { sfx.whoosh(); s.finAt = now }
-        if (s.cam) s.tween = { from: { ...s.cam }, at: now, dur: fin ? PULL_BACK : PULL_IN, ease: easeSine }
+        s.finWas = fin; setEnded(fin); if (fin) s.finAt = now
+        // (from the total to the name, the tree only settles into the finale's place)
+        if (s.cam && whole && s.wideWas) s.tween = { from: { ...s.cam }, at: now, dur: 1.4, ease: easeSine }
+      }
+      if (whole !== s.wideWas) {
+        s.wideWas = whole; if (whole) sfx.whoosh()
+        if (s.cam) s.tween = { from: { ...s.cam }, at: now, dur: whole ? PULL_BACK : PULL_IN, ease: easeSine }
       }
       const tc = s.plant < 1 ? model.start : s.t
-      const target = fin ? finaleCam(model, W, H) : climbView(model, tc, W, H, wide)
+      const target = fin ? finaleCam(model, W, H) : whole ? totalCam(model, W, H, s.keep) : climbView(model, tc, W, H, wide)
       // at a highlight the camera leans over so its subject is clear of the words: as the scroll comes
       // up to it, and back as the scroll leaves (by the scroll, so it never drifts while it is read)
       const h = ai >= 0 ? hs[ai] : null
       let li = -1
-      for (let i = 0; i < pc.at.length; i++) if (s.p >= pc.at[i] - 0.3 && s.p <= pc.at[i] + DWELL + 0.4) { li = i; break }
+      for (let i = 0; i < pc.at.length; i++) if (s.p >= pc.at[i] - 0.3 && s.p <= pc.at[i] + DWELL + 0.05) { li = i; break }
       if (!isNaN(jumpTo) && li >= 0 && !within(li, jumpTo) && li !== leave) li = -1
       const lh = li >= 0 ? hs[li] : null, lu = li >= 0 ? s.p - pc.at[li] : 0
       let lx = 0, ly = 0
-      if (lh?.anchor && !fin) {
+      if (lh?.anchor && !whole) {
         model.pose(s.t)
         const tv = treeView(model, s.t, target)
-        // (where the subject was drawn last frame, moved with the camera to where it is heading; else where the model puts it)
+        // (where the subject was drawn last frame, moved to where the camera would put it without any lean;
+        // else where the model puts it). The lean is then the whole way to clear it, not a share of it.
         const dr = li === s.act ? drawnAt(keysOf(model, lh.anchor)) : null
-        const sub = dr && s.cam ? { x: dr.x + (target.x0 - (s.cam.x0 - s.lean.x)), y: dr.y + (target.gy - (s.cam.gy - s.lean.y)), r: dr.r }
+        const sub = dr && s.cam ? { x: dr.x + (target.x0 - s.cam.x0), y: dr.y + (target.gy - s.cam.gy), r: dr.r }
           : subjectAt(model, lh.anchor, s.t, tv, leafPx(model, s.t, target, nearSpec(model, W, H, wide)))
         if (sub) {
-          const k = s.keep, pad = sub.r * 1.3
+          // (clear of the words and the month bar by the ring round it, and a little air)
+          const k = s.keep, pad = Math.max(wide ? 52 : 42, Math.min(wide ? 88 : 68, sub.r * 1.2)) + (wide ? 28 : 16)
           const x0 = k.x1 > k.x0 ? k.x0 : W * 0.1, x1 = k.x1 > k.x0 ? k.x1 : W * 0.9, y0 = k.y1 > k.y0 ? k.y0 : H * 0.14, y1 = k.y1 > k.y0 ? k.y1 : H * 0.7
           const want = (v: number, a: number, b: number) => (a + pad > b - pad ? (a + b) / 2 : Math.max(a + pad, Math.min(b - pad, v)))
-          const w = smooth(-0.3, 0.12, lu) * (1 - smooth(DWELL - 0.1, DWELL + 0.4, lu)) * (li === leave ? leaveK : 1)
+          const w = smooth(-0.3, 0.12, lu) * (1 - smooth(DWELL - EDGE, DWELL, lu)) * (li === leave ? leaveK : 1)
           lx = Math.max(-W * 0.35, Math.min(W * 0.35, want(sub.x, x0, x1) - sub.x)) * w
-          ly = Math.max(-H * 0.3, Math.min(H * 0.3, want(sub.y, y0, y1) - sub.y)) * w
+          ly = Math.max(-H * (wide ? 0.3 : 0.45), Math.min(H * (wide ? 0.3 : 0.45), want(sub.y, y0, y1) - sub.y)) * w
         }
       }
-      const kl = 1 - Math.exp(-dt * LEAN)
-      s.lean.x += (lx - s.lean.x) * kl; s.lean.y += (ly - s.lean.y) * kl
-      if (fin) { s.lean.x = 0; s.lean.y = 0 }
+      const kl = 1 - Math.exp(-dt * LEAN), cap = LEAN_MAX * dt
+      s.lean.x += Math.max(-cap, Math.min(cap, (lx - s.lean.x) * kl)); s.lean.y += Math.max(-cap, Math.min(cap, (ly - s.lean.y) * kl))
+      if (whole) { s.lean.x = 0; s.lean.y = 0 }
       target.x0 += s.lean.x; target.gy += s.lean.y
       if (!s.cam || s.camW !== W || s.camH !== H) { s.cam = { ...target }; s.camW = W; s.camH = H; s.tween = null }
       else if (s.tween) {
@@ -505,7 +560,7 @@ export function Grow() {
       const scene: SceneOpts = { t: sceneT ?? s.t, time, W, H, gy: v.gy, cx: v.x0, wx, leaf }
       // the scenery: sky, sun, hills and ground
       meter.lap('logic')
-      fitCanvas(sc, sg, W, H, gov.skyScale)
+      fitCanvas(sc, sg, W, H, s.hold ? s.holdSky : gov.skyScale)
       // far things barely move as the camera climbs: the hills and the sun sink a little, the ground drops away
       const rest = H * (wide ? 0.86 : 0.8)
       drawBack(sg, { ...scene, gy: rest + (v.gy - rest) * FAR })
@@ -518,9 +573,9 @@ export function Grow() {
       const ha = h?.anchor ? smooth(-0.12, 0.16, u) * (1 - smooth(DWELL - 0.22, DWELL - 0.02, u)) : 0
       s.halo += (ha - s.halo) * (1 - Math.exp(-dt * 8))
       if (h?.peak && s.sub && s.halo > 0.01) drawBurst(g, s.sub.x, s.sub.y, s.sub.r, s.halo, time, H)
-      const opts: DrawOpts & { quality?: number } = { time, plant: s.plant, gust: Math.max(s.gust, s.shook), sceneT: fin ? CROWN_T : undefined, background: false, quality: gov.quality, near, deep: sg, weather: fin ? false : undefined }
+      const opts: DrawOpts & { quality?: number } = { time, plant: s.plant, gust: Math.max(s.gust, s.shook), sceneT: whole ? CROWN_T : undefined, background: false, quality: s.hold ? s.holdQ : gov.quality, near, deep: sg, weather: whole ? false : undefined }
       // the highlight's subject is kept in the picture (room.ts), and nothing else sits on its words
-      pin(lh?.anchor && !fin ? keysOf(model, lh.anchor) : [])
+      pin(lh?.anchor && !whole ? keysOf(model, lh.anchor) : [])
       roomKeep(ai >= 0 && vis > 0.02 && s.text ? s.text : null)
       drawTree(g, model, s.t, W, H, v, opts)
       meter.lap('tree')
@@ -531,17 +586,18 @@ export function Grow() {
           // (one size of ring for everything, near enough: never a pinprick, never a hoop round half the tree)
           const r = Math.max(wide ? 52 : 42, Math.min(wide ? 88 : 68, sub.r * 1.2))
           s.sub = { x: sub.x, y: sub.y, r }
-          drawHalo(g, sub.x, sub.y, r, s.halo, !!h.peak)
+          drawHalo(g, sub.x, sub.y, r, s.halo, !!h.peak, 1 - palette(s.t).dusk)
         }
       }
       drawFront(g, scene)
       s.fx.draw(g, W, H)
       meter.lap('front')
       // the weather's veil (frost, rain haze, heat haze, fog) and the fog bank are CSS layers; only touch them when they change
-      const va = Math.round(wx.amt * VEIL[wx.kind] * (1 - 0.45 * vis) * 100) / 100
+      const clearK = h?.peak ? 1 : 0.45
+      const va = Math.round(wx.amt * VEIL[wx.kind] * (1 - clearK * vis) * 100) / 100
       if (va > 0 && wx.kind !== shownKind) { shownKind = wx.kind; veil.current!.className = `veil ${wx.kind}` }
       if (va !== shownVeil) { shownVeil = va; veil.current!.style.opacity = String(va) }
-      const fa = Math.round(wx.fog * 100) / 100
+      const fa = Math.round(wx.fog * (1 - (h?.peak ? vis : 0)) * 100) / 100
       if (fa !== shownFog) { shownFog = fa; const el = fogbank.current!; el.style.opacity = String(fa); el.style.display = fa > 0 ? 'block' : 'none' }
       // the month bar moves every frame without React; the date re-renders once a day
       const bar = Math.round(((s.t - model.start) / span) * 2000) / 20
@@ -558,15 +614,21 @@ export function Grow() {
   }, [model, data, maxDay, span, pc, hs])
 
   const onPointer = (e: React.PointerEvent) => {
-    const v = st.current.view
+    const s = st.current, v = s.view
     if (!v) return
+    if (e.pointerType === 'touch') {
+      // (a finger: only a tap that lifts where it landed, never the start of a swipe)
+      if (e.type === 'pointerdown') { s.tap = { x: e.clientX, y: e.clientY, at: performance.now() }; return }
+      if (e.type !== 'pointerup') return
+      const tp = s.tap; s.tap = null
+      if (!tp || Math.hypot(e.clientX - tp.x, e.clientY - tp.y) > 10 || performance.now() - tp.at > 600) return
+    } else if (e.type === 'pointerup') return
     const r = canvas.current!.getBoundingClientRect()
     const [x, y] = toTree(v, e.clientX - r.left, e.clientY - r.top)
-    const h = hitTest(model, st.current.t, x, y, data.year, v.s, st.current.twig)
-    setTip(h ? { ...h, x: e.clientX - r.left, y: e.clientY - r.top } : null)
+    const h = hitTest(model, s.t, x, y, data.year, v.s, s.twig)
+    showTip(h, e.clientX - r.left, e.clientY - r.top)
     // a tap on the tree shakes it, and a few leaves come loose
-    if (e.type === 'pointerdown' && x > model.bounds.minX - 0.05 && x < model.bounds.maxX + 0.05 && y > 0 && y < model.bounds.maxY + 0.05) {
-      const s = st.current
+    if (e.type !== 'pointermove' && x > model.bounds.minX - 0.05 && x < model.bounds.maxX + 0.05 && y > 0 && y < model.bounds.maxY + 0.05) {
       s.shook = 1; sfx.rustle()
       const near = model.leaves.filter((l) => l.t <= s.t).sort((a, b) => (a.x - x) ** 2 + (a.y - y) ** 2 - ((b.x - x) ** 2 + (b.y - y) ** 2)).slice(0, 7)
       for (const l of near) { const [px, py] = toPx(v, l.x, l.y); s.fx.leaf(px, py, `hsl(${l.hue}, 55%, ${l.light}%)`) }
@@ -575,17 +637,17 @@ export function Grow() {
       if (h && h.title.startsWith('The golden')) { sfx.fruit(); s.fx.sparks(e.clientX - r.left, e.clientY - r.top, 24) }
     }
   }
-  const finish = () => { sfx.flip(); finishRun({ persona: model.name.title, line: model.name.why.join(' · ') }) }
+  const finish = () => { sfx.flip(); startTransition(() => finishRun({ persona: model.name.title, line: model.name.why.join(' · ') })) }
   // the words behind the camera's lean: where the type is, so the subject can be kept clear of it
-  const keepOut = (b: DOMRect | null) => {
+  const keepOut = useCallback((b: DOMRect | null) => {
     const el = stage.current
     if (!el) return
     const W = el.clientWidth, H = el.clientHeight, k = st.current.keep
     st.current.text = b ? { x0: b.left - 28, y0: b.top - 28, x1: b.right + 28, y1: b.bottom + 28 } : null
     if (!b) { k.x0 = k.x1 = 0; return }
-    if (wideOf(W)) { k.x0 = W * 0.08; k.x1 = Math.min(W * 0.62, b.left - 48); k.y0 = H * 0.16; k.y1 = H - 110 }
+    if (wideOf(W)) { k.x0 = W * 0.08; k.x1 = Math.min(W * 0.62, b.left - 48); k.y0 = H * 0.16; k.y1 = H - 125 }
     else { k.x0 = W * 0.12; k.x1 = W * 0.88; k.y0 = H * 0.15; k.y1 = Math.max(H * 0.3, b.top - 30) }
-  }
+  }, [])
 
   const tt = t >= model.end - 0.6 ? model.end : t
   const date = dateOf(data.year, tt)
@@ -597,7 +659,7 @@ export function Grow() {
     <div className={`grow ${dark ? 'dark' : ''} ${ended ? 'ended' : ''} ${lowFx ? 'lowfx' : ''} ${h ? 'hl-on' : ''}`} ref={scroller}>
       <div className="stage" ref={stage} style={{ '--sc': shade.sc, '--sd': shade.sd, '--fa': shade.fa } as React.CSSProperties}>
         <canvas ref={sky} className="sky" aria-hidden />
-        <canvas ref={canvas} className="tree" onPointerMove={onPointer} onPointerDown={onPointer} onPointerLeave={() => setTip(null)} />
+        <canvas ref={canvas} className="tree" onPointerMove={onPointer} onPointerDown={onPointer} onPointerUp={onPointer} onPointerCancel={() => { st.current.tap = null; hideTip() }} onPointerLeave={hideTip} />
         <div className="post" aria-hidden>
           <div className="vignette" />
           <div className="veil" ref={veil} />
@@ -619,15 +681,23 @@ export function Grow() {
           </button>
         </div>
         {tip && (
-          <div className="tip" style={{ left: Math.min(tip.x + 14, window.innerWidth - 300), top: Math.max(8, tip.y - 70) }}>
+          <div className="tip" ref={tipEl} style={{ left: Math.min(tip.x + 14, window.innerWidth - 300), top: Math.max(8, tip.y - 70) }}>
             <small>{tip.kicker}</small><b>{tip.title}</b>{tip.quote && <code>{tip.quote}</code>}
           </div>
         )}
         <div className="progress" onMouseDown={(e) => e.preventDefault()}>
-          <div className="bar">
+          <div className="bar" onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left
+            let best = -1, bd = 24
+            dots.forEach((d, n) => { const dd = Math.abs((d / 100) * r.width - x); if (dd < bd) { bd = dd; best = n } })
+            // (a click with no place, from a keyboard or a script, is the dot's own)
+            const own = (e.target as HTMLElement).dataset.n
+            if (e.detail === 0 && own !== undefined) best = +own
+            if (best >= 0) glideTo(pc.at[best] + DWELL / 2, true)
+          }}>
             <i ref={barFill} />
             {MONTHS.map((m, i) => { const d = dayOfYear(`${data.year}-${String(i + 1).padStart(2, '0')}-01`); return d > model.start && d <= model.end ? <b key={m} className="tick" style={{ left: `${frac(d) * 100}%` }} /> : null })}
-            {hs.map((x, n) => <s key={x.id} title={x.kicker} data-at={pc.at[n].toFixed(3)} className={`${x.t <= t + 0.01 ? 'past' : ''} ${n === act ? 'now' : ''}`} style={{ left: `${dots[n]}%` }} onClick={() => glideTo(pc.at[n] + DWELL / 2, true)} />)}
+            {hs.map((x, n) => <s key={x.id} title={x.kicker} data-n={n} data-at={pc.at[n].toFixed(3)} className={`${x.t <= t + 0.01 ? 'past' : ''} ${n === act ? 'now' : ''}`} style={{ left: `${dots[n]}%` }} />)}
             <em ref={barSeed}><img alt="" src={iconURL('leaf', model)} /></em>
           </div>
           <div className="months">
@@ -639,6 +709,13 @@ export function Grow() {
       <div className="track" style={{ height: `${(pc.length + 1) * 100}vh` }} aria-hidden={!planted} />
     </div>
   )
+}
+
+/** The whole tree beside the year's total: where the finale sets it on a wide screen; on a phone, above the words. */
+function totalCam(m: TreeModel, W: number, H: number, k: { x0: number; x1: number; y0: number; y1: number }): View {
+  if (wideOf(W)) return finaleCam(m, W, H)
+  const ground = Math.max(0.42, Math.min(0.62, (k.y1 > k.y0 ? k.y1 + 10 : H * 0.56) / H))
+  return fitBox(m.bounds, W, H, ground, 0.12)
 }
 
 /** The finished tree, large: on a wide screen beside its name, on a phone between the name and the numbers. */
@@ -814,14 +891,16 @@ const Finale = memo(function Finale({ model, f, onCard, out }: { model: TreeMode
   const name = useRef<HTMLParagraphElement>(null)
   useFade(top, topFade, 'normal')
   useFit(name, 2)
-  void model
   const facts = <div className="hl-tot">{f.facts.map((x) => <div key={x.label}><b>{x.n}</b>{x.short ? <><span className="long">{x.label}</span><span className="short">{x.short}</span></> : x.label}</div>)}</div>
   const cta = <button className="hl-cta" onClick={onCard}>See the share card →</button>
+  // a night name's moon, over the shade behind the words (the sky's own moon is under it, softened)
+  const moon = Math.max(0, Math.min(1, (skyOf(model.name.word) - 335) / 25))
   return (
     <>
+      {moon > 0 && <div className={`fin-moon ${out ? 'out' : ''}`} style={{ '--ma': moon } as React.CSSProperties} aria-hidden><i /></div>}
       <div className={`hl-fade fv ${out ? 'out' : ''}`} ref={topFade} aria-hidden />
       <div className={`hl fin top ${out ? 'out' : ''}`} ref={top}>
-        <p className="hl-kick">{f.kick}</p>
+        <p className="hl-kick"><span>{f.kick.split(f.kickName).map((x, i) => <Fragment key={i}>{i > 0 && <span className="nw">{f.kickName}</span>}{x}</Fragment>)}</span></p>
         <h1 className="hl-hero mid" ref={name}>{f.title}</h1>
         <p className="hl-why">{f.why.map((w) => <span key={w.b}><b>{w.b}</b>{w.rest}</span>)}</p>
         <div className="only-wide">{facts}{cta}</div>
