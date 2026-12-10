@@ -8,7 +8,6 @@ import { Backdrop } from './ui/Backdrop'
 
 export default function App() {
   const phase = useGame((s) => s.phase)
-  const step = useGame((s) => s.step)
   const attempt = useGame((s) => s.attempt)
   useEffect(() => {
     const q = new URLSearchParams(location.search)
@@ -29,9 +28,9 @@ export default function App() {
       {phase === 'play' ? <Grow key={attempt} /> : (
         <>
           <Backdrop t={phase === 'reveal' ? 358 : 24} seed={phase !== 'reveal'} busy={phase === 'loading'} />
-          <div className={`overlay ph-${phase}`}>
-            {phase === 'home' && <Home />}
-            {phase === 'loading' && <div className="loadbox glass" role="status"><span className="spinner" aria-hidden /><p>{step}…</p></div>}
+          <div className={`overlay ph-${phase === 'loading' ? 'home' : phase}`}>
+            {/* (loading happens on the start screen itself, so an error lands under the box without the page starting over) */}
+            {(phase === 'home' || phase === 'loading') && <Home />}
             {phase === 'reveal' && <Reveal />}
           </div>
         </>

@@ -398,3 +398,31 @@ button:active, .button:active, .pill:active { transform: scale(.97); }
 /* the home page: a box that isn't a repo yet */
 .paste button.idle { opacity: .72; }
 .fine.hint { margin-top: .4rem; }
+
+/* ---- the start screen: coming back, planting in place, hints and errors (nav thread) ---- */
+/* coming back to the start screen: one quick fade, not the first visit's letter-by-letter entrance */
+.home.again h1 .word span, .home.again .tagline, .home.again .paste, .home.again .examples, .home.again .fine { animation: fade .45s ease-out backwards; }
+.home.again .tagline { animation-delay: .05s; } .home.again .paste { animation-delay: .1s; } .home.again .examples, .home.again .fine { animation-delay: .15s; }
+/* planting: the box holds still and says what it's doing; the rest steps back */
+.home .examples, .home .fine { transition: opacity .35s ease, filter .35s ease; }
+.home.busy .examples, .home.busy .fine { opacity: .35; filter: saturate(.6); pointer-events: none; }
+.home.busy .paste input { color: #6d5d50; }
+.paste input:disabled { -webkit-text-fill-color: currentColor; opacity: 1; }
+.paste button[aria-busy="true"] { cursor: progress; opacity: 1; }
+.paste button .spinner.dark { width: 16px; height: 16px; border-width: 2.5px; border-color: rgba(58, 31, 5, .25); border-top-color: #3a1f05; }
+.paste.shake { animation: shake .42s cubic-bezier(.36, .07, .19, .97); }
+@keyframes shake { 15%, 85% { translate: -2px 0; } 30%, 70% { translate: 4px 0; } 45% { translate: -6px 0; } 55% { translate: 6px 0; } }
+/* one line under the box for what's happening, what's wrong, or what to do next */
+.paste-note { min-height: 1.9rem; margin-top: .55rem; display: flex; flex-direction: column; align-items: center; }
+.paste-note > * { animation: rise .35s cubic-bezier(.2, .8, .2, 1); }
+.paste-note p { margin: 0; }
+.paste-note .hint, .paste-note .status { font-size: .9rem; font-weight: 600; color: #fff6ea; text-shadow: 0 1px 2px rgba(30, 16, 50, .7), 0 1px 10px rgba(30, 16, 50, .8); }
+.paste-note .status { display: inline-flex; gap: .8rem; align-items: baseline; }
+.paste-note .status .link { font-size: .86rem; color: #ffe2b8; }
+.paste-note .err { margin-top: 0; width: 100%; display: flex; flex-direction: column; gap: .3rem; }
+.paste-note .err .fix { font-size: .88rem; color: #ffeae4; }
+.paste-note .err .fix:empty { display: none; }
+.paste-note .err .link { color: #fff; }
+.paste-note .err .pill.again { min-height: 36px; padding: 0 1rem; color: #3a1f05; background: #fff4e4; border: 0; text-shadow: none; font-weight: 700; }
+.examples .pill.dark:disabled { opacity: 1; cursor: default; }
+@media (prefers-reduced-motion: reduce) { .paste.shake { animation: none; } .home h1 .word span, .home .tagline, .home .paste, .home .examples, .home .fine, .paste-note > * { animation-duration: .01s !important; animation-delay: 0s !important; } }
