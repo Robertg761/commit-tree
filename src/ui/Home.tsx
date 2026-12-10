@@ -4,6 +4,7 @@ import { parseRepo } from '../repo/github'
 import { EXAMPLES } from '../repo/load'
 import { sfx } from '../sfx'
 import { SoundToggle } from './SoundToggle'
+import { iconURL } from '../icons'
 
 const year = new Date().getFullYear()
 
@@ -28,7 +29,7 @@ export function Home() {
       <div className="topbar"><SoundToggle /></div>
       <p className="kicker">Hackyard Yard #8 · Wrapped</p>
       <h1 aria-label="Commit Tree">{'Commit Tree'.split(' ').map((w, wi) => <span className="word" key={wi}>{[...w].map((ch, ci) => <span key={ci} style={{ animationDelay: `${0.15 + ('Commit Tree'.split(' ').slice(0, wi).join('').length + ci) * 0.07}s` }}>{ch}</span>)}</span>)}</h1>
-      <p className="tagline">Plant any GitHub repo and scroll through its {year}.<br />Watch a year of real commits grow into a tree.</p>
+      <p className="tagline">Plant any GitHub repo and scroll through its&nbsp;{year}.<br />Watch a year of real commits grow into a tree.</p>
       <form className="paste glass" onSubmit={(e) => { e.preventDefault(); if (parsed) go(parsed) }}>
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder="github.com/owner/repo" aria-label="GitHub repo URL or owner/name" autoFocus spellCheck={false} autoCapitalize="off" autoCorrect="off" />
         <button className="primary" disabled={!parsed}>Plant the seed</button>
@@ -41,11 +42,14 @@ export function Home() {
       )}
       <div className="examples">
         <small>or grow one of these</small>
-        {EXAMPLES.map((e) => <button className="glass pill" key={e} onClick={() => go(e)}>{e.split('/')[1]}</button>)}
-        <button className="glass pill star" onClick={() => { sfx.unlock(); sfx.tick(660); loadRobert() }}>✦ Robert's whole {year}</button>
+        {EXAMPLES.map((e) => <button className="pill dark" key={e} onClick={() => go(e)}>{e.split('/')[1]}</button>)}
+        <button className="pill dark star" onClick={() => { sfx.unlock(); sfx.tick(660); loadRobert() }}>✦ Robert’s whole {year}</button>
       </div>
-      <p className="fine">
-        🍃 leaves are commits · 🌸 flowers are releases · 🐦 birds are new people · 🌦 the weather turns in a quiet week
+      <p className="fine legend">
+        <span><img alt="" src={iconURL('leaf', null)} />leaves are commits</span>
+        <span><img alt="" src={iconURL('blossom', null)} />blossoms are releases</span>
+        <span><img alt="" src={iconURL('bird:', null)} />birds are people</span>
+        <span><img alt="" src={iconURL('fruit', null)} />the golden fruit is the busiest day</span>
       </p>
       <p className="fine">
         Reads the default branch from the GitHub API, right in your browser. No sign-in.{' '}

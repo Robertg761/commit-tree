@@ -39,12 +39,19 @@ export function Reveal() {
       <div className={`cardwrap ${drawn ? 'ready' : ''}`}>
         <canvas ref={ref} className="card" role="img" aria-label={`${run?.persona ?? 'Commit Tree'} share card: ${data.totals.commits} commits over ${data.totals.activeDays} days`} />
       </div>
-      <div className="row center actions">
-        {url && <a className="button primary" href={url} download={`commit-tree-${slug}.png`} onClick={() => sfx.tick(880)}>⬇ Download card</a>}
-        {canShareFile && <button className="primary" onClick={() => navigator.share({ files: [file!], title: `Commit Tree ${data.year}`, url: location.href }).catch(() => {})}>Share…</button>}
-        <button className="glass pill" onClick={copy}>{copied ? '✓ Link copied' : '🔗 Copy link'}</button>
-        <button className="glass pill" onClick={startRun}>↻ Grow it again</button>
-        <button className="glass pill" onClick={goHome}>🌱 Plant another</button>
+      <div className="actions">
+        <div className="lead">
+          {/* (the download is in its place from the start, and wakes when the picture is ready: nothing jumps) */}
+          <a className={`button primary ${url ? '' : 'wait'}`} href={url ?? undefined} download={`commit-tree-${slug}.png`} aria-disabled={!url} onClick={(e) => { if (!url) e.preventDefault(); else sfx.tick(880) }}>
+            <svg viewBox="0 0 24 24" aria-hidden><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14" /></svg>Download card
+          </a>
+          {canShareFile && <button className="primary" onClick={() => navigator.share({ files: [file!], title: `Commit Tree ${data.year}`, url: location.href }).catch(() => {})}>Share…</button>}
+        </div>
+        <div className="more">
+          <button className="pill dark" onClick={copy}>{copied ? 'Link copied' : 'Copy link'}</button>
+          <button className="pill dark" onClick={startRun}>Grow it again</button>
+          <button className="pill dark" onClick={goHome}>Plant another</button>
+        </div>
       </div>
     </div>
   )
