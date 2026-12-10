@@ -73,15 +73,47 @@ function ridge(g: CanvasRenderingContext2D, W: number, H: number, base: number, 
   g.lineTo(W, H); g.closePath(); g.fill()
 }
 
-function cloud(g: CanvasRenderingContext2D, x: number, y: number, s: number, c: RGB, a: number) {
-  g.fillStyle = rgb(c, a)
-  g.beginPath()
-  for (const [dx, dy, r] of [[0, 0, 1], [0.9, 0.15, 0.75], [-0.9, 0.2, 0.7], [0.4, -0.45, 0.8], [-0.35, -0.3, 0.6], [1.6, 0.35, 0.45], [-1.55, 0.4, 0.42]]) {
-    g.moveTo(x + dx * s + r * s, y + dy * s); g.arc(x + dx * s, y + dy * s, r * s, 0, Math.PI * 2)
+// A cloud is painted once (per colour of the sky's light, and per cloud) as soft puffs that melt into
+// one another, lit along the top and cool beneath, with no hard edge anywhere: cut-out discs with an
+// oval of light stuck on read as clip art against a painted sky.
+const CLOUD_S = 44
+const clouds = new Map<string, HTMLCanvasElement>()
+function cloudSprite(c: RGB, i: number) {
+  const q = c.map((v) => Math.round(v / 8) * 8) as RGB, key = `${q.join(',')}|${i}`
+  let cv = clouds.get(key)
+  if (cv) return cv
+  const s = CLOUD_S, w = Math.ceil(s * 4.8), h = Math.ceil(s * 2.6), cx = w / 2, cy = h * 0.6
+  cv = document.createElement('canvas'); cv.width = w; cv.height = h
+  const g = cv.getContext('2d')!
+  const puffs: [number, number, number][] = [[0, 0, 1], [0.9, 0.15, 0.75], [-0.9, 0.2, 0.7], [0.4, -0.45, 0.8], [-0.35, -0.3, 0.6], [1.6, 0.35, 0.45], [-1.55, 0.4, 0.42], [0.05, 0.35, 0.9]]
+  for (const [k, [dx, dy, r0]] of puffs.entries()) {
+    const x = cx + (dx + (hash(i * 31 + k) - 0.5) * 0.25) * s, y = cy + (dy + (hash(i * 37 + k) - 0.5) * 0.18) * s * 0.8, r = r0 * s * (0.9 + hash(i * 41 + k) * 0.25) * 1.2
+    const gr = g.createRadialGradient(x, y, 0, x, y, r)
+    gr.addColorStop(0, rgb(q, 0.9)); gr.addColorStop(0.55, rgb(q, 0.8)); gr.addColorStop(0.85, rgb(q, 0.3)); gr.addColorStop(1, rgb(q, 0))
+    g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2)
   }
-  g.fill()
-  g.fillStyle = rgb([255, 255, 255], a * 0.35)
-  g.beginPath(); g.ellipse(x - 0.2 * s, y - 0.5 * s, s * 0.9, s * 0.35, 0, 0, Math.PI * 2); g.fill()
+  // its flat underside, where the air it floats on cuts it off softly
+  g.globalCompositeOperation = 'destination-out'
+  const base = g.createLinearGradient(0, cy + s * 0.25, 0, cy + s * 0.75)
+  base.addColorStop(0, 'rgba(0,0,0,0)'); base.addColorStop(1, 'rgba(0,0,0,1)')
+  g.fillStyle = base; g.fillRect(0, cy + s * 0.25, w, h)
+  // lit from above, in the shade of itself below
+  g.globalCompositeOperation = 'source-atop'
+  const lit = g.createLinearGradient(0, cy - s * 1.2, 0, cy + s * 0.6)
+  const sh = mixc(q, [104, 116, 146], 0.32)
+  lit.addColorStop(0, 'rgba(255,253,244,0.55)'); lit.addColorStop(0.42, 'rgba(255,253,244,0.08)'); lit.addColorStop(0.62, rgb(sh, 0)); lit.addColorStop(1, rgb(sh, 0.5))
+  g.fillStyle = lit; g.fillRect(0, 0, w, h)
+  g.globalCompositeOperation = 'source-over'
+  if (clouds.size > 24) clouds.delete(clouds.keys().next().value!)
+  clouds.set(key, cv)
+  return cv
+}
+function cloud(g: CanvasRenderingContext2D, x: number, y: number, s: number, c: RGB, a: number, i = 0) {
+  if (a <= 0.005) return
+  const cv = cloudSprite(c, i), k = s / CLOUD_S
+  g.globalAlpha = Math.min(1, a * 1.15)
+  g.drawImage(cv, x - (cv.width / 2) * k, y - cv.height * 0.6 * k, cv.width * k, cv.height * k)
+  g.globalAlpha = 1
 }
 
 const BOW = ['255,96,96', '255,172,76', '255,236,112', '124,220,134', '112,172,255', '172,134,240']
@@ -160,8 +192,9 @@ export function drawBack(g: CanvasRenderingContext2D, o: SceneOpts) {
   }
   // the disc itself only low in the sky, where it is a coin of light: brighter than its rays, with
   // a bloom round it and a soft edge (overhead, behind the blur of the crown, a disc reads as a smudge)
-  const discA = clamp01((low - 0.25) * 2.5) * (1 - night)
-  if (sy < hz + H * 0.06 && over < 0.6 && discA > 0.01) {
+  // (and it rises into view, and goes behind cloud, by degrees: never on or off in one frame)
+  const discA = clamp01((low - 0.25) * 2.5) * (1 - night) * clamp01((hz + H * 0.06 - sy) / (H * 0.04)) * clamp01((0.6 - over) / 0.3)
+  if (discA > 0.01) {
     const r = Math.max(14, H * 0.035)
     g.save(); g.globalCompositeOperation = 'lighter'
     const bl = g.createRadialGradient(sx, sy, r * 0.6, sx, sy, r * 4)
@@ -208,7 +241,7 @@ export function drawBack(g: CanvasRenderingContext2D, o: SceneOpts) {
     const y = H * ((o.still ? 0.3 : 0.08) + hash(i + 43) * 0.26)
     // (thinner over the middle of the sky, where the tree stands: no cloud for a hat on the crown)
     const mid = 0.3 + 0.7 * clamp01((Math.abs(x - W / 2) - W * 0.08) / (W * 0.2))
-    cloud(g, x, y, s, p.cloud, cloudA * (0.45 + hash(i + 44) * 0.35) * mid)
+    cloud(g, x, y, s, p.cloud, cloudA * (0.45 + hash(i + 44) * 0.35) * mid, i)
   }
 
   // far hills, with haze

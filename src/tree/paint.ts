@@ -210,10 +210,11 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
   for (const l of m.order) {
     if (l.nk !== 1 || l.t > to || l.t <= from || !want(l)) continue
     const age = t - l.t
-    // (and on the clock: scrolled past fast, a twig still takes a third of a second to open)
+    // (and on the clock: scrolled past fast, a twig still takes over half a second to open)
+    // (it opens out and settles, no overshoot: a bounce past full size reads as a pop)
     const raw = age / c.popDur
-    const pop = raw < 3 || arriving(l) ? arrive(l, raw, c.time, 0.36, c.still) : 1
-    const grow = pop < 1 ? 1 + 2.7 * Math.pow(pop - 1, 3) + 1.7 * Math.pow(pop - 1, 2) : 1
+    const pop = raw < 3 || arriving(l) ? arrive(l, raw, c.time, 0.6, c.still) : 1
+    const grow = pop < 1 ? pop * pop * (3 - 2 * pop) : 1
     if (grow < 0.05) continue
     const cx = X(l.x, l.y), cy = Y(l.y)
     if (cx < bx0 - R * 2.2 || cx > bx1 + R * 2.2 || cy < by0 - R * 2.2 || cy > by1 + R * 2.2) continue
@@ -356,7 +357,9 @@ export function drawDeep(g: CanvasRenderingContext2D, m: TreeModel, _t: number, 
   const form: SP.Form = style.kind === 'evergreen' ? 'needle' : style.kind === 'willow' ? 'weep' : 'broad'
   const turn = turnOf(m, st)
   const C = SP.cell(), span = SP.CELL / SP.CLUMP_R
-  const deep: SP.Tint = { dim: Math.min(0.8, tint.dim + 0.3), snow: tint.snow }
+  // (darker than the leaves in front, as shade is; less so once they turn: the dusk's violet over
+  // red and orange leaves is a bruise, not depth)
+  const deep: SP.Tint = { dim: Math.min(0.8, tint.dim + 0.3 - 0.14 * Math.min(1, turn * 1.4)), snow: tint.snow }
   const atlases: (SP.Sprite | undefined)[] = []
   const fall = fallOf(m, st)
   for (const l of m.order) {

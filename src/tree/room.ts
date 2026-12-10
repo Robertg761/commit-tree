@@ -84,7 +84,7 @@ const LANDED = 4
  * Decide, for this frame, which of these may be seen. `time` in seconds moves the fades on (one
  * steps out or back in over about a third of a second); `still` (the share card) decides at once.
  */
-export function settle(spots: Spot[], time: number, still: boolean, frame?: Frame) {
+export function settle(spots: Spot[], time: number, still: boolean, frame?: Frame, keepIn = false) {
   const jump = still || !(time >= last)
   const dt = jump ? Infinity : Math.min(0.25, time - last)
   last = time
@@ -111,20 +111,27 @@ export function settle(spots: Spot[], time: number, still: boolean, frame?: Fram
     // (up close, not just apart but with air between them: creatures shoulder to shoulder on one fork
     // read as a pile even when nothing overlaps)
     const gap = (o: Spot) => (!frame || o.soft || s.soft ? 1 : o.rank >= 2.5 && s.rank >= 2.5 ? 1.4 : 1.2)
-    let hide = !pinnedNow && kept.some((o) => !(o.soft && s.soft) && clash(o, s, k * gap(o))), edge = false
+    // (`keepIn`, pulling back for the ending: what is there stays, and the rest of the year's company
+    // comes in as there is room; a perched bird that met the golden fruit as the crown drew together
+    // flew a lap round the finished tree and came back)
+    const stay = keepIn && !!wasIn.get(s.key) && (alpha.get(s.key) ?? 0) > 0.5
+    let hide = !pinnedNow && !(stay && s.fly) && kept.some((o) => !(o.soft && s.soft) && clash(o, s, k * gap(o))), edge = false
     if (!hide && frame && !pinnedNow) {
       // half off the screen, or sunk under the timeline: out, until the camera brings it back
       // (the whole of it, tail and all: the golden fruit too, unless the story is showing it)
-      const m = k < 1 ? 1 : 0.85, off = (x: number, y: number, r: number) => x - r * m < frame.side || x + r * m > frame.W - frame.side || y + r * m > frame.H - frame.foot
+      // (with give the same way as above: one that is in stays until it is a fifth of itself over the
+      // line, one that is out comes back only once it is clear by a tenth; the other way round, one
+      // swaying on the line went out and came back every second and a half)
+      const m = k < 1 ? 0.8 : 1.1, off = (x: number, y: number, r: number) => x - r * m < frame.side || x + r * m > frame.W - frame.side || y + r * m > frame.H - frame.foot
       hide = edge = off(s.x, s.y, s.r) || (!!s.r2 && off(s.x2!, s.y2!, s.r2))
       // and clear of the words the story is showing
       if (!hide && keep) hide = inBox(s.x, s.y, s.r * m, keep) || (!!s.r2 && inBox(s.x2!, s.y2!, s.r2 * m, keep))
       // (the golden fruit is never one too many; the rest take their turn, the most important and newest first)
       // (and of the keepsakes of quiet stretches, one: three toadstools in a row is a pattern, not a find)
       // (a place is kept for the stretch's bird from what arrives, not taken from what is there)
-      if (!hide && s.rank >= 2.5) hide = s.rank < 4 && big >= frame.big - (!s.fly && birdsLeft > 0 && !wasIn.get(s.key) ? 1 : 0)
-      else if (!hide && s.rank >= 2) hide = small >= frame.small
-      else if (!hide && !s.soft) hide = keeps >= 1
+      if (!hide && s.rank >= 2.5) hide = !stay && s.rank < 4 && big >= frame.big - (!s.fly && birdsLeft > 0 && !wasIn.get(s.key) ? 1 : 0)
+      else if (!hide && s.rank >= 2) hide = !stay && small >= frame.small
+      else if (!hide && !s.soft) hide = !stay && keeps >= 1
     }
     // nothing changes its mind more often than every second and a half (an owl at the edge of the
     // timeline doesn't blink in and out as the camera breathes); a pin, or a jump, decides at once
