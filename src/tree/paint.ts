@@ -143,7 +143,8 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
     if (turned) fam = style.autumn[Math.floor(l.h1 * 7) % style.autumn.length]
     const shade = l.sl + (l.sr - l.sl) * c.sunR
     const row0 = Math.min(SP.SHADES - 1, Math.floor((0.25 + shade * 0.75) * SP.SHADES))
-    const n = form === 'needle' ? 9 : 5 + Math.floor(hash(h0 + 2) * 3)
+    // (a conifer's twig is clothed along its length)
+    const n = form === 'needle' ? 13 : 5 + Math.floor(hash(h0 + 2) * 3)
     const u0 = Math.max(0.12, 1 - (R * 1.75) / Math.max(1, len))
     const stamp = (i: number, back: boolean) => {
       const hi = h0 + i * 9.13
@@ -155,7 +156,7 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
       let ang = last ? ta + (hash(hi) - 0.5) * 0.5 : ta + side * (0.5 + 0.5 * hash(hi)) * (1.08 - 0.5 * f)
       if (droop > 0.6) ang = ang * 0.35 + (Math.PI / 2) * 0.65
       ang += flut * Math.sin(time * (2 + hash(hi + 1) * 1.4) + hi * 3)
-      const ll = c.leaf * (0.72 + 0.4 * hash(hi + 2)) * (last ? 1.05 : 0.74 + 0.36 * Math.sin(f * 3)) * grow * (form === 'needle' ? 0.8 : 1)
+      const ll = c.leaf * (0.72 + 0.4 * hash(hi + 2)) * (last ? 1.05 : 0.74 + 0.36 * Math.sin(f * 3)) * grow * (form === 'needle' ? 0.95 : 1)
       // a turning tree is mottled: some leaves a step ahead of their twig, some behind
       let fm = fam
       if (style.autumn.length && turn > 0.05 && hash(hi + 5) < 0.3) fm = l.h2 < turn + 0.2 ? style.autumn[Math.floor(hash(hi + 6) * style.autumn.length)] : fm
@@ -195,7 +196,7 @@ export function drawTuft(g: CanvasRenderingContext2D, c: SprayCtx, x: number, y:
   const flut = 0.05 + 0.09 * Math.min(1.5, c.gust)
   const fresh = style.kind === 'evergreen' ? style.greens[0] : FAM.lime
   if (c.alpha < 1) g.globalAlpha = c.alpha
-  const N = form === 'needle' ? 7 : 6
+  const N = form === 'needle' ? 9 : 6
   // the outer leaves first, the one that leads last
   for (let j = 0; j < N; j++) {
     const i = j % 2 ? (N - 1 - (j >> 1)) : j >> 1, f = N > 1 ? i / (N - 1) - 0.5 : 0
