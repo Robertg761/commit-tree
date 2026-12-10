@@ -163,6 +163,50 @@ function atlasOf(tone: number, K: number) {
   return { c, key }
 }
 
+const NO_TINT: SP.Tint = { dim: 0, snow: 0 }
+/** The details an atlas is painted at. */
+const KS = [1, 1.5, 2]
+const queued = new Set<string>()
+/** Make an atlas when the page is next idle (one at a time: each is a tenth of a second or so on a slow machine). */
+function later(tone: number, K: number) {
+  const key = `${tone}|${K}`
+  if (queued.has(key) || atlases.has(`willow|${tone}|${K}`) || typeof window === 'undefined') return
+  queued.add(key)
+  chain.push(() => { atlasOf(tone, K); queued.delete(key) })
+  if (chain.length === 1) setTimeout(next, 400)
+}
+const chain: (() => void)[] = []
+function next() {
+  const run = chain[0]
+  if (!run) return
+  const go = () => { run(); chain.shift(); if (chain.length) setTimeout(next, 250) }
+  // (when the page is idle, or within a second and a half if it never is: the climb animates all the time)
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(go, { timeout: 1500 })
+  else go()
+}
+/** The detail to stamp a tone at, wanting K: K if its atlas is made, else the nearest that is (and
+ *  K is made when the page is idle), so a pull-back never stops to paint one; K now if there is none. */
+function readyK(tone: number, K: number) {
+  if (atlases.has(`willow|${tone}|${K}`)) return K
+  let best = 0
+  for (const k of KS) if (atlases.has(`willow|${tone}|${k}`) && (!best || Math.abs(k - K) < Math.abs(best - K))) best = k
+  if (!best) return K
+  later(tone, K)
+  return best
+}
+/** Small copies of single cells, for what is stamped live every frame. */
+const cells = new Map<string, HTMLCanvasElement>()
+function cellOf(sp: CanvasImageSource, key: string, sx: number, sy: number, w: number, h: number) {
+  let c = cells.get(key)
+  if (c) return c
+  if (cells.size >= 48) { for (const o of cells.values()) o.width = o.height = 0; cells.clear() }
+  c = document.createElement('canvas')
+  c.width = Math.ceil(w); c.height = Math.ceil(h)
+  c.getContext('2d')!.drawImage(sp, sx, sy, w, h, 0, 0, w, h)
+  cells.set(key, c)
+  return c
+}
+
 /** What the painter needs of a tree, worked out once: per leaf of m.order, how far its strands
  *  hang on the finished tree (tree units) and which layer of the crown it is in. */
 interface Curtain { hang: Float32Array; layer: Uint8Array; rMed: number; lo: number; hi: number; x0: number; x1: number; holes: [number, number, number, number][] }
@@ -206,6 +250,11 @@ function curtainOf(m: TreeModel): Curtain {
   }
   c = { hang, layer, rMed, lo, hi, x0, x1, holes }
   curtains.set(m, c)
+  // (the colours it will have pulled back, at the end of its year, are made ready while the page is idle)
+  const turn = turnOf(m, m.end)
+  const tones = new Set<number>()
+  for (const l of m.leaves) { const tf = turnFam(m, turn, l.by, l.h1, l.h2); tones.add(toneOf(tf >= 0 ? tf : m.style.greens[Math.floor(l.h1 * m.style.greens.length)], tf >= 0)) }
+  for (const K of [1, 1.5]) for (const tone of tones) later(tone, K)
   return c
 }
 
@@ -216,9 +265,12 @@ export function drawWillow(g0: CanvasRenderingContext2D, m: TreeModel, t: number
   const turn = turnOf(m, st), fall = fallOf(m, st)
   const cx = (cur.x0 + cur.x1) / 2, half = Math.max(0.1, (cur.x1 - cur.x0) / 2)
   // (the atlas is painted at about the size its bundles are stamped, so the strands stay sharp)
+  // (never finer than 2: close up, as the pull-back begins, the strands are fading in and shrinking fast;
+  // and moving, the nearest atlas already made: a still, the card, has its own)
   const want = (BUNDLE * leafK) / CW
-  const K = Math.max(SP.detail(), want <= 1.05 ? 1 : want <= 1.55 ? 1.5 : want <= 2.05 ? 2 : 3), C = CW * K
-  const sprites: (SP.Sprite | undefined)[] = []
+  const Kw = want <= 1.05 || (flutterK && want <= 1.2) ? 1 : want <= 1.55 || flutterK ? 1.5 : 2
+  const sprites: (SP.Sprite | undefined)[] = [], Ks: number[] = []
+  const live = from > -Infinity
   const lam = new Float32Array(m.limbs.length)
   for (let i = 0; i < lam.length; i++) lam[i] = m.lam(i, t)
   const S = X(1, 0) - X(0, 0)
@@ -285,12 +337,18 @@ export function drawWillow(g0: CanvasRenderingContext2D, m: TreeModel, t: number
     const ratio = hang / w
     const li = ratio < 3.3 ? 0 : ratio < 6.1 ? 1 : 2
     let sp = sprites[tone]
-    if (!sp) { const a = atlasOf(tone, K); sp = sprites[tone] = SP.tinted(a.c, a.key, tint) }
+    // (painted aside, the dusk is laid over the whole layer at once, below: no tinted copy of a whole atlas)
+    if (!sp) { const K = Ks[tone] = flutterK ? readyK(tone, Kw) : Kw, a = atlasOf(tone, K); sp = sprites[tone] = SP.tinted(a.c, a.key, aside ? NO_TINT : tint) }
+    const K = Ks[tone], C = CW * K
+    let src: CanvasImageSource = sp, sx = (li * VARIANTS + l.v) * C, sy = row * CH_MAX * K
+    // (drawn live, every frame, it comes from a small copy of its own cell: a whole atlas sent to the
+    // screen's canvas for a few strands each frame is what made the far willow slow)
+    if (live) { src = cellOf(sp, `${tone}|${K}|${li}|${l.v}|${row}|${tint.dim.toFixed(2)}|${tint.snow.toFixed(1)}`, sx, sy, C, CW * LENGTHS[li] * K); sx = sy = 0 }
     if (sh) {
       g.save(); g.transform(1, 0, sh, 1, -sh * py, 0)
-      g.drawImage(sp, (li * VARIANTS + l.v) * C, row * CH_MAX * K, C, CW * LENGTHS[li] * K, px - w / 2, py, w, hang)
+      g.drawImage(src, sx, sy, C, CW * LENGTHS[li] * K, px - w / 2, py, w, hang)
       g.restore()
-    } else g.drawImage(sp, (li * VARIANTS + l.v) * C, row * CH_MAX * K, C, CW * LENGTHS[li] * K, px - w / 2, py, w, hang)
+    } else g.drawImage(src, sx, sy, C, CW * LENGTHS[li] * K, px - w / 2, py, w, hang)
   }
   if (aside) {
     const [x0, y0, cw, ch, k] = aside
@@ -309,6 +367,14 @@ export function drawWillow(g0: CanvasRenderingContext2D, m: TreeModel, t: number
       g.restore()
     }
     glaze(g, X(cur.x0, 0), X(cur.x1, 0), Y(cur.hi), Y(0), sunR, tint.dim)
+    // (the dusk and the snow's light, as sprites.ts tints them)
+    const snow = Math.round(tint.snow / 0.1) * 0.1, dim = Math.round(tint.dim / 0.02) * 0.02
+    if (snow >= 0.05 || dim >= 0.01) {
+      g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-atop'
+      if (snow > 0) { g.fillStyle = `rgba(232,239,250,${0.4 * snow})`; g.fillRect(0, 0, cw, ch) }
+      if (dim > 0) { g.fillStyle = `rgba(36,28,58,${dim})`; g.fillRect(0, 0, cw, ch) }
+      g.restore()
+    }
     g0.drawImage(asideCv!, 0, 0, cw, ch, x0, y0, cw / k, ch / k)
   }
 }

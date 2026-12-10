@@ -753,6 +753,8 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       if (L.lam.length < lamNow.length) L.lam = new Float32Array(lamNow.length)
       L.lam.set(lamNow.subarray(0, m.limbs.length))
       into(L.g, X0, Y, lk, -Infinity, L.box())
+      // (a willow's curtains run on past a cut: feathered there, so one that comes into view mid pull-back is never a hard edge)
+      if (m.style.kind === 'willow' && i < 2 && L.open) { L.g.setTransform(1, 0, 0, 1, 0, 0); feather(L.g, L.cw, L.ch, L.open) }
       return L
     }
     const L = layers[i]
@@ -1082,7 +1084,8 @@ function layerFor(i: number, m: TreeModel, t: number, key: string, S: number, v:
     if (py + r > y1) y1 = py + r
   }
   // (a willow's curtains hang from its leaves nearly to the ground: willow.ts)
-  if (m.style.kind === 'willow') y1 = Math.max(y1, Y(0))
+  // (and flare out toward their hem as they fall)
+  if (m.style.kind === 'willow') { y1 = Math.max(y1, Y(0)); x0 -= (x1 - x0) * 0.1; x1 += (x1 - x0) * 0.09 }
   // close up, only what's on screen or near it
   const mx = wide ? 0.32 : MARGIN_X, mu = wide ? 0.32 : MARGIN_UP, md = wide ? 0.32 : MARGIN_DOWN
   const cx0 = -W * mx, cy0 = -H * mu, cx1 = W * (1 + mx), cy1 = H * (1 + md)
