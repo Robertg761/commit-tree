@@ -218,6 +218,8 @@ export function Grow() {
   const data = useGame((s) => s.data)!
   const finishRun = useGame((s) => s.finishRun)
   const toHome = useGame((s) => s.toHome)
+  // (on the way to the start screen, or under the share screen as it comes up: the words and bars go first)
+  const gone = useGame((s) => s.exiting || s.phase !== 'play')
   const model = useMemo(() => buildTree(data), [data])
   const span = Math.max(1, model.end - model.start)
   const hs = useMemo(() => buildHighlights(data, model), [data, model])
@@ -303,13 +305,20 @@ export function Grow() {
   // (which moment's words are actually on the page: the words fade in only once they are the right ones)
   const actShown = useRef(-1)
   useLayoutEffect(() => { actShown.current = act }, [act])
-  // (the moment on screen goes into this page's history entry, so Back, Forward or a reload reopen it here)
+  // (the moment on screen goes into this page's history entry, so Back, Forward or a reload reopen it here,
+  // with its day, so a reload opens on that moment's sky while the year loads)
+  const visited = useRef(false), atOpening = t <= model.start + 0.5
   useEffect(() => {
     if (useGame.getState().phase !== 'play' || !history.state?.story) return
-    if (!ended && act < 0) return   // (between moments: the last one stays the place)
-    const at = ended ? 'end' : act
-    if (history.state.at !== at) history.replaceState({ ...history.state, at }, '', location.href)
-  }, [act, ended])
+    if (!ended && act < 0) {
+      // (between moments the last one stays the place; back at the opening, the page opens from the seed again)
+      if (visited.current && atOpening && history.state.at !== undefined) { const { at: _a, day: _d, ...rest } = history.state; void _a; void _d; history.replaceState(rest, '', location.href) }
+      return
+    }
+    visited.current = true
+    const at = ended ? 'end' : act, day = Math.round(ended ? model.end : hs[act].t)
+    if (history.state.at !== at || history.state.day !== day) history.replaceState({ ...history.state, at, day }, '', location.href)
+  }, [act, ended, atOpening, model, hs])
   const [planted, setPlanted] = useState(false)
   const [tip, setTip] = useState<Tip | null>(null)
   // (the tip re-renders only when it shows something else; following the pointer, it is only moved)
@@ -576,6 +585,8 @@ export function Grow() {
     const vars: Record<string, string> = {}
     const setVar = (k: string, v: string) => { if (vars[k] !== v) { vars[k] = v; stg.style.setProperty(k, v) } }
     const loop = (now: number) => {
+      // (under the start screen's meadow as it fades up: the tree holds its last frame, so the meadow has the frames)
+      if (prev && useGame.getState().phase === 'home') return
       if (!gov.due(now)) { raf = requestAnimationFrame(loop); return }
       const s = st.current
       if (!s.firstAt) { s.firstAt = now; if (s.seedFrom) s.bornAt = now }
@@ -978,7 +989,7 @@ export function Grow() {
   const h = act >= 0 ? hs[act] : null
   const shade = useMemo(() => skyShade(h ? h.t : ended ? skyOf(model.name.word) : model.start), [h, ended, model])
   return (
-    <div className={`grow ${dark ? 'dark' : ''} ${ended ? 'ended' : ''} ${lowFx ? 'lowfx' : ''} ${h ? 'hl-on' : ''} ${leaving ? 'leaving' : ''}`} ref={scroller} tabIndex={-1}>
+    <div className={`grow ${dark ? 'dark' : ''} ${ended ? 'ended' : ''} ${lowFx ? 'lowfx' : ''} ${h ? 'hl-on' : ''} ${leaving || gone ? 'leaving' : ''}`} ref={scroller} tabIndex={-1}>
       <div className="stage" ref={stage} style={{ '--sc': shade.sc, '--sd': shade.sd, '--fa': shade.fa } as React.CSSProperties}>
         <canvas ref={sky} className="sky" aria-hidden />
         <canvas ref={canvas} className="tree" onPointerMove={onPointer} onPointerDown={onPointer} onPointerUp={onPointer} onPointerCancel={() => { st.current.tap = null; hideTip() }} onPointerLeave={hideTip} />

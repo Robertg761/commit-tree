@@ -99,12 +99,12 @@ export async function fetchRepo(fullName: string, opts: Opts = {}): Promise<RawR
   async function stats<T>(path: string, optional = false): Promise<T> {
     const memo = counted.get(fullName.toLowerCase() + path)
     if (memo && Date.now() - memo.at < 15 * 60_000) return memo.body as T
-    const tries = optional ? 4 : 8
+    const tries = optional ? 4 : 11
     for (let i = 0; i < tries; i++) {
       const r = await call(path)
       if (r.status !== 202) { counted.set(fullName.toLowerCase() + path, { at: Date.now(), body: r.body ?? [] }); return (r.body ?? []) as T }
       // (the first visit to a repo makes GitHub count it from scratch: say so, so the wait makes sense)
-      if (!counting) { counting = true; step('First visit here: GitHub is counting its commits (10 to 30 s)') }
+      if (!counting) { counting = true; step('First visit here: GitHub is counting its commits (up to a minute)') }
       if (i < tries - 1) await sleep(Math.min(6000, 1500 * 1.6 ** i), signal)
     }
     if (optional) { partial = true; return [] as T }
