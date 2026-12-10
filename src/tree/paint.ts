@@ -109,7 +109,9 @@ export function nearOf(m: TreeModel, spec: NearSpec): Near {
   m.flowers.forEach((f, k) => {
     let best = -1, bd = Infinity
     for (const i of sharp) { const l = m.leaves[i]; if (l.t > f.t + 2) continue; const d = (l.bx - f.bx) ** 2 + (l.by - f.by) ** 2; if (d < bd) { bd = d; best = i } }
-    host[k] = best
+    // (and one further from it than a spray reaches has no twig drawn under it: it would hang in the air,
+    // with its hips after it, so it is not painted up close)
+    host[k] = best >= 0 && Math.sqrt(bd) * spec.px(f.t) <= R * 1.1 ? best : -1
   })
   const keep = new Uint8Array(m.branches.length), upto = new Int16Array(m.branches.length)
   const hold = (b0: number | undefined, i0?: number) => {

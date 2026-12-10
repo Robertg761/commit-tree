@@ -9,7 +9,7 @@ import { crownAt, crownBox, crownOf, drawBody, lastCrown } from './crown'
 import { coniferGlaze } from './conifer'
 import { critterSpots, drawCritters, prepCritters } from './critters'
 import { birdSpots, birdsHere, drawBirds, drawBirdsInAir, drawFlowers, drawFruit, flowerFade, flowerSpots, fruitSpot, setBlooms, setUnderBird } from './life'
-import { nearFans, settle, type Spot } from './room'
+import { nearFans, pinned, settle, type Spot } from './room'
 import { barkLook, paintBark } from './bark'
 import { KEPT, KS, WR, WX, WY, keepWood, resetWood } from './wood'
 import { CLEAR, seasonMix, weatherAt, weatherNow, type Weather } from './weather'
@@ -263,7 +263,10 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   // scroll back), the deep of the crown is not repainted every few days for a picture no one can take
   // in: the one it has, once it is well off the day (another season, scrolling back), thins away to
   // the soft colour under it, and a fresh one fades in as the scroll slows.
-  if (!still && time > rateAt) dayRate += (Math.min(200, Math.abs(t - rateT) / (time - rateAt)) - dayRate) * Math.min(1, (time - rateAt) * 6)
+  // (a jump, a month or more in one frame, is not racing: its picture is repainted at once, and thinning
+  // the deep away then would only darken the crown for a moment after the jump has landed)
+  const leap = !still && time > rateAt && time - rateAt < 1 && Math.abs(t - rateT) > 20
+  if (!still && time > rateAt && !leap) dayRate += (Math.min(200, Math.abs(t - rateT) / (time - rateAt)) - dayRate) * Math.min(1, (time - rateAt) * 6)
   const L2 = layers[2]
   const deepOff = !!L2 && L2.m === m && dayRate > 12 && (t < L2.settled - 1 || Math.abs(t - L2.t) > 6)
   if (!still && time > rateAt) deepVis = deepOff ? Math.max(0, deepVis - (time - rateAt) / 0.18) : Math.min(1, deepVis + (time - rateAt) / 0.35)
@@ -919,7 +922,8 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   // so the crown has blossoms in it, not on it. Pulled back, they are all on top (2).
   const hostsAll = sprays ? nearSet!.host : null, hosts = hostsAll && nearA > 0.5 ? hostsAll : null
   // (and one with no twig drawn to grow on is not painted up close: it would hang in the air)
-  const bloomAt = hosts ? Uint8Array.from(hosts, (h, k) => (h < 0 ? 3 : !inFront(m.leaves[h]) ? 0 : k % 3 === 0 ? 1 : 2)) : null
+  // (save the one the story is showing: that is drawn, on top)
+  const bloomAt = hosts ? Uint8Array.from(hosts, (h, k) => (h < 0 ? (pinned(m.flowers[k]) ? 2 : 3) : !inFront(m.leaves[h]) ? 0 : k % 3 === 0 ? 1 : 2)) : null
   // (pulling back, those come in with the far crown's leaves round them: switched on at once half way through
   // the pull-back, a score of blossoms popped up across the crown in one frame)
   const hostW = hostsAll ? 1 - smooth((nearA - 0.3) / 0.4) : 1, hdt = still || !(time > hostAt) || time - hostAt > 0.5 ? Infinity : time - hostAt
@@ -998,8 +1002,8 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
 
   // the blossoms of releases and the golden fruit of the busiest day (life.ts), then whoever
   // lives here in front of them: no blossom opens across an owl's face
-  drawFlowers(g, m, t, X, Y, cr, still, tint, W, H, bloomAt ? (k) => bloomAt[k] === 2 : hostsAll ? (k) => hostsAll[k] >= 0 : undefined)
-  if (hostsAll && hostA > 0.01) { flowerFade(hostA); drawFlowers(g, m, t, X, Y, cr, still, tint, W, H, (k) => hostsAll[k] < 0); flowerFade(1) }
+  drawFlowers(g, m, t, X, Y, cr, still, tint, W, H, bloomAt ? (k) => bloomAt[k] === 2 : hostsAll ? (k) => hostsAll[k] >= 0 || pinned(m.flowers[k]) : undefined)
+  if (hostsAll && hostA > 0.01) { flowerFade(hostA); drawFlowers(g, m, t, X, Y, cr, still, tint, W, H, (k) => hostsAll[k] < 0 && !pinned(m.flowers[k])); flowerFade(1) }
   drawFruit(g, m, t, X, Y, cr, time, still, tint)
   drawCritters(g, m, t, X, Y, cr, time, still, tintC, 'front', air, lx < 0)
   if (perchA > 0) setUnderBird((bg, x, y, a) => willowPerch(bg, x, y, a, 0, cr, 1, X(0, 0.5), [shadow, body, light], perchA))
