@@ -179,7 +179,8 @@ export function drawBack(g: CanvasRenderingContext2D, o: SceneOpts) {
   // the moon comes up as the year ends
   const moonA = clamp01((t - 335) / 25)
   if (moonA > 0) {
-    const mx = W * 0.82, my = H * 0.14, mr = Math.max(12, H * 0.028)
+    // (top left on a phone, clear of the finale's title; high on the right on a wide screen)
+    const mx = W < 600 ? W * 0.16 : W * 0.9, my = W < 600 ? H * 0.1 : H * 0.13, mr = Math.max(12, H * 0.028)
     const mg = g.createRadialGradient(mx, my, 0, mx, my, mr * 5)
     mg.addColorStop(0, `rgba(230,230,255,${0.25 * moonA})`); mg.addColorStop(1, 'rgba(230,230,255,0)')
     g.fillStyle = mg; g.fillRect(mx - mr * 5, my - mr * 5, mr * 10, mr * 10)
