@@ -9,7 +9,7 @@ import * as SP from './sprites'
 import { BIRD_BOX, BLOOMS, SET_BOX, SPRAY_BOX, coatOf, paintBird, paintFruit, paintSet, paintSpray, rng, soft } from './painters'
 import { seatOn } from './seat'
 import { arrive } from './clock'
-import { clearOfKeep, keeping, nearFans, pinNow, pinned, roomAmong, seen, setAloft, setRacing, type Spot } from './room'
+import { clearOfKeep, clearOfPins, keeping, pinning, nearFans, pinNow, pinned, roomAmong, seen, setAloft, setRacing, type Spot } from './room'
 
 /** The sizes things are painted at for detail 1: right for a clump radius of 120 px. */
 const R0 = 20, S0 = 104, F0 = 29
@@ -291,7 +291,7 @@ let gone = new Float32Array(0)
 let landed = new Float32Array(0), leaving = new Uint8Array(0)
 let flownAt = NaN, flownT = NaN
 /** Was the last frame drawn up close? (A jump in from the pulled-back crown has no perch to take off from.) */
-let wasClose = false
+let wasClose: boolean | null = null
 /** When the words of the story's moment came up (NaN while there are none). */
 let readFrom = NaN
 /** When each bird last came to rest on its perch (seconds; -1: it isn't on it). */
@@ -431,6 +431,8 @@ const sought = new Map<object, { t: number; n: number; r: { x: number; y: number
 let soughtN = 0
 /** Up close, birds with no wood near enough to stand on (they are not here today: never on a twig, a blossom or air). */
 const perchless = new Set<object>()
+/** Birds that perched as the story's subject: they keep its looser hold on their wood until they leave (unpinned, a robin on a steep limb found no seat and hopped across the trunk under the next moment's owl). */
+const wasPin = new Set<object>()
 /** Where on screen each bird on its way off took off from (`cut`: a jump took its perch away). */
 const launch = new Map<object, { x: number; y: number; cut?: boolean; o0?: number; wx?: number; wy?: number }>()
 /** Where on screen each bird was last drawn. */
@@ -452,7 +454,7 @@ const airAt = new Map<object, { x: number; y: number }>()
 /** Does a flight path (screen points along it, from its perch out) pass through the story's words? */
 const crosses = (path: (q: number) => number[], S: number) => [0.15, 0.35, 0.55, 0.75].some((q) => { const [x, y] = path(q); return !clearOfKeep(x, y, S * 0.7) })
 /** How much of it does (points along it inside the words' box). */
-const crossN = (path: (q: number) => number[], S: number) => [0.05, 0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85].reduce((n, q) => { const [x, y] = path(q); return n + (clearOfKeep(x, y, S * 0.7) ? 0 : 1) }, 0)
+const crossN = (path: (q: number) => number[], S: number) => [0.05, 0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85].reduce((n, q) => { const [x, y] = path(q); return n + (clearOfKeep(x, y, S * 0.7) ? 0 : 1) + (clearOfPins(x, y, S * 0.5) ? 0 : 1) }, 0)
 const underFan = (x: number, y: number, S: number) => nearFans.some((f) => (f.x - x) ** 2 + (f.y - y) ** 2 < (f.r + S * 0.4) ** 2)
 /** Up close a bird stands only on wood that can hold it: the nearest such, if any is near. */
 function birdSeat(tx: number, ty: number, S: number, cr: number, pin = false) {
@@ -470,7 +472,7 @@ export function birdSpots(m: TreeModel, t: number, X: (x: number, y: number) => 
     if (t < dueOf(b) || (gone[n] >= 0.02 && !pinned(b) && !(close && sitting(n))) || leaving[n]) return
     const pin = pinned(b)
     let p = perchAt(b, cr), tx = X(p.x, p.y), ty = Y(p.y)
-    let seat = birdSeat(tx, ty, S, cr, pin)
+    let seat = birdSeat(tx, ty, S, cr, pin || (wasPin.has(b) && n < landed.length && landed[n] >= 0.999))
     // (one already perched there is given a little more room before it decides to go: no musical chairs;
     // and one on its way in keeps to the wood it chose, unless the camera has left it right off the screen)
     const here = n < landed.length && landed[n] > 0.002
@@ -487,7 +489,8 @@ export function birdSpots(m: TreeModel, t: number, X: (x: number, y: number) => 
     // (one that has just landed sits its time out, and while the year races by every bird keeps its
     // wood: each stays while its seat is in the picture at all; a commute out and back, or a bird
     // hanging in the air while the tree streams past, is worse than one low in the frame)
-    const stay = here && landed[n] >= 0.999 && !leaving[n] && !pin && (sitting(n) || dayRate > RACING)
+    // (nor while the story's words are up: a bird hopping across the trunk under the moment's subject is a distraction)
+    const stay = here && landed[n] >= 0.999 && !leaving[n] && !pin && (sitting(n) || dayRate > RACING || keeping() || pinning())
     const fits = !!seat && (coming || (pin && here) ? seat.x > mg && seat.x < W - mg && seat.y > mg * 0.5 && seat.y < H - foot * 0.5
       : stay ? seat.x > S * 0.3 && seat.x < W - S * 0.3 && seat.y > S * 0.7 && seat.y < H - foot * 0.4 : roomFor(seat.x, seat.y, S, W, H, foot, here || pin))
     if (close && Number.isFinite(W) && !fits) {
@@ -552,12 +555,14 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
   setRacing(close && dayRate > RACING)
   // (from the pulled-back crown, a bird there is a speck: taking off at its close-up size from that spot
   // would cross the picture as something ten times bigger, so it is simply not there)
-  const fromFar = jump && close && !wasClose
-  // (while the story's words are being read, a moment after they came up, the birds keep still: none
-  // flies in and none that is due to go leaves; they wait for the next step, when the picture moves anyway)
+  // (and a cut of weeks in one frame, a far jump, the picture dissolving: the old place's birds go with the old picture)
+  const fromFar = close && wasClose === false && (jump || dt !== Infinity), cut = jump && close && Math.abs(t - flownT) > 20
+  // (while the story is showing something, its words up or a glide come to rest, the birds keep still: none
+  // but the story's own flies in and none that is due to go leaves; a robin setting off across the trunk
+  // under the owl as its words come up pulls the eye from the owl)
   if (!keeping()) readFrom = NaN
   else if (!(readFrom <= time)) readFrom = time
-  const reading = close && dt !== Infinity && !jump && time - readFrom > 1.5
+  const reading = close && dt !== Infinity && !jump && (time >= readFrom || (pinning() && dayRate <= RACING))
   flownAt = time; flownT = t; wasClose = close
   inAir.length = 0
   let a: Atlas | null = null, A: SP.Sprite | null = null
@@ -587,7 +592,8 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
     // (and none sets off while the year races by: it would only have to turn round)
     if (want && close && dayRate > RACING && landed[n] >= 0 && landed[n] <= 0.002 && !pinned(b)) want = 0
     if (want && reading && landed[n] >= 0 && landed[n] <= 0.002 && !pinned(b)) want = 0
-    if (jump && close && !pinned(b)) { want = 0; if (fromFar) { landed[n] = 0; leaving[n] = 0; launch.delete(b) } else if (landed[n] > 0.002 && !launch.has(b)) { const at = lastAt.get(b); if (at) launch.set(b, { ...at, cut: true }) } }
+    if ((fromFar || cut) && !pinned(b) && landed[n] > 0) { want = 0; landed[n] = 0; leaving[n] = 0; launch.delete(b) }
+    if (jump && close && !pinned(b)) { want = 0; if (!fromFar && !cut && landed[n] > 0.002 && !launch.has(b)) { const at = lastAt.get(b); if (at) launch.set(b, { ...at, cut: true }) } }
     if (landed[n] < 0 || dt === Infinity) landed[n] = want
     // (once on its way off it goes all the way: turning back mid-air would swap one flight path for another)
     else if (leaving[n] || want < landed[n]) {
@@ -599,7 +605,7 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
     if (landed[n] >= 0.999) { if (sitSince[n] < 0) sitSince[n] = time } else sitSince[n] = -1
     if (landed[n] >= 0.999 || landed[n] <= 0.002) pathOf.delete(b)
     setAloft(b, landed[n] > 0.002 && (landed[n] < 0.999 || !!leaving[n]))
-    if (landed[n] <= 0.002) { leaving[n] = 0; departing.delete(b); hops.delete(b); lastAt.delete(b); lastSeat.delete(b); airAt.delete(b); bareSince.delete(b); if (held.delete(b)) roost.delete(b); return }
+    if (landed[n] <= 0.002) { leaving[n] = 0; departing.delete(b); wasPin.delete(b); hops.delete(b); lastAt.delete(b); lastSeat.delete(b); airAt.delete(b); bareSince.delete(b); if (held.delete(b)) roost.delete(b); return }
     const fly = landed[n], dir = b.flip ? -1 : 1
     if (!leaving[n] && launch.size) launch.delete(b)
     // drawn mirrored when the sun is on the left: the picture facing the other way, so the bird still faces its own
@@ -608,7 +614,8 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
     let tx = X(p.x, p.y), ty = Y(p.y)
     // where the branch under it is thick enough to stand on, its feet are on the bark, not in it
     // (and a bird near such a branch goes to it, rather than stand on a twig among the leaves)
-    const seat = birdSeat(tx, ty, S, cr, pinned(b))
+    if (pinned(b) && landed[n] >= 0.999) wasPin.add(b)
+    const seat = birdSeat(tx, ty, S, cr, pinned(b) || (wasPin.has(b) && landed[n] >= 0.999))
     if (seat) { tx = seat.x; ty = seat.y }
     // (perched, where the wood under it shifts as the tree grows and the seat is found on the next
     // branch over, it hops across: it doesn't jump there in a frame)
@@ -684,7 +691,8 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
           if (k === undefined) {
             k = 0
             if (keeping()) {
-              const n = [crossN((q) => away(q, L0!.x, L0!.y), S), crossN((q) => up(q, L0!.x, L0!.y), S), crossN((q) => away(q, L0!.x, L0!.y, -out), S)]
+              // (the other side means crossing the trunk: only where the rest cross the words or the story's subject far more)
+              const n = [crossN((q) => away(q, L0!.x, L0!.y), S), crossN((q) => up(q, L0!.x, L0!.y), S), crossN((q) => away(q, L0!.x, L0!.y, -out), S) + 3]
               k = n[1] < n[k] ? 1 : k; k = n[2] < n[k] ? 2 : k
             }
             pathOf.set(b, k)
