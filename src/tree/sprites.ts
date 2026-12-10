@@ -6,7 +6,6 @@ import { FAM } from './model'
 /** Sprite cell size in pixels, and the radius a clump is painted to inside it, at detail 1. */
 export const CELL = 84, CLUMP_R = 38
 export const SHADES = 5, VARIANTS = 4
-export const BLOSSOM_CELL = 64
 export type Form = 'broad' | 'needle' | 'weep'
 
 // Detail: every atlas is painted at K pixels per logical pixel (the paint code keeps its own
@@ -17,7 +16,6 @@ export const detail = () => K
 export function setDetail(k: number) { K = k }
 /** The size of one cell in an atlas painted at the current detail, in atlas pixels. */
 export const cell = () => CELL * K
-export const blossomCell = () => BLOSSOM_CELL * K
 
 // hue, saturation, lightness of each leaf family (indexed by FAM)
 const FAMS: [number, number, number][] = []
@@ -128,7 +126,7 @@ function paintClump(g: CanvasRenderingContext2D, cx: number, cy: number, fam: nu
 /** Single leaves, for the close view: one leaf to a cell, its stem at the left middle, pointing
  *  right, the half above its midrib turned to the light. */
 export const LEAF_L = 96, LEAF_CW = 104, LEAF_CH = 70, LEAF_VARIANTS = 6, LEAF_STEM = 4
-function paintSingle(g: CanvasRenderingContext2D, ox: number, oy: number, fam: number, shade: number, variant: number, form: Form) {
+function paintSingle(g: CanvasRenderingContext2D, ox: number, oy: number, fam: number, shade: number, variant: number, form: Form, cap = false) {
   const [H, S, L] = FAMS[fam]
   const r = rng(4201 + variant * 977 + (form === 'needle' ? 31 : form === 'weep' ? 57 : 0))
   // shadows lean blue, light leans warm
@@ -144,6 +142,12 @@ function paintSingle(g: CanvasRenderingContext2D, ox: number, oy: number, fam: n
     for (let i = 0; i < n; i++) {
       const a = (i / (n - 1) - 0.5) * 1.15 + (r() - 0.5) * 0.12, len = LEAF_L * (0.62 + 0.36 * r()) * (1 - 0.25 * Math.abs(i / (n - 1) - 0.5))
       const bx = LEAF_L * 0.06 * i / n, ex = bx + Math.cos(a) * len, ey = Math.sin(a) * len * 0.5
+      if (cap) {
+        // snow along the needles that face up
+        r()
+        if (a < 0.15) { g.strokeStyle = 'rgba(246,249,255,.95)'; g.lineWidth = 2.8; g.beginPath(); g.moveTo(bx + (ex - bx) * 0.25, ey * 0.25 - 1.4); g.lineTo(ex, ey - 1.4); g.stroke() }
+        continue
+      }
       g.strokeStyle = hsl(hue + 6, sat, l * 0.6); g.lineWidth = 3.4; g.beginPath(); g.moveTo(bx, 0); g.lineTo(ex, ey + 0.8); g.stroke()
       g.strokeStyle = hsl(hue + (r() - 0.5) * 10, sat, l * (0.9 + 0.3 * (a < 0 ? 1 : 0.4))); g.lineWidth = 2.2; g.beginPath(); g.moveTo(bx, 0); g.lineTo(ex, ey); g.stroke()
       if (a < 0.1) { g.strokeStyle = hsl(60, 70, 84, 0.12 + 0.3 * k); g.lineWidth = 0.9; g.beginPath(); g.moveTo(bx + (ex - bx) * 0.2, ey * 0.2 - 0.9); g.lineTo(ex, ey - 0.9); g.stroke() }
@@ -156,6 +160,13 @@ function paintSingle(g: CanvasRenderingContext2D, ox: number, oy: number, fam: n
     g.bezierCurveTo(len * 0.2, -w * 1.08 + bend * 0.25, len * 0.66, -w * 0.9 + bend, len, bend)
     g.bezierCurveTo(len * 0.7, w * 0.8 + bend, len * 0.24, w * 1.02 + bend * 0.25, 0, 0)
     g.closePath()
+  }
+  if (cap) {
+    // snow lying on the half that faces up, heaped a little past its edge, blue where it thins
+    const top = () => { g.beginPath(); g.moveTo(len * 0.07, -w * 0.28); g.bezierCurveTo(len * 0.2, -w * 1.26 + bend * 0.25, len * 0.66, -w * 1.06 + bend, len * 0.97, bend - w * 0.06); g.quadraticCurveTo(len * 0.56, bend * 0.4 - w * 0.2, len * 0.07, -w * 0.28); g.closePath() }
+    top(); g.fillStyle = 'rgba(206,220,242,.9)'; g.fill()
+    g.translate(0, -w * 0.1); top(); g.fillStyle = 'rgba(247,250,255,.97)'; g.fill()
+    g.restore(); return
   }
   // the stalk
   g.strokeStyle = hsl(hue + 14, sat * 0.6, l * 0.7); g.lineWidth = 2.2; g.beginPath(); g.moveTo(-LEAF_STEM, 0); g.lineTo(len * 0.1, 0); g.stroke()
@@ -203,6 +214,21 @@ function singleAtlas(fam: number, form: Form, k: number) {
   return c
 }
 
+/** Snow for the single leaves: one row, a cap to fit each variant. */
+function capAtlas(form: Form, k: number) {
+  const key = `cap|${form}|${k}`
+  let c = baseAtlas.get(key)
+  if (c) return c
+  c = canvas(Math.ceil(LEAF_CW * k) * LEAF_VARIANTS, Math.ceil(LEAF_CH * k))
+  const g = c.getContext('2d')!
+  for (let v = 0; v < LEAF_VARIANTS; v++) {
+    g.setTransform(k, 0, 0, k, v * Math.ceil(LEAF_CW * k), 0)
+    paintSingle(g, 0, 0, FAM.lime, 0, v, form, true)
+  }
+  baseAtlas.set(key, c)
+  return c
+}
+
 const baseAtlas = new Map<string, HTMLCanvasElement>()
 /** Atlas for a leaf family: rows are shades (dark to light), columns are variants. */
 function leafAtlas(fam: number, form: Form) {
@@ -213,41 +239,6 @@ function leafAtlas(fam: number, form: Form) {
   c = cv
   for (let s = 0; s < SHADES; s++) for (let v = 0; v < VARIANTS; v++) paintClump(g, v * CELL + CELL / 2, s * CELL + CELL / 2, fam, s, v, form)
   baseAtlas.set(key, c)
-  return c
-}
-
-// Petal, its lit centre, its edge, the stamens and the heart, for each kind of flower in each
-// season (rows as weather.ts SEASONS: winter, spring, summer, autumn). A release keeps the
-// colours of the season it shipped in: pale and crimson in winter, pink blossom in spring, warm
-// in summer, rust, gold and purple in autumn.
-const BLOOMS: [string, string, string, string, string][][] = [
-  [['#ffffff', '#ffffff', '#cbd9ec', '#ffd34d', '#e08a2c'], ['#e1eeff', '#f6faff', '#a6c0e6', '#ffd34d', '#e08a2c'], ['#d8424c', '#f08c92', '#a32530', '#ffd34d', '#8a2a1a'], ['#fbe6ee', '#ffffff', '#e0b0c2', '#ffd34d', '#e08a2c']],
-  [['#ffc6dc', '#ffe6f0', '#f28bb6', '#ffd34d', '#e08a2c'], ['#fff1f6', '#ffffff', '#f6b8d0', '#ffd34d', '#e08a2c'], ['#ff9fc5', '#ffd3e4', '#e0679a', '#ffd34d', '#e08a2c'], ['#ffd9e6', '#fff6f9', '#f4a3c2', '#ffd34d', '#e08a2c']],
-  [['#ffab52', '#ffd7a0', '#ec8424', '#8a4a12', '#5e2f0a'], ['#fff5c4', '#ffffff', '#f0d066', '#e9a21e', '#b5651d'], ['#ff7a9c', '#ffc0d0', '#de4d78', '#ffd34d', '#e08a2c'], ['#ffdf5e', '#fff2ac', '#f0ac1a', '#8a4a12', '#5e2f0a']],
-  [['#e2772e', '#f6a55e', '#b5501a', '#ffd34d', '#7a3410'], ['#e9a82b', '#f8cf6a', '#bd7c10', '#7a3410', '#4f2208'], ['#b8405a', '#dd7f93', '#882440', '#ffd34d', '#e08a2c'], ['#9a78d8', '#c9b3f0', '#6d4db3', '#ffd34d', '#e08a2c']],
-]
-
-/** Release blossoms: four kinds of five-petal flower, in each season's colours. */
-function blossomAtlas() {
-  let c = baseAtlas.get(`blossom|${K}`)
-  if (c) return c
-  const [cv, g] = atlasCanvas(BLOSSOM_CELL, VARIANTS, BLOOMS.length)
-  c = cv
-  BLOOMS.forEach((kinds, row) => kinds.forEach(([petal, light, edge, stamen, heart], v) => {
-    const cx = v * BLOSSOM_CELL + BLOSSOM_CELL / 2, cy = row * BLOSSOM_CELL + BLOSSOM_CELL / 2, R = BLOSSOM_CELL * 0.4
-    const rot = v * 0.6
-    for (const [col, k, off] of [[edge, 1.04, 1.2], [petal, 1, 0], [light, 0.62, -1]] as [string, number, number][]) {
-      g.fillStyle = col
-      for (let i = 0; i < 5; i++) {
-        const a = rot + (i / 5) * Math.PI * 2
-        g.beginPath(); g.ellipse(cx + Math.cos(a) * R * 0.5 * k, cy + Math.sin(a) * R * 0.5 * k + off * 0.5, R * 0.5 * k, R * 0.36 * k, a, 0, Math.PI * 2); g.fill()
-      }
-    }
-    g.fillStyle = stamen
-    for (let i = 0; i < 6; i++) { const a = rot + i; g.beginPath(); g.arc(cx + Math.cos(a) * R * 0.16, cy + Math.sin(a) * R * 0.16, R * 0.07, 0, Math.PI * 2); g.fill() }
-    g.fillStyle = heart; g.beginPath(); g.arc(cx, cy, R * 0.1, 0, Math.PI * 2); g.fill()
-  }))
-  baseAtlas.set(`blossom|${K}`, c)
   return c
 }
 
@@ -303,7 +294,7 @@ function fast(c: HTMLCanvasElement): Sprite {
 const tintCache = new Map<string, HTMLCanvasElement>()
 // They're kept by size, not by count: an atlas at detail 2.5 is six times one at detail 1. The
 // newest TINT_KEEP are never dropped, since one frame can use that many at once.
-const TINT_BYTES = 900e6, TINT_KEEP = 14
+const TINT_BYTES = 110e6, TINT_KEEP = 22
 let tintBytes = 0
 const bytesOf = (c: HTMLCanvasElement) => { const [w, h] = sizeOf(c); return w * h * 4 }
 export interface Tint { dim: number; snow: number }
@@ -336,7 +327,8 @@ function tintOf(base: HTMLCanvasElement, key: string, tint: Tint) {
 export const leaves = (fam: number, form: Form, tint: Tint) => fast(tintOf(leafAtlas(fam, form), `${fam}|${form}|${K}`, tint))
 /** Single leaves at k pixels per logical pixel: a cell is ceil(LEAF_CW * k) by ceil(LEAF_CH * k). */
 export const singles = (fam: number, form: Form, tint: Tint, k: number) => fast(tintOf(singleAtlas(fam, form, k), `one|${fam}|${form}|${k}`, tint))
-export const blossoms = (tint: Tint) => fast(tintOf(blossomAtlas(), `blossom|${K}`, tint))
+/** Snow caps for the single leaves, in step with `singles` (same cells, one row). */
+export const singleCaps = (form: Form, tint: Tint, k: number) => fast(tintOf(capAtlas(form, k), `cap|${form}|${k}`, { dim: tint.dim, snow: 0 }))
 export const snowCaps = (tint: Tint) => fast(tintOf(snowAtlas(), `snow|${K}`, { dim: tint.dim, snow: 0 }))
 export const glow = () => fast(glowSprite())
 /** Any other atlas, dimmed for dusk like the leaves. */

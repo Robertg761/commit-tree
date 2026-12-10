@@ -16,7 +16,7 @@ const smooth = (x: number) => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x)
 
 /** Marks per square trunk radius of bark, and how many more than that are made (so young wood,
  *  where a trunk radius is small, still has enough). */
-const FURROWS = 5.2, PLATES = 9, GRAIN = 11, OVER = 1.5
+const FURROWS = 3.3, PLATES = 9, GRAIN = 9, OVER = 1.5
 /** The size of a mark is measured in this much of the trunk's radius at its foot: the wood in view is mostly thinner than that. */
 const UNIT = 0.5
 const FS = 8, PS = 7, GS = 5
@@ -59,13 +59,14 @@ function marksOf(m: TreeModel, bi: number): Marks {
   const rr = (a: number, c: number) => a + (c - a) * rnd()
   for (let i = 0; i < nf; i++) {
     const o = i * FS
-    f[o] = rnd() * (n - 1); f[o + 1] = rnd(); f[o + 2] = rr(-0.96, 0.96); f[o + 3] = rr(1.3, 4.6)
-    f[o + 4] = rr(0.01, 0.05); f[o + 5] = rr(0, 6.3); f[o + 6] = rr(1.2, 3.2); f[o + 7] = rr(0.016, 0.05)
+    f[o] = rnd() * (n - 1); f[o + 1] = rnd(); f[o + 2] = rr(-0.96, 0.96); f[o + 3] = rr(1.1, 3.8)
+    // (most furrows are fine, a few are deep and wide)
+    f[o + 4] = rr(0.025, 0.09); f[o + 5] = rr(0, 6.3); f[o + 6] = rr(1.6, 4.6); f[o + 7] = 0.015 + 0.055 * rnd() ** 2
   }
   for (let i = 0; i < np; i++) {
     const o = i * PS
     p[o] = rnd() * (n - 1); p[o + 1] = rnd(); p[o + 2] = rr(-0.95, 0.95); p[o + 3] = rr(1.4, 4.8)
-    p[o + 4] = rr(-0.06, 0.06); p[o + 5] = rr(0.025, 0.1); p[o + 6] = rnd() < 0.55 ? 1 : 0
+    p[o + 4] = rr(-0.07, 0.07); p[o + 5] = rr(0.04, 0.15); p[o + 6] = rnd() < 0.55 ? 1 : 0
   }
   for (let i = 0; i < ng; i++) {
     const o = i * GS
@@ -115,9 +116,9 @@ export function barkLook(k: BarkLook) {
   }
   flat = rgb(mixc(shadow, body, 0.55))
   crack = rgb(mixc(shadow, [10, 6, 18], 0.55), 0.74)
-  lip = rgb(mixc(light, RIM, 0.4), 0.34 * day)
-  warm = rgb(mixc(light, [236, 196, 150], 0.35), 0.12)
-  cool = rgb(mixc(shadow, [74, 50, 76], 0.4), 0.13)
+  lip = rgb(mixc(light, RIM, 0.45), 0.55 * day)
+  warm = rgb(mixc(light, [236, 196, 150], 0.35), 0.2)
+  cool = rgb(mixc(shadow, [74, 50, 76], 0.4), 0.2)
   grainL = rgb(light, 0.13); grainD = rgb(shadow, 0.14)
   rim = rgb(mixc(RIM, light, k.dim * 0.6), 0.55 * day)
 }
@@ -171,7 +172,7 @@ export function paintBark(g: CanvasRenderingContext2D, m: TreeModel, bi: number,
     // (a hair of overlap with the piece before, so no seam shows)
     const e = i > from ? 0.7 : 0
     const sx = ax - dx * e, sy = ay - dy * e
-    if (rm < 2.2) g.fillStyle = flat
+    if (rm < 3) g.fillStyle = flat
     else {
       const mx = (ax + bx) / 2, my = (ay + by) / 2, w = (r0 + r1) / 2
       const lat = -dy * lx + dx * ly
@@ -195,7 +196,9 @@ export function paintBark(g: CanvasRenderingContext2D, m: TreeModel, bi: number,
   g.lineCap = 'round'; g.lineJoin = 'round'
 
   // plates: long soft streaks of warmer and cooler bark
-  for (let tone = 0; tone < 2; tone++) {
+  // (they and the grain are the first to go on a machine that is falling behind)
+  const fine = K.quality >= 0.5 ? 2 : 0
+  for (let tone = 0; tone < fine; tone++) {
     let any = false
     for (let k = 0; k < M.np; k++) {
       const o = k * PS
@@ -221,7 +224,7 @@ export function paintBark(g: CanvasRenderingContext2D, m: TreeModel, bi: number,
   }
 
   // fine grain
-  for (let tone = 0; tone < 2; tone++) {
+  for (let tone = 0; tone < fine; tone++) {
     let any = false
     for (let k = 0; k < M.ng; k++) {
       const o = k * GS
@@ -275,7 +278,7 @@ export function paintBark(g: CanvasRenderingContext2D, m: TreeModel, bi: number,
         const Q = 8
         for (let q = 1; q < Q; q++) { const f = q / Q; at(s0 + (s1 - s0) * f, clampU(u0 + amp * Math.sin(ph + f * fq) + side * wu * 1.15 * Math.pow(Math.sin(Math.PI * f), 0.7))); if (q > 1) g.lineTo(ox, oy); else g.moveTo(ox, oy) }
       }
-      g.strokeStyle = lip; g.lineWidth = Math.max(0.8, Math.min(2, ref * 0.012)); g.stroke()
+      g.strokeStyle = lip; g.lineWidth = Math.max(0.9, Math.min(2.2, ref * 0.022)); g.stroke()
     }
   }
 

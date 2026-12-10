@@ -6,14 +6,12 @@ import type { TreeModel } from './model'
 import { LEAF_EXP, boundsTimeline, clumpR, fitBox, type View } from './draw'
 import { SPRAY, type NearSpec } from './paint'
 
-const QP = new URLSearchParams(typeof location !== 'undefined' ? location.search : '')
-const qn = (k: string, d: number) => QP.has(k) ? +QP.get(k)! : d
 /** Where the newest growth sits, from the top of the screen; and how low it may be pushed to keep the crown's top in frame. */
-const FRONT = qn('front', 0.46), FRONT_LOW = 0.62, HEAD = 0.07
+const FRONT = 0.46, FRONT_LOW = 0.62, HEAD = 0.07
 /** How far the camera's eye is drawn from the newest leaves down toward the join of their limb with the trunk. */
-const JOIN = qn('join', 0.5)
+const JOIN = 0.5
 /** How much closer the camera is on a young tree: the zoom goes with the tree's growth to minus this power. */
-const CLOSER = qn('closer', 0.45)
+const CLOSER = 0.45
 /** The story cards' column on a wide screen: the tree is centred in what's left. */
 const CARDS = 470
 
@@ -102,8 +100,8 @@ function trackOf(m: TreeModel): Track {
 
 /** The trunk's radius on screen once the tree is grown, in CSS pixels: the trunk is about a sixth
  *  of a wide screen, a quarter of a phone's. And a single leaf's length in the close view. */
-const trunkPx = (Wv: number) => Math.max(46, Math.min(124, 0.125 * Wv)) * qn('trunk', 1)
-const leafLen = (Wv: number, H: number) => Math.max(40, Math.min(98, 0.105 * Math.min(Wv, H))) * qn('leaf', 1)
+const trunkPx = (Wv: number) => Math.max(46, Math.min(124, 0.125 * Wv))
+const leafLen = (Wv: number, H: number) => Math.max(40, Math.min(98, 0.105 * Math.min(Wv, H)))
 /** While the trunk is thin the camera is closer by (finished radius / radius now) to this power, up to a limit. */
 const BOOST = 0.6, BOOST_MAX = 2.2
 
