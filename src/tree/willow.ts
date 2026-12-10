@@ -130,7 +130,8 @@ function paintBundle(g: CanvasRenderingContext2D, ox: number, oy: number, CH: nu
       const ll = (3.9 + 2.2 * r()) * (0.3 + 0.7 * tip)
       // (near the twig they point out along the arch; below, they hang)
       const out = clamp01(1 - (y - ys) / (arc * 1.5))
-      const a = Math.PI / 2 - side * (0.14 + 0.3 * r() + 0.35 * out)
+      // (hanging close along the strand, not splayed both ways: splayed, a curtain of them read as braid)
+      const a = Math.PI / 2 - side * (0.07 + 0.22 * r() + 0.35 * out)
       const w = ll * (0.18 + 0.06 * r()) * (0.65 + 0.35 * tip)
       // (lighter near the top, where the dome is in the sun; deeper down the curtain, under it)
       const top = 1 - (y - oy) / CH
