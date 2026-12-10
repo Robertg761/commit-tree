@@ -15,6 +15,9 @@ import type { SprayCtx } from './paint'
 const HS = 3, HR = 38 * HS, HC = 84 * HS
 /** A spray's own length, base to tip, in its cell (conifer.ts sprayOf: about 1.52 R). */
 const CHORD = 1.52 * HR
+/** The part of a cell the spray and its snow fill (measured: -0.82..0.92 R across, -0.54..0.45 R
+ *  down, the snow's ridge a little above): only that is drawn, not the empty rest of the cell. */
+const CX0 = Math.floor(HC / 2 - 0.88 * HR), CY0 = Math.floor(HC / 2 - 0.76 * HR), CW = Math.ceil(1.85 * HR), CH = Math.ceil(1.28 * HR)
 const bases = new Map<string, HTMLCanvasElement>()
 /** Light rows 1..4 of the crown's atlas (no shade-inside row), its two unmirrored variants (0 and
  *  2, in columns 0 and 1: a stamp mirrors itself); or the snow on them. */
@@ -73,8 +76,8 @@ export function drawNearBoughs(g: CanvasRenderingContext2D, c: SprayCtx, want: (
     // translate to the piece, mirror to droop outward, turn along it, scale
     const a = co * flip, bq = si, cq = -si * flip, d = co
     g.setTransform(tf.a * a + tf.c * bq, tf.b * a + tf.d * bq, tf.a * cq + tf.c * d, tf.b * cq + tf.d * d, tf.a * cx + tf.c * cy + tf.e, tf.b * cx + tf.d * cy + tf.f)
-    g.drawImage(sp, v * HC, row * HC, HC, HC, -HC / 2, -HC / 2, HC, HC)
-    if (sn) { const a0 = g.globalAlpha; g.globalAlpha = a0 * snowA; g.drawImage(sn, v * HC, 0, HC, HC, -HC / 2, -HC / 2, HC, HC); g.globalAlpha = a0 }
+    g.drawImage(sp, v * HC + CX0, row * HC + CY0, CW, CH, CX0 - HC / 2, CY0 - HC / 2, CW, CH)
+    if (sn) { const a0 = g.globalAlpha; g.globalAlpha = a0 * snowA; g.drawImage(sn, v * HC + CX0, CY0, CW, CH, CX0 - HC / 2, CY0 - HC / 2, CW, CH); g.globalAlpha = a0 }
   }
   // The trunk between the tiers, and the leader above them: short sprays all up it on both sides,
   // behind it (the boughs of the whorls coming round from the back, the leader's own needles), so
@@ -157,7 +160,10 @@ export function drawNearBoughs(g: CanvasRenderingContext2D, c: SprayCtx, want: (
       // (a bough's needles hide its own wood: any piece of it not behind the trunk, or hanging across
       // it, is painted with the twigs in front of the wood; a bough's bare wood standing out of its
       // needles is a horn)
-      probe.d = 1; probe.ab = k2; probe.ai = Math.round(fm); probe.x = lb.ax + (b.xs[im] - lb.ax) * q; probe.y = lb.ay + (b.ys[im] - lb.ay) * q
+      // (asked where the piece begins, its end toward the trunk: a spray whose middle is clear of the
+      // trunk still reaches back over it, over the squirrel's hole and the owl's)
+      const ia = Math.min(n - 1, Math.floor(fa))
+      probe.d = 1; probe.ab = k2; probe.ai = ia; probe.x = lb.ax + (b.xs[ia] - lb.ax) * q; probe.y = lb.ay + (b.ys[ia] - lb.ay) * q
       const clear = frontPass ? want(probe) : !want(probe)
       if ((b.z > -0.25 && clear) !== frontPass) continue
       const dx = (bx - ax) * flip, dy = by - ay
