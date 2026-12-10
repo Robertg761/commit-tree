@@ -314,7 +314,7 @@ canvas.tree { touch-action: pan-y; cursor: default; }
 }
 @media (max-width: 380px) {
   .hud3 { font-size: .8rem; padding: 0 .8rem; gap: .4rem; }
-  .hud3 .far { display: none; }
+  .hud3 .cm { display: none; }
 }
 @media (max-width: 560px) {
   .months .long { display: none; }
@@ -450,17 +450,17 @@ button:active, .button:active, .pill:active { transform: scale(.97); }
 /* leaving the share screen for the tree: the card and buttons sink away first */
 /* back to the tree: the card and its meadow stay up until the tree is drawn under them, then fade off it, the card
    sinking a little as it goes */
-.app.card-out > canvas.backdrop, .app.card-out > .overlay { pointer-events: none; transition: opacity .45s ease; }
+.app.card-out > canvas.backdrop, .app.card-out > .overlay { pointer-events: none; transition: opacity .4s ease; }
 .app.card-out.tree-up > canvas.backdrop, .app.card-out.tree-up > .overlay { opacity: 0; }
 .app.card-out .reveal { transition: transform .45s ease; }
 .app.card-out.tree-up .reveal { transform: translateY(16px); }
 /* (the press is answered at once: the card's buttons dim while the tree is drawn underneath) */
-.app.card-out .overlay.ph-reveal .actions, .app.card-out .overlay.ph-reveal .back { opacity: .35; transition: opacity .2s ease; }
+.app.card-out .overlay.ph-reveal .actions, .app.card-out .overlay.ph-reveal .back, .reveal.leaving .actions, .back.leaving { opacity: .35; transition: opacity .15s ease; }
 .app.card-out.tree-up .overlay.ph-reveal .actions, .app.card-out.tree-up .overlay.ph-reveal .back { opacity: 0; }
 /* (and the finale's words and the screen's furniture wait under the card until it has mostly gone: never two titles,
    two rows of numbers or two sets of buttons on top of each other) */
 .app.card-out .grow .hl.fin, .app.card-out .grow .hl-fade.fv, .app.card-out .grow .fin-moon, .app.card-out .grow .topbar, .app.card-out .grow .progress { filter: opacity(0); }
-.app.card-out.tree-up .grow .hl.fin, .app.card-out.tree-up .grow .hl-fade.fv, .app.card-out.tree-up .grow .fin-moon, .app.card-out.tree-up .grow .topbar, .app.card-out.tree-up .grow .progress { filter: opacity(1); transition: filter .4s ease .32s; }
+.app.card-out.tree-up .grow .hl.fin, .app.card-out.tree-up .grow .hl-fade.fv, .app.card-out.tree-up .grow .fin-moon, .app.card-out.tree-up .grow .topbar, .app.card-out.tree-up .grow .progress { filter: opacity(1); transition: filter .36s ease .4s; }
 /* the share screen fades up over the finished tree, which stays underneath until it has */
 .app.over > canvas.backdrop { animation: screen-in .55s cubic-bezier(.4, 0, .2, 1) backwards; }
 .app.over > .overlay.ph-reveal { animation: screen-in .5s ease backwards; }

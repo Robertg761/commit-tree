@@ -44,7 +44,8 @@ export default function App() {
   }, [cardOut])
   useEffect(() => {
     if (!cardOut || !treeUp) return
-    const id = window.setTimeout(() => { setCardOut(false); setTreeUp(false) }, 480)
+    // (once the card has gone and the finale's words have come up after it: 0.4 s, then 0.36 s from 0.4 s)
+    const id = window.setTimeout(() => { setCardOut(false); setTreeUp(false) }, 820)
     return () => clearTimeout(id)
   }, [cardOut, treeUp])
   useEffect(() => {

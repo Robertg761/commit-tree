@@ -185,13 +185,13 @@ export function buildHighlights(data: YearData, m: TreeModel): Highlight[] {
   const readAll = !r || r.sampleSize >= T.commits
   if (aiN > 0 && hive) {
     const first = data.sim.firstAi ?? r?.msgs.filter((c) => c.ai).map((c) => c.date.slice(0, 10)).sort()[0]
-    // (a big repo is only sampled: then there is no telling when the first one was, so it goes where the year has room)
+    // (at the hive, even for a big repo that is only sampled: the camera is then where the hive is)
     out.push({
-      id: 'ai', t: hive.t + 0.6, free: !readAll, after: hive.t + 1, icon: 'hive', kicker: 'The hive · made with AI',
+      id: 'ai', t: hive.t + 0.6, free: false, after: hive.t + 1, icon: 'hive', kicker: 'The hive · made with AI',
       hero: { n: pct(aiN, aiOf), small: '%' },
       unit: `of ${its} commits have an AI author or co-author`,
       // (the busiest day is read up to a hundred commits: "all of" it only when that is all of it)
-      line: !readAll ? `Checked on ${fmtNum(aiOf)} of ${its} ${fmtNum(T.commits)} commits: the first, the latest and ${T.biggestDayCount > 100 ? 'a hundred' : 'all'} from ${fmtDate(T.biggestDay)}.`
+      line: !readAll ? `Read from ${fmtNum(aiOf)} of ${its} ${fmtNum(T.commits)} commits: the newest, the year's earliest and ${T.biggestDayCount > 100 ? 'a hundred' : 'all'} from ${fmtDate(T.biggestDay)}.`
         : !first ? 'Each one keeps the hive busy.'
         : aiN >= aiOf ? `Every single commit, from the first on **${fmtDate(first)}**.`
         : first <= firstDay ? `From the very first commit, on **${fmtDate(first)}**.`
