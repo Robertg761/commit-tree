@@ -190,7 +190,8 @@ export function buildHighlights(data: YearData, m: TreeModel): Highlight[] {
       id: 'ai', t: hive.t + 0.6, free: !readAll, after: hive.t + 1, icon: 'hive', kicker: 'The hive · made with AI',
       hero: { n: pct(aiN, aiOf), small: '%' },
       unit: `of ${its} commits have an AI author or co-author`,
-      line: !readAll ? `Checked on ${fmtNum(aiOf)} of ${its} ${fmtNum(T.commits)} commits: the first, the latest and all of ${fmtDate(T.biggestDay)}.`
+      // (the busiest day is read up to a hundred commits: "all of" it only when that is all of it)
+      line: !readAll ? `Checked on ${fmtNum(aiOf)} of ${its} ${fmtNum(T.commits)} commits: the first, the latest and ${T.biggestDayCount > 100 ? 'a hundred' : 'all'} from ${fmtDate(T.biggestDay)}.`
         : !first ? 'Each one keeps the hive busy.'
         : aiN >= aiOf ? `Every single commit, from the first on **${fmtDate(first)}**.`
         : first <= firstDay ? `From the very first commit, on **${fmtDate(first)}**.`
@@ -332,9 +333,9 @@ export function openingOf(data: YearData) {
   let sub: string
   if (created.slice(0, 4) === String(y)) sub = `A seed, planted on ${fmtDate(created)}.`
   else {
-    const days = (Date.parse(`${y}-01-01`) - Date.parse(created)) / 86400000
-    const yrs = Math.floor(days / 365.25), mo = Math.floor(days / 30.44)
-    sub = yrs >= 1 ? `${cap(say(yrs))} ${yrs === 1 ? 'year' : 'years'} old when ${y} begins.` : `${cap(say(Math.max(1, mo)))} ${mo <= 1 ? 'month' : 'months'} old when ${y} begins.`
+    // (when it came to GitHub, which is all GitHub knows: a project older than its repo there, Linux say, is not
+    // made out to be younger than it is)
+    sub = `On GitHub since ${MONTHS[+created.slice(5, 7) - 1]} ${created.slice(0, 4)}.`
   }
   return { kick: `Commit Tree · ${y} · ${r.owner}`, name: r.name, sub, birds: 'people' }
 }
