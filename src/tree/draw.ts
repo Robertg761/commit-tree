@@ -6,6 +6,7 @@ import { FAM } from './model'
 import { drawBack, drawFront, drawGround, clamp01, hash, palette, mixc, rgb, sunOf, type SceneOpts } from './scene'
 import * as SP from './sprites'
 import { crownAt, crownBox, crownOf, drawBody, lastCrown } from './crown'
+import { coniferGlaze } from './conifer'
 import { critterSpots, drawCritters, prepCritters } from './critters'
 import { birdSpots, birdsHere, drawBirds, drawFlowers, drawFruit, flowerSpots, fruitSpot, setBlooms } from './life'
 import { settle, type Spot } from './room'
@@ -1202,7 +1203,9 @@ function drawLeaves(g0: CanvasRenderingContext2D, m: TreeModel, t: number, st: n
   // C is a cell in the atlas (bigger at higher detail); a clump of radius rr is drawn rr * span wide
   const C = SP.cell(), span = SP.CELL / SP.CLUMP_R
   const atlases: (SP.Sprite | undefined)[] = []
-  const caps = snow > 0.05 ? SP.snowCaps(tint) : null
+  const caps = snow > 0.05 ? SP.snowCaps(tint, form) : null
+  // (a conifer's needles stay dark under the snow on its boughs: only a little frost on them)
+  const ltint = form === 'needle' && snow > 0.05 ? { dim: tint.dim, snow: tint.snow * 0.4 } : tint
   const fl = still ? 0 : 0.0028 * Math.min(1, FLUTTER_REF / leafK)
   const spark = Math.min(0.9, popDur * 0.6)
   // (late in autumn the crown thins: whole clumps of the older growth are gone)
@@ -1265,12 +1268,30 @@ function drawLeaves(g0: CanvasRenderingContext2D, m: TreeModel, t: number, st: n
       }
     }
   }
+  // (a conifer's cone in one light, glazed over its needles alone: conifer.ts)
+  let cone: number[] | null = null
+  if (form === 'needle' && from === -Infinity && glazeCv) {
+    const pad = clumpR(m) * leafK * 2.5
+    const x0 = Math.max(box.x0, ox + m.bounds.minX * S - pad), x1 = Math.min(box.x1, ox + m.bounds.maxX * S + pad)
+    const y0 = Math.max(box.y0, oy - m.bounds.maxY * S - pad), y1 = Math.min(box.y1, oy + pad)
+    const k = Math.hypot(g0.getTransform().a, g0.getTransform().b) || 1
+    if (x1 > x0 && y1 > y0) {
+      const cw = Math.ceil((x1 - x0) * k), ch = Math.ceil((y1 - y0) * k)
+      if (glazeCv.width < cw || glazeCv.height < ch) { glazeCv.width = Math.max(glazeCv.width, cw + 32); glazeCv.height = Math.max(glazeCv.height, ch + 32) }
+      g = glazeCv.getContext('2d')!
+      g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'
+      g.clearRect(0, 0, cw + 2, ch + 2)
+      g.setTransform(k, 0, 0, k, -x0 * k, -y0 * k)
+      cone = [x0, y0, cw, ch, k]
+    }
+  }
   for (const l of m.order) {
     if (l.t > to || l.t <= from) continue
     if (!shown(l)) continue
     const shade = l.sl + (l.sr - l.sl) * sunR
     const row = Math.min(SP.SHADES - 1, Math.floor(shade * SP.SHADES))
-    if ((l.d < -0.3 ? 0 : row <= 1 ? 1 : 2) !== layer) continue
+    // (a conifer's tiers are painted whole, bottom up, in front of the trunk: each one's hem over the one below)
+    if ((l.d < -0.3 ? 0 : form === 'needle' || row > 1 ? 2 : 1) !== layer) continue
     if (layer === 0 && quality < 1 && l.h1 > 0.65 + 0.35 * quality) continue
     const age = t - l.t
     const pop = Math.min(1, age / popDur)
@@ -1290,7 +1311,7 @@ function drawLeaves(g0: CanvasRenderingContext2D, m: TreeModel, t: number, st: n
     }
     if (px + h < box.x0 || px - h > box.x1 || py + h < box.y0 || py - h > box.y1) continue
     const fam = famOf(l)
-    const atlas = atlases[fam] ?? (atlases[fam] = SP.leaves(fam, form, tint, style.leaf))
+    const atlas = atlases[fam] ?? (atlases[fam] = SP.leaves(fam, form, ltint, style.leaf))
     // (the darkest shade is for the solid clumps of a needle or weeping crown: a broad crown's shaded
     // side is the same leaves a step darker, not maroon cut-outs against the sky)
     // (and in the last of the autumn, what is left of a crown catches the low light: not dark rust)
@@ -1306,6 +1327,11 @@ function drawLeaves(g0: CanvasRenderingContext2D, m: TreeModel, t: number, st: n
   if (aside && crown) {
     const [x0, y0, cw, ch, k] = aside
     drawBody(g, crown, ox, oy, S, true)
+    g0.drawImage(glazeCv!, 0, 0, cw, ch, x0, y0, cw / k, ch / k)
+  }
+  if (cone) {
+    const [x0, y0, cw, ch, k] = cone
+    coniferGlaze(g, m, ox, oy, S, sunR, tint.dim, snow, layer, [x0, y0, cw / k, ch / k])
     g0.drawImage(glazeCv!, 0, 0, cw, ch, x0, y0, cw / k, ch / k)
   }
 }
