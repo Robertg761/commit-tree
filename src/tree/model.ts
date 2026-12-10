@@ -105,7 +105,7 @@ export interface TreeModel {
   commitsBy: (t: number) => number
   style: Style
   total: number
-  name: { title: string; why: string[]; noun: string }
+  name: { title: string; why: string[]; noun: string; word: string; hour: number; hourWhy: string; nounWhy: string }
   /** How big the tree is on the first day, and why. */
   sapling: { size: number; date: string; line: string }
 }
@@ -129,6 +129,8 @@ function styleFor(noun: string): Style {
     case 'Cherry': return { ...base, kind: 'cherry', zA: 0.25, zB: 0.5, cy: 0.66, rx: 0.52, ry: 0.31, trunkR: 0.05, shoot: 0.2, droop: 0, gnarl: 0.05, autumn: [FAM.orange, FAM.gold, FAM.red, FAM.orange, FAM.crimson] }
     case 'Willow': return { ...base, kind: 'willow', zA: 0.22, zB: 0.38, cy: 0.6, rx: 0.56, ry: 0.32, trunkR: 0.066, shoot: 0.26, droop: 1, gnarl: 0.07, greens: [FAM.lime, FAM.green, FAM.lime, FAM.green], autumn: [FAM.gold, FAM.butter, FAM.gold, FAM.gold] }
     case 'Evergreen': return { ...base, kind: 'evergreen', zA: 0.12, zB: 0.66, cy: 0.56, rx: 0.32, ry: 0.46, trunkR: 0.03, shoot: 0.15, droop: 0.35, gnarl: 0.02, greens: [FAM.pine, FAM.deep, FAM.pine, FAM.pine], autumn: [], bark: { body: [94, 72, 64], light: [170, 140, 120], shadow: [38, 28, 32] } }
+    case 'Birch': return { ...base, kind: 'oak', zA: 0.28, zB: 0.52, cy: 0.66, rx: 0.4, ry: 0.36, trunkR: 0.042, shoot: 0.2, droop: 0.1, gnarl: 0.03, greens: [FAM.lime, FAM.green, FAM.lime, FAM.olive], autumn: [FAM.gold, FAM.gold, FAM.olive, FAM.gold] }
+    case 'Honey Locust': return { ...base, kind: 'oak', zA: 0.24, zB: 0.46, cy: 0.64, rx: 0.56, ry: 0.3, trunkR: 0.052, shoot: 0.22, droop: 0.15, gnarl: 0.06, greens: [FAM.lime, FAM.green, FAM.olive, FAM.lime], autumn: [FAM.gold, FAM.gold, FAM.orange, FAM.gold] }
     case 'Sapling': return { ...base, kind: 'sapling', zA: 0.3, zB: 0.5, cy: 0.68, rx: 0.38, ry: 0.3, trunkR: 0.036, shoot: 0.18, droop: 0, gnarl: 0.04, greens: [FAM.lime, FAM.green, FAM.lime, FAM.green] }
     default: return { ...base, kind: 'oak', zA: 0.24, zB: 0.47, cy: 0.63, rx: 0.54, ry: 0.35, trunkR: 0.06, shoot: 0.22, droop: 0, gnarl: 0.08, autumn: [FAM.gold, FAM.orange, FAM.gold, FAM.red] }
   }
@@ -887,7 +889,12 @@ export function buildTree(data: YearData): TreeModel {
 
 function weekStart(d: string) { const day = new Date(d + 'T00:00:00Z').getUTCDay(); return addDays(d, -day) }
 
-/** A name for the finished tree, and the real numbers behind each word. */
+/** The hour words: when most commits land, as the time of day it names. */
+const HOUR_WORDS: [number, string][] = [[3, 'Midnight'], [5, 'Sleepless'], [8, 'Dawn'], [11, 'Morning'], [14, 'Noonday'], [17, 'Sunlit'], [19, 'Sunset'], [21, 'Dusk'], [22, 'Starlit'], [24, 'Moonlit']]
+export const hourWord = (h: number) => HOUR_WORDS.find(([to]) => h < to)![1]
+
+/** A name for the finished tree, and the real numbers behind each word. `why` is the short form
+ *  (the share card), `say` the sentence the finale reads out, `nounWhy` and `hourWhy` its two halves. */
 export function treeName(data: YearData) {
   const t = data.totals
   const h = t.peakHour
@@ -896,14 +903,25 @@ export function treeName(data: YearData) {
   const { gaps } = runsAndGaps(data.days, data.sim.lastDay)
   const longGap = gaps.filter((g) => g.end < data.sim.lastDay).reduce((a, g) => Math.max(a, g.len), 0)
   const bigShare = t.biggestDayCount / Math.max(1, t.commits)
-  const adj = h >= 21 || h < 5 ? ['Moonlit', `busiest hour ${fmtHour(h)}`] : h < 10 ? ['Dawn', `busiest hour ${fmtHour(h)}`] : h >= 17 ? ['Sunset', `busiest hour ${fmtHour(h)}`] : ['Sunlit', `busiest hour ${fmtHour(h)}`]
-  const noun: [string, string] = releases >= 10 ? ['Cherry', `${fmtNum(releases)} releases in bloom`]
-    : bigShare >= 0.2 ? ['Thunder Oak', `${Math.round(bigShare * 100)}% of the year on ${fmtDate(t.biggestDay)}`]
-    : longGap >= 30 ? ['Willow', `a ${longGap}-day rest`]
-    : t.longestStreak >= 14 ? ['Evergreen', `${t.longestStreak} days in a row`]
-    : t.activeDays >= 100 ? ['Oak', `${t.activeDays} days of growth`]
-    : ['Sapling', `${t.activeDays} days of growth`]
-  return { title: `The ${adj[0]} ${noun[0]}`, why: [`${adj[0]}: ${adj[1]}`, `${noun[0]}: ${noun[1]}`], noun: noun[0] }
+  const its = r ? 'its' : 'the year\'s'
+  const word = hourWord(h)
+  // a repo planted this year and grown in a few weeks; one mostly made with AI agents (the hive's tree)
+  const active = Object.keys(data.days).filter((d) => data.days[d] > 0).sort()
+  const grown = active.length ? Math.round((Date.parse(active.at(-1)!) - Date.parse(active[0])) / 86400000) + 1 : 0
+  const born = !!r && r.createdAt.startsWith(String(data.year))
+  const aiShare = r ? r.ai / Math.max(1, r.sampleSize) : t.aiCommits / Math.max(1, t.commits)
+  const noun: [string, string, string] = releases >= 10 ? ['Cherry', `${fmtNum(releases)} releases in bloom`, `for ${fmtNum(releases)} releases in bloom`]
+    : born && grown <= 7 && grown > 0 ? ['Birch', `grown from seed in ${grown} ${grown === 1 ? 'day' : 'days'}`, `for growing from a seed in ${grown} ${grown === 1 ? 'day' : 'days'}`]
+    : aiShare >= 0.6 && (r ? r.sampleSize : t.commits) >= 20 ? ['Honey Locust', `${Math.round(aiShare * 100)}% of ${its} commits made with AI`, `for the hive: ${Math.round(aiShare * 100)}% of ${its} commits made with AI`]
+    : bigShare >= 0.2 ? ['Thunder Oak', `${fmtNum(t.biggestDayCount)} of ${fmtNum(t.commits)} commits in one day`, `for ${fmtNum(t.biggestDayCount)} of ${its} ${fmtNum(t.commits)} commits in one storm, on ${fmtDate(t.biggestDay)}`]
+    : longGap >= 30 ? ['Willow', `a ${longGap}-day rest`, `for a ${longGap}-day rest`]
+    : t.longestStreak >= 14 ? ['Evergreen', `${t.longestStreak} days in a row`, `for ${t.longestStreak} days in a row`]
+    : t.activeDays >= 100 ? ['Oak', `${t.activeDays} days of growth`, `for ${t.activeDays} days of growth`]
+    : ['Sapling', `${t.activeDays} days of growth`, `for ${t.activeDays} days of growth`]
+  return {
+    title: `The ${word} ${noun[0]}`, why: [`${word}: busiest hour ${fmtHour(h)}`, `${noun[0]}: ${noun[1]}`], noun: noun[0],
+    word, hour: h, hourWhy: `because the busiest hour is ${fmtHour(h)}.`, nounWhy: `${noun[2]}.`,
+  }
 }
 
 export const monthOf = (t: number, year: number) => MONTHS[new Date(Date.UTC(year, 0, 1) + t * 86400000).getUTCMonth()]

@@ -20,8 +20,14 @@ function ac() {
       master = ctx.createGain(); master.gain.value = muted ? 0 : 1
       const comp = ctx.createDynamicsCompressor()
       master.connect(comp).connect(ctx.destination)
+      // (a tab in the background goes quiet, and picks up again where it was when it comes back)
+      document.addEventListener('visibilitychange', () => {
+        if (!ctx || !master) return
+        if (document.hidden) { master.gain.setTargetAtTime(0, ctx.currentTime, 0.08); setTimeout(() => { if (document.hidden && ctx?.state === 'running') void ctx.suspend() }, 400) }
+        else { if (ctx.state === 'suspended') void ctx.resume(); master.gain.setTargetAtTime(muted ? 0 : 1, ctx.currentTime, 0.3) }
+      })
     }
-    if (ctx.state === 'suspended') void ctx.resume()
+    if (ctx.state === 'suspended' && !document.hidden) void ctx.resume()
     return muted ? null : ctx
   } catch { return null }
 }

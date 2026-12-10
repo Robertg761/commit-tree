@@ -212,13 +212,14 @@ export function drawBack(g: CanvasRenderingContext2D, o: SceneOpts) {
   // the moon comes up as the year ends
   const moonA = clamp01((t - 335) / 25)
   if (moonA > 0) {
-    const mx = W * 0.82, my = H * 0.14, mr = Math.max(12, H * 0.028)
-    const mg = g.createRadialGradient(mx, my, 0, mx, my, mr * 5)
-    mg.addColorStop(0, `rgba(230,230,255,${0.25 * moonA})`); mg.addColorStop(1, 'rgba(230,230,255,0)')
+    // (in the top left corner on a phone, above the finale's title; high on the right on a wide screen)
+    const mx = W < 600 ? W * 0.13 : W * 0.9, my = W < 600 ? Math.max(40, H * 0.065) : H * 0.13, mr = Math.max(14, H * 0.032)
+    const mg = g.createRadialGradient(mx, my, mr * 0.6, mx, my, mr * 5)
+    mg.addColorStop(0, `rgba(255,240,200,${0.42 * moonA})`); mg.addColorStop(0.3, `rgba(255,236,200,${0.12 * moonA})`); mg.addColorStop(1, 'rgba(255,236,200,0)')
     g.fillStyle = mg; g.fillRect(mx - mr * 5, my - mr * 5, mr * 10, mr * 10)
     // a crescent: the disc, less a slightly offset disc
     g.save(); g.beginPath(); g.arc(mx, my, mr, 0, Math.PI * 2); g.clip()
-    g.fillStyle = `rgba(250,246,230,${moonA})`
+    g.fillStyle = `rgba(255,248,226,${moonA})`
     g.beginPath(); g.rect(mx - mr, my - mr, mr * 2, mr * 2); g.arc(mx + mr * 0.45, my - mr * 0.2, mr * 0.9, 0, Math.PI * 2); g.fill('evenodd')
     g.restore()
   }

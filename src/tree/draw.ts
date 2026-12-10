@@ -12,7 +12,7 @@ import { birdSpots, birdsHere, drawBirds, drawBirdsInAir, drawFlowers, drawFruit
 import { nearFans, settle, type Spot } from './room'
 import { barkLook, paintBark } from './bark'
 import { KEPT, KS, WR, WX, WY, keepWood, resetWood } from './wood'
-import { CLEAR, seasonMix, weatherAt, weatherNow } from './weather'
+import { CLEAR, seasonMix, weatherAt, weatherNow, type Weather } from './weather'
 import { drawWillow, drawWillowDeep } from './willow'
 import { SPRAY, drawDapples, drawDeep, drawNear, drawShafts, drawSprays, drawTuft, fallOf, fallen, nearOf, poseFlowers, shedOf, turnFam, turnOf, type NearSpec, type SprayCtx } from './paint'
 
@@ -97,9 +97,10 @@ export const toPx = (v: View, x: number, y: number) => [v.x0 + x * v.s, v.gy - y
 export const toTree = (v: View, px: number, py: number) => [(px - v.x0) / v.s, (v.gy - py) / v.s] as const
 
 export interface DrawOpts {
-  /** false: no weather, whatever the day (the share card). */
-  weather?: boolean; time?: number; hover?: { x: number; y: number } | null; background?: boolean
+  /** false: no weather, whatever the day (the share card); or the weather to wear (the story eases it in and out). */
+  weather?: boolean | Weather; time?: number; hover?: { x: number; y: number } | null; background?: boolean
   /** 0..1: the seed falls, lands, then sprouts */ plant?: number
+  /** Where the seed starts, in screen pixels (the start screen's hovering seed): it floats over and drops in. Else it falls from the sky. */ seedFrom?: { x: number; y: number } | null
   /** Freeze the wind and the weather (for the share card). */ still?: boolean
   /** Paint the sky and seasons as if it were this day (the card uses a golden evening). */ sceneT?: number
   /** Paint only the sky, the ground and the air as if it were this day (default: sceneT). The card can keep
@@ -135,8 +136,8 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   // The weather of a quiet stretch (weather.ts). Only snow lies on the tree itself: rain, fog and a
   // dry spell are in the air, the light and the bark. Snow comes on in three steps, so the leaf
   // sprites and the cached crown are re-tinted three times and not on every frame of the fade.
-  // (eased on the clock, up close: a fling through a rainy week doesn't strobe)
-  const wth = o.weather === false ? CLEAR : still ? weatherAt(m, t) : weatherNow(m, t, time)
+  // (eased on the clock, up close: a fling through a rainy week doesn't strobe; the story passes its own eased weather)
+  const wth = o.weather === false ? CLEAR : typeof o.weather === 'object' ? o.weather : still ? weatherAt(m, t) : weatherNow(m, t, time)
   const snow = Math.round(wth.snow * 3) / 3
   const pal = palette(st)
   const scene: SceneOpts = { t: o.skyT ?? st, time, W, H, gy: v.gy, cx: v.x0, wx: wth, still }
@@ -151,12 +152,24 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   // the planting: a seed falls, lands in a puff of soil, and a sprout pushes up
   if (plant < 1) {
     if (plant < LAND) {
-      const k = plant / LAND, y = -30 + (by0 - 6 + 30) * k * k
-      const trail = g.createLinearGradient(bx0, y - 120 * k, bx0, y)
-      trail.addColorStop(0, 'rgba(255,236,170,0)'); trail.addColorStop(1, 'rgba(255,236,170,.7)')
-      g.strokeStyle = trail; g.lineWidth = 4; g.lineCap = 'round'
-      g.beginPath(); g.moveTo(bx0, y - 120 * k); g.lineTo(bx0, y); g.stroke()
-      seed(g, bx0, y, plant * 20)
+      const k = plant / LAND, f = o.seedFrom
+      if (f) {
+        // from where it hovered: a little lift, a drift across, and down into the soil
+        const at = (u: number) => [f.x + (bx0 - f.x) * u * u * (3 - 2 * u), f.y + (by0 - 6 - f.y) * u * u - Math.sin(Math.PI * Math.min(1, u * 1.4)) * 26] as const
+        const [x, y] = at(k), [tx, ty] = at(Math.max(0, k - 0.16))
+        const trail = g.createLinearGradient(tx, ty, x, y)
+        trail.addColorStop(0, 'rgba(255,236,170,0)'); trail.addColorStop(1, 'rgba(255,236,170,.6)')
+        g.strokeStyle = trail; g.lineWidth = 4; g.lineCap = 'round'
+        g.beginPath(); g.moveTo(tx, ty); g.lineTo(x, y); g.stroke()
+        seed(g, x, y, plant * 12)
+      } else {
+        const y = -30 + (by0 - 6 + 30) * k * k
+        const trail = g.createLinearGradient(bx0, y - 120 * k, bx0, y)
+        trail.addColorStop(0, 'rgba(255,236,170,0)'); trail.addColorStop(1, 'rgba(255,236,170,.7)')
+        g.strokeStyle = trail; g.lineWidth = 4; g.lineCap = 'round'
+        g.beginPath(); g.moveTo(bx0, y - 120 * k); g.lineTo(bx0, y); g.stroke()
+        seed(g, bx0, y, plant * 20)
+      }
     } else {
       const k = clamp01((plant - LAND) / 0.35)
       // soil mound

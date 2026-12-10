@@ -191,7 +191,7 @@ export function placeCritters(m: TreeModel, data: YearData): Critter[] {
   // a hive for the commits written with AI agents
   if (T.aiCommits > 0 && limbsBySize.length) {
     // under the limb that's growing on the day of the first one (or a third of the way through the year)
-    const firstAi = data.repo?.msgs.filter((c) => c.ai).map((c) => c.date).sort()[0]
+    const firstAi = data.repo?.msgs.filter((c) => c.ai).map((c) => c.date).sort()[0] ?? data.sim.firstAi
     const s = seat(clampT(firstAi ? dayOfYear(firstAi.slice(0, 10)) : m.start + span * 0.35), 0.45)!
     add({ kind: 'hive', bx: s.x, by: s.y - 0.012, limb: s.limb, ab: s.ab, ai: s.ai, slope: s.slope, t: clampT(s.t), size: 1, n: 3 + Math.min(4, Math.round(Math.log10(1 + T.aiCommits))), kicker: `${Math.round((100 * T.aiCommits) / Math.max(1, T.commits))}% of commits`, title: `${fmtNum(T.aiCommits)} commits made with AI agents: the hive` })
   }
