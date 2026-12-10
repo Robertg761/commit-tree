@@ -6,6 +6,7 @@ import { FAM } from './model'
 import * as SP from './sprites'
 import { arrive, arriving } from './clock'
 import { nearFans, perched } from './room'
+import { drawNearBoughs, drawNearTwig, drawSpruceTip } from './coniferNear'
 
 /** What the close view needs to know of the camera (camera.ts nearSpec). */
 export interface NearSpec {
@@ -28,6 +29,8 @@ export const SPRAY = 1.45
 const GAP = 1.25
 /** The longest a drawn twig reaches from its wood, in twig radii. */
 const REACH = 1.9
+/** How far a willow's twig hangs below where it leaves its wood, in twig radii (about). */
+const WHIP = 1.9
 
 const hash = (n: number) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x) }
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x))
@@ -60,7 +63,7 @@ export function turnFam(m: TreeModel, turn: number, by: number, h1: number, h2: 
   const key = 0.6 * (1 - clamp01(by / Math.max(0.2, m.bounds.maxY))) + 0.4 * h2
   const p = (turn - key * 0.7) / 0.3
   if (p <= 0) return -1
-  const seq = TURNS[m.style.kind] ?? TURNS.sapling
+  const seq = m.style.turns ?? TURNS[m.style.kind] ?? TURNS.sapling
   // (where it ends: most twigs go all the way, some stop a colour short)
   const last = h1 < 0.36 ? 1 : 2
   const i = Math.min(last, Math.floor(Math.min(0.999, p) * 3)) - lag
@@ -90,7 +93,9 @@ export function nearOf(m: TreeModel, spec: NearSpec): Near {
     // (a limb is short while it is young, and what grows on it is closer together on screen than
     // these places on the finished tree are: so twigs on a young limb are chosen further apart)
     const young = l.limb >= 0 ? 1 / Math.sqrt(Math.max(0.3, m.lam(l.limb, l.t))) : 1
-    const D = ((R * GAP) / px) * young, D2 = (R * 0.55) / px
+    // (a willow's twigs are whips that hang straight down: they hang closer side by side, a curtain from every limb;
+    // an evergreen's boughs carry their own needles up close, coniferNear.ts: fewer twigs off them)
+    const D = ((R * (m.style.kind === 'willow' ? GAP * 0.66 : GAP)) / px) * young * (m.style.kind === 'evergreen' ? 1.5 : 1), D2 = (R * 0.55) / px
     let ok = l.d > -0.75
     if (ok) for (let j = sx.length - 1; j >= 0; j--) if ((sx[j] - l.bx) ** 2 + (sy[j] - l.by) ** 2 < D * D) { ok = false; break }
     if (ok) { l.nk = 1; sx.push(l.bx); sy.push(l.by); sharp.push(i); continue }
@@ -159,6 +164,8 @@ export function poseFlowers(m: TreeModel, n: Near, t: number, leafUnits: number,
     let cx = l.x, cy = l.y
     const d = Math.hypot(cx - wx, cy - wy)
     if (d > reach) { cx = wx + ((cx - wx) / d) * reach; cy = wy + ((cy - wy) / d) * reach }
+    // (a willow's twig hangs: the flower is part way down its whip, drawSprays)
+    if (m.style.droop > 0.6 && d > 0) { const R = reach / REACH, f = (Math.min(d, reach) + R * 0.55) * 0.55 / d; cx = wx + (l.x - wx) * f; cy = Math.min(wy, wy + (l.y - wy) * f) - R * WHIP * 0.45 }
     const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r * 0.6
     f.x += (x - f.x) * w; f.y += (y - f.y) * w
   })
@@ -202,7 +209,7 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
   const cw = Math.ceil(SP.LEAF_CW * k), ch = Math.ceil(SP.LEAF_CH * k)
   const atlases: (SP.Sprite | undefined)[] = []
   // snow lies on the leaves in a quiet winter
-  const snowA = c.tint.snow > 0.05 ? c.tint.snow : 0, caps = snowA ? SP.singleCaps(form, c.tint, k) : null
+  const snowA = c.tint.snow > 0.05 ? c.tint.snow : 0, caps = snowA ? SP.singleCaps(form, c.tint, k, c.m.style.leaf) : null
   const R = c.leaf * SPRAY
   const flut = 0.05 + 0.09 * Math.min(1.5, c.gust)
   const droop = style.droop
@@ -211,6 +218,8 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
   const from = c.from ?? -Infinity, to = Math.min(t, c.to ?? t)
   const bx0 = c.box ? c.box.x0 : 0, by0 = c.box ? c.box.y0 : 0, bx1 = c.box ? c.box.x1 : c.W, by1 = c.box ? c.box.y1 : c.H
   const fall = fallOf(m, st)
+  // (an evergreen's boughs are clothed in needles all along them: coniferNear.ts)
+  if (form === 'needle') drawNearBoughs(g, c, want, from, to, bx0, by0, bx1, by1)
   for (const l of m.order) {
     if (l.nk !== 1 || l.t > to || l.t <= from || !want(l)) continue
     const age = t - l.t
@@ -221,7 +230,7 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
     const grow = pop < 1 ? pop * pop * (3 - 2 * pop) : 1
     if (grow < 0.05) continue
     const cx = X(l.x, l.y), cy = Y(l.y)
-    if (cx < bx0 - R * 2.2 || cx > bx1 + R * 2.2 || cy < by0 - R * 2.2 || cy > by1 + R * 2.2) continue
+    if (cx < bx0 - R * 2.2 || cx > bx1 + R * 2.2 || cy < by0 - R * (droop > 0.6 ? 2.2 + WHIP * 1.6 : 2.2) || cy > by1 + R * 2.2) continue
     // where it leaves the wood
     const b = m.branches[l.ab], lb = b.limb >= 0 ? m.limbs[b.limb] : null, q = lb ? c.lam[b.limb] : 1
     const wx = lb ? lb.ax + (b.xs[l.ai] - lb.ax) * q : b.xs[l.ai], wy = lb ? lb.ay + (b.ys[l.ai] - lb.ay) * q : b.ys[l.ai]
@@ -253,10 +262,12 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
     // twig; and a bare twig is a short one, not a skewer through the air where its leaves were)
     const shed = shedOf(fall, t, l), most = 0.55 + 0.4 * hash(h0 + 21)
     const len = (d + R * 0.55) * grow * (1 - 0.4 * shed * most)
-    const tx = ax + ux * len, ty = ay + uy * len
+    let tx = ax + ux * len, ty = ay + uy * len
     // it bows a little, and sags under its leaves
     const bow = (hash(h0 + 1) - 0.5) * 0.36 * len, sag = (0.06 + 0.1 * droop) * len
-    const mx = (ax + tx) / 2 - uy * bow, my = (ay + ty) / 2 + ux * bow + sag
+    let mx = (ax + tx) / 2 - uy * bow, my = (ay + ty) / 2 + ux * bow + sag
+    // (a willow's twig is a whip: out from its wood a little way, then hanging straight down, in leaf all along)
+    if (droop > 0.6) { const out = len * 0.5; mx = ax + ux * out; my = ay + uy * out; tx = mx + ux * out * 0.3; ty = Math.max(my, ay) + R * WHIP * (0.95 + 0.6 * hash(h0 + 3)) * grow * (1 - 0.5 * shed * most) }
     const at = (u: number) => { const v = 1 - u; return [v * v * ax + 2 * v * u * mx + u * u * tx, v * v * ay + 2 * v * u * my + u * u * ty, Math.atan2(2 * v * (my - ay) + 2 * u * (ty - my), 2 * v * (mx - ax) + 2 * u * (tx - mx))] as const }
     // colour: fresh growth is lime, it darkens as it matures, and turns in autumn
     // (a leaf at a time, each on its own day: a whole twig changing colour at once is a flicker)
@@ -264,9 +275,12 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
     const young = age < 12 && style.kind !== 'evergreen'
     const shade = l.sl + (l.sr - l.sl) * c.sunR
     const row0 = Math.min(SP.SHADES - 1, Math.floor((0.25 + shade * 0.75) * SP.SHADES))
+    // (an evergreen's twig is a spray of its boughs' own needles: coniferNear.ts)
+    if (style.kind === 'evergreen') { drawNearTwig(g, c, ax, ay, tx, ty, green, row0, h0, grow); continue }
     // (a conifer's twig is clothed along its length)
-    const n = form === 'needle' ? 13 : 5 + Math.floor(hash(h0 + 2) * 3)
-    const u0 = Math.max(0.12, 1 - (R * 1.75) / Math.max(1, len))
+    const n = form === 'needle' ? 13 : droop > 0.6 ? 8 + Math.floor(hash(h0 + 2) * 3) : 5 + Math.floor(hash(h0 + 2) * 3)
+    // (a willow's whip is in leaf from where it leaves its wood: not a length of bare wire with leaves at its end)
+    const u0 = droop > 0.6 ? 0.06 : Math.max(0.12, 1 - (R * 1.75) / Math.max(1, len))
     const stamp = (i: number, back: boolean) => {
       const hi = h0 + i * 9.13
       if ((hash(hi + 4) < 0.42) !== back) return
@@ -278,7 +292,7 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
       let ang = last ? ta + (hash(hi) - 0.5) * 0.5 : ta + side * (0.5 + 0.5 * hash(hi)) * (1.08 - 0.5 * f)
       if (droop > 0.6) ang = ang * 0.35 + (Math.PI / 2) * 0.65
       ang += flut * Math.sin(time * (2 + hash(hi + 1) * 1.4) + hi * 3)
-      const ll = c.leaf * (0.72 + 0.4 * hash(hi + 2)) * (last ? 1.05 : 0.74 + 0.36 * Math.sin(f * 3)) * grow * (form === 'needle' ? 0.95 : 1)
+      const ll = c.leaf * (0.72 + 0.4 * hash(hi + 2)) * (last ? 1.05 : 0.74 + 0.36 * Math.sin(f * 3)) * grow * (form === 'needle' ? 0.62 : 1)
       let fm = young && (age < 4 + 2.5 * hash(hi + 11) || (l.h1 < 0.5 && age < 9 + 3 * hash(hi + 12))) ? FAM.lime : green
       // a turning twig is not all one day's colour: each leaf turns on a day of its own, and a leaf
       // here and there is a step behind the rest
@@ -288,7 +302,7 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
         if (tf2 >= 0) fm = tf2
       }
       const row = Math.max(0, Math.min(SP.SHADES - 1, row0 + (back ? -1 : hash(hi + 7) < 0.3 ? 1 : 0)))
-      const atlas = atlases[fm] ?? (atlases[fm] = SP.singles(fm, form, c.tint, k))
+      const atlas = atlases[fm] ?? (atlases[fm] = SP.singles(fm, form, c.tint, k, m.style.leaf))
       const co = Math.cos(ang), si = Math.sin(ang)
       // the lit half of the leaf turns to the sun
       const fl = si * c.lx - co * c.ly < 0 ? -1 : 1
@@ -336,7 +350,10 @@ export function drawTuft(g: CanvasRenderingContext2D, c: SprayCtx, x: number, y:
   // one colour for the tip: the tree's own autumn once the front has reached it (the tips are the top)
   const tfam = turnFam(c.m, turnOf(c.m, c.st), c.m.bounds.maxY * 0.9, 0.5, hash(seed * 1.7 + 2))
   const fam = tfam >= 0 ? tfam : fresh
-  const atlas = SP.singles(fam, form, c.tint, k)
+  // (an evergreen's leader ends in a little spruce of its own: coniferNear.ts; a bough's tip is in its own needles)
+  if (form === 'needle' && lead === 2) { drawSpruceTip(g, c, x, y, ang, size, fam, 3); return }
+  if (form === 'needle' && lead === 0) return
+  const atlas = SP.singles(fam, form, c.tint, k, c.m.style.leaf)
   if (c.alpha < 1) g.globalAlpha = c.alpha
   // [angle off the shoot, length, how far back from the tip]: the smallest and newest leads
   const side = hash(seed * 3.3 + 1) < 0.5 ? -1 : 1
@@ -448,12 +465,12 @@ export function drawShafts(g: CanvasRenderingContext2D, c: SprayCtx) {
 const NEAR_C = 200
 const nears = new Map<string, HTMLCanvasElement>()
 /** A fan of big leaves, out of focus and in shade: what hangs between the eye and the tree. */
-function nearSprite(fam: number, form: SP.Form, tint: SP.Tint) {
-  const key = `${fam}|${form}|${Math.round(tint.dim / 0.08)}|${Math.round(tint.snow * 3)}`
+function nearSprite(fam: number, form: SP.Form, tint: SP.Tint, leaf?: SP.LeafShape) {
+  const key = `${fam}|${form}|${Math.round(tint.dim / 0.08)}|${Math.round(tint.snow * 3)}|${leaf ?? ''}`
   let out = nears.get(key)
   if (out) return out
   if (nears.size > 16) nears.clear()
-  const atlas = SP.singles(fam, form, { dim: Math.min(0.85, tint.dim + 0.42), snow: tint.snow }, 1)
+  const atlas = SP.singles(fam, form, { dim: Math.min(0.85, tint.dim + 0.42), snow: tint.snow }, 1, leaf)
   const a = document.createElement('canvas'); a.width = a.height = NEAR_C
   const g = a.getContext('2d')!
   // five leaves from the lower left corner, reaching up and across
@@ -477,6 +494,17 @@ function nearSprite(fam: number, form: SP.Form, tint: SP.Tint) {
   tap(d, b, 1.2, 0); tap(b, d, 1, 1)
   out = document.createElement('canvas'); out.width = out.height = NEAR_C
   out.getContext('2d')!.drawImage(b, 0, 0, NEAR_C, NEAR_C)
+  // (a spruce's sprays fan wider than leaves, out past the sprite's edges: there they fade, never a cut line)
+  if (form === 'needle') {
+    const o = out.getContext('2d')!, f = NEAR_C * 0.16
+    o.globalCompositeOperation = 'destination-out'
+    for (const [x0, y0, x1, y1] of [[0, 0, f, 0], [NEAR_C, 0, NEAR_C - f, 0], [0, 0, 0, f], [0, NEAR_C, 0, NEAR_C - f]]) {
+      const gr = o.createLinearGradient(x0, y0, x1, y1)
+      gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)')
+      o.fillStyle = gr; o.fillRect(0, 0, NEAR_C, NEAR_C)
+    }
+    o.globalCompositeOperation = 'source-over'
+  }
   nears.set(key, out)
   return out
 }
@@ -515,7 +543,7 @@ export function drawNear(g: CanvasRenderingContext2D, c: SprayCtx) {
     // (the dusk deepens over the fan in steps of its picture: the next step is laid over it as it comes, so
     // it darkens smoothly, not in jumps)
     const dq = c.tint.dim / 0.08, dlo = Math.floor(dq), df = dq - dlo
-    const sp = nearSprite(fam, form, { dim: dlo * 0.08, snow: c.tint.snow }), sp2 = df > 0.02 ? nearSprite(fam, form, { dim: (dlo + 1) * 0.08, snow: c.tint.snow }) : null
+    const sp = nearSprite(fam, form, { dim: dlo * 0.08, snow: c.tint.snow }, c.m.style.leaf), sp2 = df > 0.02 ? nearSprite(fam, form, { dim: (dlo + 1) * 0.08, snow: c.tint.snow }, c.m.style.leaf) : null
     // (turning, the last colour fades off it over a few days of the year: a whole fan the size of a
     // third of the screen changing colour in one frame is a flicker)
     const D = 0.05, was = famAt(turn - D)
@@ -539,7 +567,7 @@ export function drawNear(g: CanvasRenderingContext2D, c: SprayCtx) {
     g.globalAlpha = A0 * fa
     g.drawImage(sp, -s * 0.1, -s * 0.9, s, s)
     if (sp2) { g.globalAlpha = A0 * fa * df; g.drawImage(sp2, -s * 0.1, -s * 0.9, s, s); g.globalAlpha = A0 * fa }
-    if (wasA > 0.01) { g.globalAlpha = A0 * fa * Math.min(1, wasA); g.drawImage(nearSprite(was, form, c.tint), -s * 0.1, -s * 0.9, s, s) }
+    if (wasA > 0.01) { g.globalAlpha = A0 * fa * Math.min(1, wasA); g.drawImage(nearSprite(was, form, c.tint, c.m.style.leaf), -s * 0.1, -s * 0.9, s, s) }
     g.globalAlpha = A0
     g.restore()
   }
