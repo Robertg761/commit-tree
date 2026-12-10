@@ -298,9 +298,11 @@ export function paintBark(g: CanvasRenderingContext2D, m: TreeModel, bi: number,
       if (cx < -pad || cx > W + pad || cy < -pad || cy > H + pad) continue
       const w = want(i, r), h = M.f[o + 1]
       if (birch && sc > foot) {
-        if (h > w * 1.6) continue
-        const u0 = M.f[o + 2] * 0.8, low = kind === 0 ? 1 - smooth(sc / Math.max(1, n - 1) / 0.6) : 0.2
-        const wl = (0.12 + 0.3 * M.f[o + 6] / 4.6) * (1 + 0.6 * low), t = Math.max(0.55, Math.min(r * 0.09, ref * 0.05) * (0.45 + 0.9 * M.f[o + 7] / 0.09) * (1 + 0.5 * low))
+        // (fewer than a furrowed bark's cracks, bolder, and more of them low down: white bark with a few black marks, not hatching)
+        const low = kind === 0 ? 1 - smooth(sc / Math.max(1, n - 1) / 0.6) : 0.2
+        if (h > w * (0.55 + 0.5 * low)) continue
+        const u0 = M.f[o + 2] * 0.8, big = M.f[o + 7] / 0.09
+        const wl = (0.1 + 0.42 * (M.f[o + 6] - 1.6) / 3) * (1 + 0.5 * low), t = Math.max(0.7, Math.min(r * 0.12, ref * 0.07) * (0.5 + 1.1 * big) * (1 + 0.4 * low))
         const ds = (t * 0.5) / SEG[i]
         if (!dash) { DASH.length = 0; dash = true }
         DASH.push(sc, clampU(u0 - wl), clampU(u0 + wl), ds)
