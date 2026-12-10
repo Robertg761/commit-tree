@@ -130,8 +130,11 @@ export function drawNearBoughs(g: CanvasRenderingContext2D, c: SprayCtx, want: (
     const sy = (i: number) => Y(lb.ay + (b.ys[i] - lb.ay) * q)
     const x0 = sx(0), y0 = sy(0), x1 = sx(n - 1), y1 = sy(n - 1)
     if (Math.max(x0, x1) < bx0 - pad || Math.min(x0, x1) > bx1 + pad || Math.max(y0, y1) < by0 - pad || Math.min(y0, y1) > by1 + pad) continue
+    // (the boughs going away from us are mostly hidden behind the trunk and the near ones: those
+    // right behind it not drawn, the rest in fewer, longer pieces)
+    if (b.z < -0.8) continue
     const Ls = Math.hypot(x1 - x0, y1 - y0)
-    const k = Math.max(1, Math.min(7, Math.round(Ls / piece)))
+    const k = Math.max(1, Math.min(7, Math.round(Ls / (piece * (b.z < -0.3 ? 1.7 : 1)))))
     // (which way it droops: out from the trunk, the way the bough goes)
     const flip = b.xs[n - 1] - b.xs[0] >= 0 ? 1 : -1
     const fam = greens[Math.floor(hash(bi * 1.37) * greens.length)]
