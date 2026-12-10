@@ -388,8 +388,9 @@ export function drawWillow(g0: CanvasRenderingContext2D, m: TreeModel, t: number
         const L = li >= 0 ? m.limbs[li] : null, q = L ? lam[li] : 1
         const sx = X(L ? L.ax + (hx - L.ax) * q : hx, hy), sy = Y(L ? L.ay + (hy - L.ay) * q : hy), R = hr * S * 1.25
         if (R < 3) continue
-        const gr = g.createRadialGradient(sx, sy, R * 0.35, sx, sy, R)
-        gr.addColorStop(0, 'rgba(0,0,0,0.85)'); gr.addColorStop(1, 'rgba(0,0,0,0)')
+        // (a swing's is only a thinning, round its ropes: a full window that size reads as a dark blot)
+        const gr = g.createRadialGradient(sx, sy, R * 0.35, sx, sy, R), a = hr > Math.min(0.04, cur.rMed) * 1.2 ? 0.45 : 0.85
+        gr.addColorStop(0, `rgba(0,0,0,${a})`); gr.addColorStop(1, 'rgba(0,0,0,0)')
         g.fillStyle = gr; g.fillRect(sx - R, sy - R, R * 2, R * 2)
       }
       g.restore()
