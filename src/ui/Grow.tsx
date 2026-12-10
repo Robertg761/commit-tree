@@ -247,7 +247,8 @@ export function Grow() {
   const st = useRef({ t: model.start, p: 0, target: 0, plant: 0, view: null as View | null, cam: null as View | null, camW: 0, camH: 0, tween: null as { from: View; at: number; dur: number; ease: (u: number) => number } | null, glide: null as Glide | null, dir: 1, hold: 0, lowWait: false, sub: null as { x: number; y: number; r: number } | null, text: null as { x0: number; y0: number; x1: number; y1: number } | null, finAt: 0, lastDay: -1, endAt: 0, quietWas: 0, gust: 0, lastT: model.start, fx: new Fx(), shook: 0, finWas: false, v: 0, twig: 0, act: -1, lean: { x: 0, y: 0 }, halo: 0, keep: { x0: 0, x1: 0, y0: 0, y1: 0 }, leave: null as { i: number; at: number; dir: number } | null, vis: 0, tap: null as { x: number; y: number; at: number } | null, holdQ: 1, holdSky: 1, wideWas: false, resumed: false, pv: 0, catch: null as { p: number; until: number } | null, restAt: 0, lastInput: 0, wxs: { ...CLEAR } as Weather, wxv: { quiet: 0, snow: 0, rain: 0, dry: 0, fog: 0, cold: 0, bow: 0 }, finSky: 0, seedFrom: null as { x: number; y: number } | null, bornAt: 0, baseX: null as number | null, queued: 0, glideX: null as { from: number; to: number } | null, jumped: 0, dissolveAt: 0, touching: false, finOff: 0, going: null as number | null, clampTop: -1, ringA: 0, subWas: null as { x: number; y: number } | null, still: 0, leanV: { x: 0, y: 0 }, wheelAt: 0, wheelGap: 30 })
   // (where to open: a link with &at=N or &at=end, or back from the share card at the finale)
   const [resume] = useState<number | 'end' | null>(() => {
-    if (useGame.getState().resume) { useGame.setState({ resume: false }); return 'end' }
+    const r = useGame.getState().resume
+    if (r !== false) { useGame.setState({ resume: false }); return r === true ? 'end' : r }
     const u = new URL(location.href), a = u.searchParams.get('at')
     // (once: a replay starts from the seed)
     if (a !== null) { u.searchParams.delete('at'); history.replaceState(history.state, '', u) }
@@ -293,6 +294,13 @@ export function Grow() {
   }, [ended])
   const [t, setT] = useState(model.start)
   const [act, setAct] = useState(-1)
+  // (the moment on screen goes into this page's history entry, so Back, Forward or a reload reopen it here)
+  useEffect(() => {
+    if (useGame.getState().phase !== 'play' || !history.state?.story) return
+    if (!ended && act < 0) return   // (between moments: the last one stays the place)
+    const at = ended ? 'end' : act
+    if (history.state.at !== at) history.replaceState({ ...history.state, at }, '', location.href)
+  }, [act, ended])
   const [planted, setPlanted] = useState(false)
   const [tip, setTip] = useState<Tip | null>(null)
   // (the tip re-renders only when it shows something else; following the pointer, it is only moved)

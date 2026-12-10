@@ -6,7 +6,10 @@ import type { YearData } from '../data'
 /** Pre-baked with scripts/prebake.ts: instant, and they never touch the visitor's rate limit. */
 export const EXAMPLES = ['Robertg761/HA-Desktop-Widget', 'Robertg761/Repo-City', 'Robertg761/haunted-tabs', 'Robertg761/hermit']
 const CACHE_HOURS = 6
-const key = (name: string) => `commit-tree:${name.toLowerCase()}`
+// (copies from before v2 are dropped: they can be megabytes, and they miscount who is new)
+try { for (const k of Object.keys(localStorage)) if (k.startsWith('commit-tree:') && !k.startsWith('commit-tree:v2:')) localStorage.removeItem(k) } catch { /* private mode: fine */ }
+// (v2: people's first weeks are kept, so "new here" is right; older copies counted everyone as new)
+const key = (name: string) => `commit-tree:v2:${name.toLowerCase()}`
 
 async function example(name: string): Promise<RawRepo | null> {
   const hit = EXAMPLES.find((e) => e.toLowerCase() === name.toLowerCase())
@@ -18,13 +21,14 @@ async function example(name: string): Promise<RawRepo | null> {
 function cached(name: string, hours = CACHE_HOURS): RawRepo | null {
   try {
     const v = JSON.parse(localStorage.getItem(key(name)) ?? 'null') as RawRepo | null
-    return v && Date.now() - Date.parse(v.fetchedAt) < hours * 3600_000 ? v : null
+    // (a year grown without GitHub's people or hour stats is kept only a few minutes: the next try may get them)
+    return v && Date.now() - Date.parse(v.fetchedAt) < (v.partial ? Math.min(hours, 0.05) : hours) * 3600_000 ? v : null
   } catch { return null }
 }
 
 export async function loadRepoYear(name: string, onStep: (s: string) => void, signal?: AbortSignal): Promise<YearData> {
   const token = sessionStorage.getItem('commit-tree:token') || undefined
-  let raw = (!token && await example(name)) || cached(name)
+  let raw = (await example(name)) || cached(name)
   if (!raw) {
     try {
       raw = await fetchRepo(name, { token, onStep, signal })
