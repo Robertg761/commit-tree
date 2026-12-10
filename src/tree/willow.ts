@@ -266,7 +266,9 @@ function curtainOf(m: TreeModel): Curtain {
     // (in front of the trunk the curtain parts: it ends higher there, and thinner)
     if (ly === 2) hem += 0.2 * smooth(1 - Math.abs(l.bx - tx) / parts) * (0.6 + 0.4 * hash(l.h2 * 31.3))
     const f = 0.55 + 0.45 * Math.pow(hash(l.h1 * 57.3 + l.v), 0.6)
-    let h = Math.max(l.r * 1.2, (l.by - hem) * f * lenK)
+    // (a short curtain is short round its sides: in front of the trunk it still hangs over the fork)
+    const lk = lenK + (1 - lenK) * smooth(1 - Math.abs(l.bx - tx) / (parts * 3))
+    let h = Math.max(l.r * 1.2, (l.by - hem) * f * lk)
     if (ly > 0 && hash(l.h1 * 7.3 + l.h2 * 29.1) < pv * 0.6) h = 0
     hang[i] = h
   }
