@@ -197,7 +197,7 @@ export function placeCritters(m: TreeModel, data: YearData): Critter[] {
       // (a big repo is only sampled: the share is of the commits read, as the highlight says, never of them all)
       const r = data.repo, of = r && r.sampleSize < T.commits ? r.sampleSize : T.commits, n = r ? r.ai : T.aiCommits
       return of < T.commits
-        ? { kicker: `${Math.round((100 * n) / Math.max(1, of))}% of the commits read`, title: `${fmtNum(n)} of ${fmtNum(of)} read have an AI author or co-author: the hive` }
+        ? { kicker: `${Math.round((100 * n) / Math.max(1, of))}% of a sample`, title: `${fmtNum(n)} of ${fmtNum(of)} sampled commits have an AI author or co-author: the hive` }
         : { kicker: `${Math.round((100 * n) / Math.max(1, of))}% of commits`, title: `${fmtNum(n)} commits made with AI agents: the hive` }
     })() })
   }

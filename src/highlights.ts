@@ -191,7 +191,7 @@ export function buildHighlights(data: YearData, m: TreeModel): Highlight[] {
       hero: { n: pct(aiN, aiOf), small: '%' },
       unit: `of ${its} commits have an AI author or co-author`,
       // (the busiest day is read up to a hundred commits: "all of" it only when that is all of it)
-      line: !readAll ? `Read from ${fmtNum(aiOf)} of ${its} ${fmtNum(T.commits)} commits: the newest, the year's earliest and ${T.biggestDayCount > 100 ? 'a hundred' : 'all'} from ${fmtDate(T.biggestDay)}.`
+      line: !readAll ? `From a sample of ${fmtNum(aiOf)} of ${its} ${fmtNum(T.commits)} commits.`
         : !first ? 'Each one keeps the hive busy.'
         : aiN >= aiOf ? `Every single commit, from the first on **${fmtDate(first)}**.`
         : first <= firstDay ? `From the very first commit, on **${fmtDate(first)}**.`

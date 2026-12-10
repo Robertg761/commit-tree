@@ -279,7 +279,7 @@ export function Grow() {
   const fogbank = useRef<HTMLDivElement>(null)
   const barFill = useRef<HTMLElement>(null)
   const barSeed = useRef<HTMLElement>(null)
-  const st = useRef({ t: model.start, p: 0, target: 0, plant: 0, view: null as View | null, cam: null as View | null, camW: 0, camH: 0, tween: null as { from: View; at: number; dur: number; ease: (u: number) => number } | null, glide: null as Glide | null, dir: 1, hold: 0, lowWait: false, sub: null as { x: number; y: number; r: number } | null, text: null as { x0: number; y0: number; x1: number; y1: number } | null, finAt: 0, lastDay: -1, endAt: 0, quietWas: 0, gust: 0, lastT: model.start, fx: new Fx(), shook: 0, finWas: false, v: 0, twig: 0, act: -1, lean: { x: 0, y: 0 }, halo: 0, keep: { x0: 0, x1: 0, y0: 0, y1: 0 }, leave: null as { i: number; at: number; dir: number } | null, vis: 0, tap: null as { x: number; y: number; at: number } | null, holdQ: 1, holdSky: 1, wideWas: false, resumed: false, pv: 0, catch: null as { p: number; until: number } | null, restAt: 0, lastInput: 0, wxs: { ...CLEAR } as Weather, wxv: { quiet: 0, snow: 0, rain: 0, dry: 0, fog: 0, cold: 0, bow: 0 }, finSky: 0, seedFrom: null as { x: number; y: number } | null, bornAt: 0, baseX: null as number | null, queued: 0, glideX: null as { from: number; to: number } | null, jumped: 0, dissolveAt: 0, touching: false, finOff: 0, going: null as number | null, clampTop: -1, ringA: 0, subWas: null as { x: number; y: number } | null, still: 0, leanV: { x: 0, y: 0 }, wheelAt: 0, wheelGap: 30, firstAt: 0, unveilWait: false, hurry: false, lastTap: 0, hoverAt: 0, openBand: null as { y0: number; y1: number } | null, unveilJump: 0, snapLean: false, subMix: 0, fruitDue: false, flashAt: 0, goUntil: 0, holdLevel: 0 })
+  const st = useRef({ t: model.start, p: 0, target: 0, plant: 0, view: null as View | null, cam: null as View | null, camW: 0, camH: 0, tween: null as { from: View; at: number; dur: number; ease: (u: number) => number } | null, glide: null as Glide | null, dir: 1, hold: 0, lowWait: false, sub: null as { x: number; y: number; r: number } | null, text: null as { x0: number; y0: number; x1: number; y1: number } | null, finAt: 0, lastDay: -1, endAt: 0, quietWas: 0, gust: 0, lastT: model.start, fx: new Fx(), shook: 0, finWas: false, v: 0, twig: 0, act: -1, lean: { x: 0, y: 0 }, halo: 0, keep: { x0: 0, x1: 0, y0: 0, y1: 0 }, leave: null as { i: number; at: number; dir: number } | null, vis: 0, tap: null as { x: number; y: number; at: number } | null, holdQ: 1, holdSky: 1, wideWas: false, resumed: false, pv: 0, catch: null as { p: number; until: number } | null, restAt: 0, lastInput: 0, wxs: { ...CLEAR } as Weather, wxv: { quiet: 0, snow: 0, rain: 0, dry: 0, fog: 0, cold: 0, bow: 0 }, finSky: 0, seedFrom: null as { x: number; y: number } | null, bornAt: 0, baseX: null as number | null, queued: 0, glideX: null as { from: number; to: number } | null, jumped: 0, dissolveAt: 0, touching: false, finOff: 0, going: null as number | null, clampTop: -1, ringA: 0, subWas: null as { x: number; y: number } | null, still: 0, leanV: { x: 0, y: 0 }, wheelAt: 0, wheelGap: 30, firstAt: 0, unveilWait: false, hurry: false, lastTap: 0, hoverAt: 0, openBand: null as { y0: number; y1: number } | null, unveilJump: 0, snapLean: false, subMix: 0, fruitDue: false, flashAt: 0, goUntil: 0, holdLevel: 0, leanGap: 0, ovs: 0, actAt: 0 })
   // (where to open: a link with &at=N or &at=end, or back from the share card at the finale)
   const [resume] = useState<number | 'end' | null>(() => {
     const r = useGame.getState().resume
@@ -370,16 +370,20 @@ export function Grow() {
   /** Where a tip goes: beside the thing clicked (right of it, else left), never on it, on a highlight's words or off the
    *  screen; with no room beside it, above it (below, near the top). */
   function tipAt(x: number, y: number) {
-    const tx = st.current.text, Wd = window.innerWidth, w = 290, gap = 26
-    // (a click inside a highlight's ring: the tip goes beside the ring, not on the creature in it)
+    const tx = st.current.text, Wd = window.innerWidth, w = 290, th = 120, gap = 26
+    // (a click inside a highlight's ring: the tip goes beside the ring, not on the creature in it; and a click near it
+    // never puts the tip over the ring either)
     const sb = st.current.sub, inRing = !!sb && Math.hypot(x - sb.x, y - sb.y) < sb.r
     const ax0 = inRing ? sb!.x - sb!.r + 10 : x, ax1 = inRing ? sb!.x + sb!.r - 10 : x
-    const clear = (l: number) => l >= 8 && l + w <= Wd - 8 && (!tx || l + w < tx.x0 - 8 || l > tx.x1 + 8)
+    const offRing = (l: number, t: number) => !sb || sb.x + sb.r < l || sb.x - sb.r > l + w || sb.y + sb.r < t || sb.y - sb.r > t + th
+    const clear = (l: number, t: number) => l >= 8 && l + w <= Wd - 8 && (!tx || l + w < tx.x0 - 8 || l > tx.x1 + 8) && offRing(l, t)
     const top = Math.max(8, Math.min(window.innerHeight - 170, y - 56))
-    if (clear(ax1 + gap)) return { left: ax1 + gap, top, tr: '0 0' }
-    if (clear(ax0 - gap - w)) return { left: ax0 - gap, top, tr: '-100% 0' }
+    if (clear(ax1 + gap, top)) return { left: ax1 + gap, top, tr: '0 0' }
+    if (clear(ax0 - gap - w, top)) return { left: ax0 - gap, top, tr: '-100% 0' }
+    // (no room beside it: above it, or below, across where it fits; past the ring if the click was by it)
     const left = Math.max(8, Math.min(Wd - w - 8, x - w / 2))
-    return y > 190 ? { left, top: y - gap, tr: '0 -100%' } : { left, top: y + gap, tr: '0 0' }
+    const up = Math.min(y, sb && !offRing(left, y - gap - th) ? sb.y - sb.r : y) - gap, down = Math.max(y, sb && !offRing(left, y + gap) ? sb.y + sb.r : y) + gap
+    return up - th > 8 ? { left, top: up, tr: '0 -100%' } : { left, top: down, tr: '0 0' }
   }
   const [lowFx, setLowFx] = useState(false)
   const stepRef = useRef<(dir: number) => void>(() => {})
@@ -561,7 +565,7 @@ export function Grow() {
         return
       }
       const dir = moved > 0 ? 1 : -1, base = s.going ?? downTop / H()
-      if (dir > 0 && performance.now() < s.goUntil && s.going !== null) { const g = s.going; s.going = null; glideTo(g, false, undefined, s.v * H()); return }
+      if (dir > 0 && performance.now() < s.goUntil) { if (s.going !== null) { const g = s.going; s.going = null; glideTo(g, false, undefined, s.v * H()) } return }
       s.going = null; s.dir = dir
       const to = dir > 0 ? stops.find((m) => m > base + 0.04) : [...stops].reverse().find((m) => m < base - 0.04)
       if (to === undefined) { if (dir > 0 && s.finWas) pokeCta(); wait = IDLE_TOUCH; later(); return }
@@ -788,14 +792,16 @@ export function Grow() {
       if (ai < 0 && s.act >= 0 && s.vis > 0.02 && (!fin || s.act === leave) && s.plant >= 1 && (isNaN(jumpTo) || s.act === leave)) ai = s.act
       // (a far jump: the words that were up fade on their own before the new place's words come)
       if (ai >= 0 && ai !== s.act && s.act >= 0 && s.act === leave && s.vis > 0.02) ai = s.act
-      if (ai !== s.act) { s.act = ai; setAct(ai); s.halo = 0; s.vis = 0; stg.dataset.in = '0' }
+      if (ai !== s.act) { s.act = ai; setAct(ai); s.halo = 0; s.vis = 0; stg.dataset.in = '0'; s.actAt = now }
       if (s.leave && !within(s.leave.i, s.p) && !(s.act === s.leave.i && s.vis > 0.02)) s.leave = null
       // (it fades in over a third of a second at least, and out over a fifth, however fast the scroll goes)
       const tu = s.tween ? (now - s.tween.at) / 1000 / s.tween.dur : 1
       const pulling = s.tween && !s.wideWas ? smooth(0.55, 0.9, tu) : ai === totalAt && !fin ? (!s.wideWas ? 0 : s.tween ? smooth(0.8, 1, tu) : 1) : 1
       const settled = ai === leave ? 1 : smooth(0.45, 0.75, (now - s.dissolveAt) / 1000)
       const finGone = s.finOff ? smooth(0.3, 0.55, (now - s.finOff) / 1000) : 1
-      const want = ai >= 0 && actShown.current === ai ? shown(s.p, pc.at[ai]) * (ai === leave ? leaveK : 1) * pulling * finGone * settled : 0
+      // (and for the camera: a subject that comes into place late, a bird landing, is not chased under words already up)
+      const leaned = ai === leave || s.vis > 0.15 || now - s.actAt > 900 ? 1 : 1 - smooth(30, 90, s.leanGap)
+      const want = ai >= 0 && actShown.current === ai ? shown(s.p, pc.at[ai]) * (ai === leave ? leaveK : 1) * pulling * finGone * settled * leaned : 0
       s.vis = want < s.vis ? Math.max(want, s.vis - dt / 0.2) : Math.min(want, s.vis + dt / 0.35)
       const vis = s.vis
       const u = ai >= 0 ? s.p - pc.at[ai] : 0
@@ -807,7 +813,10 @@ export function Grow() {
       if (!s.hold && (vis > 0.05 || fin)) { s.holdQ = gov.quality; s.holdSky = gov.skyScale; s.holdLevel = gov.level }
       s.hold = vis > 0.05 || fin ? s.hold || gov.dpr : 0
       // (after a jump home, the opening's words wait for the words that were up to go)
-      const open = s.plant < 0.25 ? 0 : (1 - smooth(0.04, 0.3, s.p)) * smooth(0.25, 0.6, s.plant) * smooth(0.3, 0.65, (now - s.dissolveAt) / 1000)
+      const open0 = s.plant < 0.25 ? 0 : (1 - smooth(0.04, 0.3, s.p)) * smooth(0.25, 0.6, s.plant) * smooth(0.3, 0.65, (now - s.dissolveAt) / 1000)
+      // (going, they fade over a quarter second at least, never in one frame: a jump away from the opening included)
+      s.ovs = open0 >= s.ovs ? open0 : Math.max(open0, s.ovs - dt / 0.25)
+      const open = s.ovs
       setVar('--hv', vis.toFixed(3))
       setVar('--hy', (u < DWELL / 2 + 0.02 ? (1 - vis) ** 2 * 26 : -(1 - vis) * 18).toFixed(1))
       setVar('--ov', open.toFixed(3))
@@ -818,7 +827,10 @@ export function Grow() {
       // the date pill, between highlights only (not in the short step between two a few days apart)
       let close = false
       for (let i = 0; i + 1 < pc.at.length; i++) if (s.p > pc.at[i] + DWELL - 0.05 && s.p < pc.at[i + 1] + 0.05 && pc.at[i + 1] - pc.at[i] - DWELL < 0.35) close = true
-      const pv = s.plant < 1 || fin || s.wideWas || close || !isNaN(jumpTo) || now - s.dissolveAt < 900 ? 0 : (1 - smooth(0, 0.4, vis)) * Math.max(0, 1 - open * 1.6)
+      // (and it goes as a glide nears the moment it is going to, so it never shows a date past the moment's own)
+      const gq = s.glide ? s.glide.to / Math.max(1, el.clientHeight) : NaN
+      const nearing = !isNaN(gq) && pc.at.some((a) => gq >= a - 0.03 && gq <= a + DWELL + 0.03 && s.p > a - 0.5 && s.p < a + DWELL + 0.5)
+      const pv = s.plant < 1 || fin || s.wideWas || close || nearing || !isNaN(jumpTo) || now - s.dissolveAt < 900 ? 0 : (1 - smooth(0, 0.4, vis)) * Math.max(0, 1 - open * 1.6)
       s.pv = pv < s.pv ? Math.max(pv, s.pv - dt / 0.22) : Math.min(pv, s.pv + dt / 0.3)
       setVar('--pv', s.pv.toFixed(3))
       // a gentle hint to keep going, once the scroll has rested a while (longer on a highlight, to read it)
@@ -834,7 +846,7 @@ export function Grow() {
       const totStop = totalAt >= 0 ? pc.at[totalAt] + DWELL / 2 : NaN
       const whole = fin || (totalAt >= 0 && s.plant >= 1 && (s.p >= (s.wideWas ? wholeOut : wholeIn) || (!!s.glide && Math.abs(s.glide.to / H - totStop) < 0.01)))
       if (fin !== s.finWas) {
-        s.finWas = fin; setEnded(fin); if (fin) { s.finAt = now; setQuick(s.jumped > 0 ? 1 : s.wideWas ? 2 : 0) } else s.finOff = now
+        s.finWas = fin; setEnded(fin); if (fin) { s.finAt = now; setQuick(s.jumped > 0 ? 1 : s.wideWas ? (wide ? 1 : 2) : 0) } else s.finOff = now
         // (from the total to the name, the tree only settles into the finale's place)
         if (s.cam && whole && s.wideWas) s.tween = { from: { ...s.cam }, at: now, dur: 1.4, ease: easeSine }
       }
@@ -926,12 +938,14 @@ export function Grow() {
       // (held still while the camera pulls in from the whole tree)
       if (s.tween && !s.wideWas) { lx = 0; ly = 0 }
       if ((s.cam && (s.camW !== W || s.camH !== H)) || s.snapLean) { s.lean.x = lx; s.lean.y = ly; s.leanV.x = 0; s.leanV.y = 0; s.snapLean = false }
-      for (const ax of ['x', 'y'] as const) {
-        const want = ax === 'x' ? lx : ly, x = s.lean[ax], v = s.leanV[ax]
+      // (in steps of a sixtieth of a second at most: on a slow frame one big step would overshoot and shake)
+      for (let n = Math.ceil(dt * 60), k = 0; k < n; k++) for (const ax of ['x', 'y'] as const) {
+        const h = dt / n, want = ax === 'x' ? lx : ly, x = s.lean[ax], v = s.leanV[ax]
         const a = LEAN * LEAN * (want - x) - 2 * LEAN * v
-        const nv = Math.max(-LEAN_MAX, Math.min(LEAN_MAX, v + a * dt))
-        s.leanV[ax] = nv; s.lean[ax] = x + nv * dt
+        const nv = Math.max(-LEAN_MAX, Math.min(LEAN_MAX, v + a * h))
+        s.leanV[ax] = nv; s.lean[ax] = x + nv * h
       }
+      s.leanGap = Math.abs(lx - s.lean.x) + Math.abs(ly - s.lean.y)
       if (whole) { s.lean.x = 0; s.lean.y = 0; s.leanV.x = 0; s.leanV.y = 0 }
       target.x0 += s.lean.x; target.gy += s.lean.y
       if (!s.cam || s.camW !== W || s.camH !== H) { s.cam = { ...target }; s.camW = W; s.camH = H; s.tween = null }
@@ -1089,8 +1103,10 @@ export function Grow() {
     const h = (inRing && sa ? anchorTip(model, sa, s.t) : null) ?? hitTest(model, s.t, x, y, data.year, v.s, s.twig)
     showTip(h, e.clientX - r.left, e.clientY - r.top)
     if (inRing && h) { if (h.title.includes('arrives')) sfx.chirp(); if (h.title.startsWith('The golden')) sfx.fruit(); return }
+    // (nor are leaves shaken loose over the subject from a click by its ring)
+    const byRing = !!sa && !!s.sub && Math.hypot(e.clientX - r.left - s.sub.x, e.clientY - r.top - s.sub.y) < s.sub.r * 1.8
     // a tap on the tree shakes it, and a few leaves come loose
-    if (x > model.bounds.minX - 0.05 && x < model.bounds.maxX + 0.05 && y > 0 && y < model.bounds.maxY + 0.05) {
+    if (!byRing && x > model.bounds.minX - 0.05 && x < model.bounds.maxX + 0.05 && y > 0 && y < model.bounds.maxY + 0.05) {
       s.shook = 1; sfx.rustle()
       const near = model.leaves.filter((l) => l.t <= s.t).sort((a, b) => (a.x - x) ** 2 + (a.y - y) ** 2 - ((b.x - x) ** 2 + (b.y - y) ** 2)).slice(0, 7)
       for (const l of near) { const [px, py] = toPx(v, l.x, l.y); s.fx.leaf(px, py, `hsl(${l.hue}, 55%, ${l.light}%)`) }

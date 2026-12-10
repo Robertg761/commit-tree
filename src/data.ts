@@ -64,7 +64,8 @@ export const fmtHour = (h: number) => `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? 
 export const fmtNum = (n: number) => n.toLocaleString('en-US')
 export const fmtDate = (iso: string) => {
   const [y, m, d] = iso.split('-').map(Number)
-  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+  // (a date never breaks across two lines: "Oct" at the end of one and "4" at the start of the next)
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).replace(' ', '\u00a0')
 }
 
 /** One persona line from the real rhythm of the year. */
