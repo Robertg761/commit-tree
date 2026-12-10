@@ -16,6 +16,7 @@ export interface RawRepo {
   languages: Record<string, number>
   releases: RawRelease[]               // published this year
   listed: number                       // commits listed this year on the default branch, merges included
+  partial?: boolean                    // GitHub was still counting the people or hour stats: the tree grew without them
   recent: SlimCommit[]                 // the newest commits of the year (up to 300)
   earliest: SlimCommit[]               // the oldest page of the year
   bigDay: SlimCommit[]                 // every listed commit on the busiest day (up to 100)
@@ -40,6 +41,8 @@ type Fetch = typeof fetch
 interface Opts { token?: string; year?: number; fetchImpl?: Fetch; onStep?: (step: string) => void; now?: Date; signal?: AbortSignal }
 
 const cancelled = () => new RepoError('Stopped.', 'cancel')
+/** Stats GitHub has already finished counting, kept for a while: "Try again" after a long count asks only for what's missing. */
+const counted = new Map<string, { at: number; body: unknown }>()
 /** A pause that ends early (with a 'cancel' error) when the visitor walks away from the load. */
 const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((ok, no) => {
   if (signal?.aborted) return no(cancelled())
@@ -90,17 +93,19 @@ export async function fetchRepo(fullName: string, opts: Opts = {}): Promise<RawR
 
   /** The stats endpoints answer 202 while GitHub counts; ask again until it's ready. The hour-of-day and
    *  people stats are extras: after about ten seconds the tree grows without them rather than keep anyone waiting. */
-  let counting = false
+  let counting = false, partial = false
   async function stats<T>(path: string, optional = false): Promise<T> {
-    const tries = optional ? 5 : 8
+    const memo = counted.get(fullName.toLowerCase() + path)
+    if (memo && Date.now() - memo.at < 15 * 60_000) return memo.body as T
+    const tries = optional ? 4 : 8
     for (let i = 0; i < tries; i++) {
       const r = await call(path)
-      if (r.status !== 202) return (r.body ?? []) as T
+      if (r.status !== 202) { counted.set(fullName.toLowerCase() + path, { at: Date.now(), body: r.body ?? [] }); return (r.body ?? []) as T }
       // (the first visit to a repo makes GitHub count it from scratch: say so, so the wait makes sense)
       if (!counting) { counting = true; step('GitHub is counting this repo\'s commits for the first time (usually 10 to 30 seconds)') }
       if (i < tries - 1) await sleep(Math.min(6000, 1500 * 1.6 ** i), signal)
     }
-    if (optional) return [] as T
+    if (optional) { partial = true; return [] as T }
     throw new RepoError('GitHub is still counting this repo\'s commits. Give it a minute and plant it again.', 'stats')
   }
 
@@ -149,13 +154,21 @@ export async function fetchRepo(fullName: string, opts: Opts = {}): Promise<RawR
   return {
     fetchedAt: now.toISOString(), year, repo,
     activity: activity ?? [], punch: punch ?? [],
-    contributors: (contributors ?? []).filter((c) => c.author).map((c) => ({ login: c.author.login, type: c.author.type, weeks: c.weeks.filter((w: any) => w.w >= yearStart - 7 * 86400 && w.w < yearEnd).map((w: any) => ({ w: w.w, c: w.c })) })),
+    contributors: (contributors ?? []).filter((c) => c.author).map((c) => ({ login: c.author.login, type: c.author.type, weeks: slimWeeks(c.weeks, yearStart, yearEnd) })),
     languages,
     releases: (releases as any[]).filter((x) => !x.draft && (x.published_at ?? x.created_at)?.startsWith(String(year)))
       .map((x) => ({ tag: x.tag_name, name: x.name || x.tag_name, date: x.published_at ?? x.created_at, prerelease: x.prerelease })),
-    listed, recent: recent.map(slim), earliest: last.map(slim), bigDay,
+    listed, recent: recent.map(slim), earliest: last.map(slim), bigDay, ...(partial ? { partial: true } : {}),
   }
   }
+}
+
+/** A person's weeks, cut to this year so a big repo's history fits the cache, plus their very first week
+ *  if it came before: that is what says whether they are new here this year. */
+function slimWeeks(weeks: { w: number; c: number }[], from: number, to: number) {
+  const first = weeks.find((w) => w.c > 0)
+  const year = weeks.filter((w) => w.w >= from - 7 * 86400 && w.w < to).map((w) => ({ w: w.w, c: w.c }))
+  return first && first.w < from - 7 * 86400 ? [{ w: first.w, c: first.c }, ...year] : year
 }
 
 function slim(c: any): SlimCommit {
