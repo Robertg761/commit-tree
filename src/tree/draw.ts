@@ -6,7 +6,7 @@ import { FAM } from './model'
 import { drawBack, drawFront, drawGround, clamp01, hash, palette, mixc, rgb, sunOf, type SceneOpts } from './scene'
 import * as SP from './sprites'
 import { critterSpots, drawCritters, prepCritters } from './critters'
-import { birdSpots, birdsHere, drawBirds, drawFlowers, drawFruit, flowerSpots, fruitSpot, setBlooms } from './life'
+import { birdSpots, birdsHere, drawBirds, drawBirdsInAir, drawFlowers, drawFruit, flowerSpots, fruitSpot, setBlooms } from './life'
 import { settle, type Spot } from './room'
 import { barkLook, paintBark } from './bark'
 import { KEPT, KS, WR, WX, WY, keepWood, resetWood } from './wood'
@@ -239,6 +239,15 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   const pulling = !!nearSet && ratio < 0.993
   const cache = !still && visible >= 80 && (farA > 0.01 || pulling)
   const deepOn = !still && nearA > 0.01
+  // How fast the year is going by (days a second, eased). Racing through it (a fling, a glide, a fast
+  // scroll back), the deep of the crown is not repainted every few days for a picture no one can take
+  // in: the one it has, once it is well off the day (another season, scrolling back), thins away to
+  // the soft colour under it, and a fresh one fades in as the scroll slows.
+  if (!still && time > rateAt) dayRate += (Math.min(200, Math.abs(t - rateT) / (time - rateAt)) - dayRate) * Math.min(1, (time - rateAt) * 6)
+  const L2 = layers[2]
+  const deepOff = !!L2 && L2.m === m && dayRate > 12 && (t < L2.settled - 1 || Math.abs(t - L2.t) > 6)
+  if (!still && time > rateAt) deepVis = deepOff ? Math.max(0, deepVis - (time - rateAt) / 0.18) : Math.min(1, deepVis + (time - rateAt) / 0.35)
+  if (!still) { rateT = t; rateAt = time }
   // (the autumn's colour in twelve steps and the fall in five: each step repaints the cached crown,
   // and the deep of it fades from one to the next)
   const turnQ = m.style.autumn.length ? Math.round(12 * clamp01((st - 258) / 62)) : 0
@@ -258,9 +267,10 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     const L = layers[i]
     if (!on[i]) return 0
     if (!L || L.m !== m) return 2
-    // (a jump through the year, or well back before what it holds: it is another crown, and shown
-    // until its turn came it would be a hard-edged slab of the wrong season: at once)
-    if (Math.abs(t - L.t) > 20 || t < L.settled - 1) return 2
+    if (i === 2 && deepOff) return 0
+    // (a jump through the year: it is another crown, and shown until its turn came it would be a
+    // hard-edged slab of the wrong season: at once)
+    if (Math.abs(t - L.t) > 20) return 2
     if (L.k !== kWant[i]) return 1
     if (L.key !== key && time - L.when > 0.5) return 1
     // scrolled back: at once. Leaves ageing: within a few days of the year, but a fast scroll
@@ -325,6 +335,8 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   if (trunkR.length < NT) trunkR = new Float32Array(NT)
   const TR = trunkR
   const sapR = m.style.trunkR * (0.14 + 0.5 * m.sapling.size)
+  /** How much of a sapling it still is (1 on the first day, 0 once a few percent of the year has grown). */
+  const sap = 1 - smooth(Math.sqrt(all / Math.max(1, m.total) / 0.045))
   const zFork = m.trunkAt(m.end)
   {
     // (While the tree is climbing, its leader is the trunk of the years to come, and stout. As the
@@ -335,6 +347,12 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     // smooth the steps where limbs leave
     for (let pass = 0; pass < 3; pass++) for (let i = 1; i < NT - 1; i++) TR[i] = Math.max(TR[i + 1], (TR[i - 1] + TR[i] * 2 + TR[i + 1]) / 4)
     for (let i = 0; i < NT; i++) TR[i] *= trunk.taper[i]
+    // (and a sapling tapers all the way up, from a foot that holds it to the shoot at its tip: below its
+    // leading shoot it was as stout at the top as at the foot, a pole with a tuft on it)
+    if (sap > 0.001) {
+      const zt = Math.max(0.02, m.tipAt(t))
+      for (let i = 0; i < NT; i++) TR[i] *= 1 - sap * 0.68 * Math.pow(clamp01(trunk.ys[i] / zt), 0.8)
+    }
   }
   // Up close the wood is the picture. The trunk where the camera looks is always the same share of
   // the screen (thinner while the tree is a sapling); wood stouter than that is drawn a little less
@@ -351,11 +369,13 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     const TRe = Math.max(1e-5, TR[j] + (TR[j + 1] - TR[j]) * fe)
     // (and thinner as the climb nears the top of the tree, where the trunk is giving itself away into its limbs)
     const top = 0.54 + 0.46 * smooth((m.tipAt(m.end) - ye) / 0.45)
-    const Rpx = o.near!.trunk * (0.3 + 0.7 * smooth(Math.sqrt(all / m.total / 0.045))) * (0.4 + 0.6 * ease) * (m.limbs.length > 1 ? top : 1)
+    // (a sapling is slender: a stem, not a post)
+    const Rpx = o.near!.trunk * (0.3 + 0.7 * smooth(Math.sqrt(all / m.total / 0.045))) * (0.4 + 0.6 * ease) * (m.limbs.length > 1 ? top : 1) * (1 - 0.35 * sap)
     const lo = Math.pow(0.3, 0.75)
     girthOf = (r: number) => {
       const q = r / TRe, far = r * thick
-      const nr = Rpx * (q >= 1 ? Math.sqrt(q) : q >= 0.3 ? Math.pow(q, 0.75) : lo * Math.pow(q / 0.3, 1.15))
+      // (a sapling's own taper is kept: squeezed, its foot was hardly wider than its top)
+      const nr = Rpx * (q >= 1 ? Math.pow(q, 0.5 + 0.35 * sap) : q >= 0.3 ? Math.pow(q, 0.75) : lo * Math.pow(q / 0.3, 1.15))
       return far + (nr - far) * nearA
     }
     refPx += (Math.max(Rpx, o.near!.trunk * 0.5) - refPx) * nearA
@@ -765,7 +785,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     const air = mixc(pal.horizon, pal.top, 0.5).map((c) => Math.round(c / 8) * 8) as [number, number, number]
     if (leafy > 0) {
       // (in autumn it stays cool: dusk blue behind the turning leaves, so they and the wood stand out from it)
-      let c = mixc([26, 80, 72], [52, 64, 92], fallK)
+      let c = mixc([26, 80, 72], [54, 70, 92], fallK)
       // (lighter than the wood in front of it, and of the sky's own light: depth, not smoke)
       c = mixc(mixc(c, air, 0.24), [30, 28, 58], dim * 0.8)
       const cx = (v.x0 + W / 2) / 2, cy = H * 0.42, rad = Math.hypot(W, H) * 0.62, a = 0.46 * leafy * nearA * (1 - 0.4 * fallOf(m, st))
@@ -784,9 +804,12 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     // dark shapes in the sky, and the far view's crown already stands in for it)
     const deepA = smooth((nearA - 0.45) / 0.5) * smooth((visible - 25) / 110)
     // (and the far side of an autumn crown is hazed further, toward that blue: embers in the dusk, not a wall of red)
-    const haze = mixc(air, [44, 50, 82], fallK * 0.7).map((c) => Math.round(c / 8) * 8) as [number, number, number]
+    // (a blue-grey distance, not violet: over red and orange leaves violet reads as maroon)
+    const haze = mixc(air, [64, 76, 100], fallK * 0.6).map((c) => Math.round(c / 8) * 8) as [number, number, number]
     // (always drawn: its cut edges are feathered, and a repaint fades in over the last picture)
-    if (L && deepA > 0.01) { dg.globalAlpha = deepA; composite(dg, soften(L, rgb(haze), Math.round((0.2 + 0.4 * fallK) * 25) / 25, time), sway); dg.globalAlpha = 1 }
+    // (and while racing through the year it thins away: above)
+    const dA = deepA * deepVis * deepVis * (3 - 2 * deepVis)
+    if (L && dA > 0.01) { dg.globalAlpha = dA; composite(dg, soften(L, rgb(haze), Math.round((0.2 + 0.26 * fallK) * 25) / 25, time, deepVis < 0.1), sway); dg.globalAlpha = 1 }
     // the sun shines through the blur of the crown: where it is behind it, a bloom of its light (not a
     // dark blot with rays round it)
     const sun = sunOf(scene), sa = 0.34 * sun.a * leafy * nearA
@@ -858,7 +881,9 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   // (pulled back, the whole year's company is there)
   // (fewer once the leaves are down: a bare December crown with five creatures in it is a shelf of ornaments)
   const late = fallOf(m, st) > 0.5 ? 1 : 0
-  settle(spots, time, still, fewK > 0.5 ? { W, H, side: 14, foot, big: (wideView ? 4 : 3) - late, small: 1 } : undefined)
+  // (pulling back for the ending, the crown comes into view: what is there stays, and the rest of the
+  // year's company comes in as the caps let go; a bird sent off by a cap there flew a lap and came back)
+  settle(spots, time, still, fewK > 0.5 ? { W, H, side: 14, foot, big: (wideView ? 4 : 3) - late, small: 1 } : undefined, pulling)
   drawCritters(g, m, t, X, Y, cr, time, still, tintC, 'trunk', air, lx < 0, -1)
   paintWood(g, front, false)
 
@@ -889,9 +914,9 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   drawFlowers(g, m, t, X, Y, cr, still, tint, W, H, bloomAt ? (k) => bloomAt[k] === 2 : undefined)
   drawFruit(g, m, t, X, Y, cr, time, still, tint)
   drawCritters(g, m, t, X, Y, cr, time, still, tintC, 'front', air, lx < 0)
-  drawBirds(g, m, t, X, Y, cr, time, still, tint, W, H, lx < 0)
-  // the close view's air: shafts of sun, and the leaves nearest the eye
-  if (sprays) { drawShafts(g, sprays); drawNear(g, sprays) }
+  drawBirds(g, m, t, X, Y, cr, time, still, tint, W, H, lx < 0, !!sprays)
+  // the close view's air: shafts of sun, and the leaves nearest the eye (and over them, birds in the air)
+  if (sprays) { drawShafts(g, sprays); drawNear(g, sprays); drawBirdsInAir(g) }
   // (the golden fruit's light comes through whatever hangs in front of it)
   drawFruit(g, m, t, X, Y, cr, time, still, tint, true)
 
@@ -1012,6 +1037,8 @@ interface Layer {
 }
 const layers: (Layer | null)[] = [null, null, null, null, null]
 let frameNo = 0, lastFull = -99
+/** How fast the year went by at the last frames (days a second), and how much of the deep crown shows. */
+let dayRate = 0, rateT = 0, rateAt = -1, deepVis = 1
 
 /** A leaf takes a day and a half to open, less in a year of only a few days. */
 const popDurOf = (m: TreeModel) => Math.max(0.15, Math.min(1.5, (m.end - m.start) / 40))
@@ -1109,7 +1136,7 @@ function feather(out: CanvasRenderingContext2D, w: number, h: number, open: numb
   if (open & 8) side(0, h, 0, h - fy, 0, h - fy, w, fy)
   out.globalCompositeOperation = 'source-over'
 }
-function soften(L: Layer, haze = '', hazeA = 0, time = 0): Layer {
+function soften(L: Layer, haze = '', hazeA = 0, time = 0, fresh = false): Layer {
   if (!soft) return L
   const w = L.cw, h = L.ch, aw = Math.ceil(w / 2), ah = Math.ceil(h / 2), bw = Math.ceil(w / 4), bh = Math.ceil(h / 4)
   const fit = (c: HTMLCanvasElement, cw: number, ch: number) => {
@@ -1124,7 +1151,7 @@ function soften(L: Layer, haze = '', hazeA = 0, time = 0): Layer {
     // the last picture is kept to fade out from (its canvas swaps with the new one's)
     // (mid-fade, what is on screen is the mix: that is what the next fade starts from)
     const was = soft.now, c = soft.c
-    if (was && was.m === L.m) {
+    if (was && was.m === L.m && !fresh) {
       // (and from there it goes on at the pace it had, not from a standstill: scrolling, a repaint comes
       // every few frames, and a fade that eased in afresh each time would never get far from the
       // first picture: a slab of last season's crown held behind this one's for as long as the scroll)
