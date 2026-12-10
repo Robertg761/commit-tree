@@ -544,7 +544,12 @@ export function buildTree(data: YearData): TreeModel {
     const q = clamp01((progress(t) - L.pb) / Math.max(0.04, 1 - L.pb))
     return L.lam0 + (1 - L.lam0) * Math.pow(q, 0.75)
   }
-  leaves.forEach((l, i) => { l.t = Math.max(anchorT(leafAnchor[i]) + 0.4, leafDay[i]) })
+  // (the leaves that waited for their twig don't all open in the same moment: one after another over
+  // the next couple of days, so a shoot leafs out rather than a whole spray appearing at once)
+  leaves.forEach((l, i) => {
+    const ready = anchorT(leafAnchor[i]) + 0.4
+    l.t = leafDay[i] >= ready ? leafDay[i] : Math.max(ready, Math.min(end - 0.2, ready + 2.2 * (((Math.sin(i * 12.9898 + 4.1) * 43758.5453) % 1 + 1) % 1)))
+  })
 
   // light: each clump is lit on the sun's side of its own mass, and of the crown as a whole
   {

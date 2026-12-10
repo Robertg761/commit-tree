@@ -16,6 +16,9 @@ export interface Spot {
   rank: number; t: number
   /** blossoms: they give way to anything else, but not to each other */
   soft?: boolean
+  /** birds: they can fly off and come back elsewhere, so where one would clash with something that
+   *  can't, the bird gives way; and between two birds, the one already perched keeps its place */
+  fly?: boolean
 }
 
 /**
@@ -51,6 +54,8 @@ export const pinned = (key: object) => pins.has(key)
 export const pinNow = (key: object) => pinA.get(key) ?? 0
 /** A box on screen to keep clear in the close view (the words of a highlight), or null. */
 export function keepOut(box: Box | null) { keep = box }
+/** Is this circle clear of the box keepOut set (if any)? */
+export const clearOfKeep = (x: number, y: number, r: number) => !keep || !inBox(x, y, r, keep)
 /** Where this one was drawn in the last frame settled (CSS px, its middle and radius), if it was. */
 export const where = (key: object) => placed.get(key)
 
@@ -76,7 +81,8 @@ export function settle(spots: Spot[], time: number, still: boolean, frame?: Fram
   last = time
   out.clear(); placed.clear()
   const rankOf = (s: Spot) => (pins.has(s.key) ? 99 : s.rank)
-  spots.sort((a, b) => rankOf(b) - rankOf(a) || b.t - a.t)
+  const settled = (s: Spot) => ((alpha.get(s.key) ?? 0) > 0.5 ? 1 : 0)
+  spots.sort((a, b) => rankOf(b) - rankOf(a) || (a.fly ? 1 : 0) - (b.fly ? 1 : 0) || (a.fly && b.fly ? settled(b) - settled(a) : 0) || b.t - a.t)
   const kept: Spot[] = []
   let big = 0, small = 0, keeps = 0
   for (const s of spots) {

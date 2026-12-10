@@ -295,6 +295,8 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   const k = m.style.trunkR / Math.sqrt(m.total)
   const RMIN = 0.0016
   const base = new Float32Array(m.branches.length)
+  // per branch: the last point drawn of it, if it is cut short there up close (-1: drawn whole)
+  const cutAt = new Int16Array(m.branches.length).fill(-1)
   const bs = m.branches
   // the trunk carries everything that grows above each point of it, plus a share for its own leader
   const trunk = bs[0], NT = trunk.xs.length
@@ -390,6 +392,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     // (cut short like that, it is the stalk of the twig that grows on from its end: slender, narrowing all the way)
     // (a limb cut short so is the same: never a sawn-off stump in the air)
     const cut = b.kind >= 1 && n < b.xs.length
+    if (cut) cutAt[bi] = n - 1
     if (t < b.ts[0]) continue
     let end = 0
     while (end < n - 1 && b.ts[end + 1] <= t) end++
@@ -397,7 +400,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     if (end < n - 1) { const d = b.ts[end + 1] - b.ts[end]; fr = d > 0 ? clamp01((t - b.ts[end]) / d) : 1 }
     const growing = end < n - 1
     let cnt = 0
-    if (PX.length < n + 4) { PX = new Float32Array(n + 8); PY = new Float32Array(n + 8); PR = new Float32Array(n + 8); DL = new Float32Array(n + 8) }
+    if (PX.length < n + 8) { PX = new Float32Array(n + 12); PY = new Float32Array(n + 12); PR = new Float32Array(n + 12); DL = new Float32Array(n + 12) }
     const lb = b.limb >= 0 ? m.limbs[b.limb] : null, lk = lb ? lamNow[b.limb] : 1
     const ax = lb ? lb.ax : 0, ay = lb ? lb.ay : 0
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity
@@ -442,11 +445,13 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       const slim = Math.min(1, (total * (cut ? 0.06 : 0.085) + 1.5) / Math.max(0.01, PR[0]))
       // (cut short, it keeps half its width to the end, where the twig it carries takes over at about
       // that width: narrowing to a sliver first, then the twig, reads as a step, or a spear)
-      const Lp = (cut ? total * 0.7 : growing ? Math.min(total * 0.6, PR[0] * slim * 14) : Math.min(total * 0.3, PR[cnt - 1] * slim * 6)) + 1, low = cut ? 0.52 : growing ? (b.kind === 1 ? 0.44 : 0.32) : 0.34
+      const Lp = (cut ? total * 0.7 : growing ? Math.min(total * 0.6, PR[0] * slim * 14) : Math.min(total * 0.3, PR[cnt - 1] * slim * 6)) + 1, low = cut ? 0.58 : b.kind === 1 ? 0.46 : growing ? 0.32 : 0.34
       for (let i = 0; i < cnt; i++) PR[i] *= slim * (low + (1 - low) * Math.pow(clamp01(DL[i] / Lp), 0.75))
       // and it swells where it leaves the wood it grows from: a collar, not a stick pushed into a hole
       const pr = girthOf(b.parent === 0 ? TR[b.at] : base[b.parent] * bs[b.parent].taper[b.at])
-      const reach = pr * (b.parent === 0 ? 2.7 : 2.2), amt = b.parent === 0 ? 1 : cut ? 0.25 : 0.5
+      // (where the wood it grows from stops at it, it is that wood going on: no collar there, one tube)
+      const goesOn = b.parent > 0 && cutAt[b.parent] >= 0 && b.at >= cutAt[b.parent] - 1
+      const reach = pr * (b.parent === 0 ? 2.7 : 2.2), amt = b.parent === 0 ? 1 : goesOn ? 0 : cut ? 0.25 : 0.5
       for (let i = 0; i < cnt; i++) { const d = total - DL[i]; if (d > reach) break; const u = 1 - d / reach; PR[i] *= 1 + amt * u * u }
     }
     // it ends in a bud, not a cut: a growing one in a pointed bud, a finished one rounded off
@@ -455,7 +460,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       const dx = PX[cnt - 1] - PX[cnt - 2], dy = PY[cnt - 1] - PY[cnt - 2], l = Math.hypot(dx, dy) || 1, rt = PR[cnt - 1]
       // (only a shoot thick enough to hold a bud gets the pointed one: on a hair-thin twig, or the
       // stalk of a twig cut short up close, a point is a thorn)
-      const sharp = growing && !cut && b.kind <= 2 && rt > 1.6
+      const sharp = growing && !cut && b.kind === 2 && rt > 1.6
       if (sharp) {
         PX[cnt] = PX[cnt - 1] + (dx / l) * rt * 1.2; PY[cnt] = PY[cnt - 1] + (dy / l) * rt * 1.2; PR[cnt] = rt * 0.7; cnt++
         PX[cnt] = PX[cnt - 2] + (dx / l) * rt * 1.9; PY[cnt] = PY[cnt - 2] + (dy / l) * rt * 1.9; PR[cnt] = rt * 0.16; cnt++
@@ -473,6 +478,18 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     for (let i = 0; i < cnt; i++) if (PR[i] > maxR) maxR = PR[i]
     // (a thin twig gets its curve too: drawn in two straight pieces it bends like wire)
     const sub = Math.max(1, Math.min(maxR < 2 ? 4 : 6, Math.ceil(seg / 12)))
+    // and its foot is rounded too, inside the wood it grows from: where that wood stops at it, a
+    // flat-cut foot sticks out beside the other's end like a pipe fitting
+    // (thick wood is painted a branch at a time, the newest first, so there the end of the wood it
+    // grows from is painted over its foot anyway; its bark is laid along the model's points, so no extra points there)
+    const thick = maxR >= (quality >= 0.5 ? BARK_MIN + (1 - quality) * 3 : 15)
+    if (!thick && b.kind >= 1 && b.kind <= 3 && cnt >= 2) {
+      const dx = PX[1] - PX[0], dy = PY[1] - PY[0], l = Math.hypot(dx, dy) || 1, r0 = PR[0]
+      for (let i = cnt - 1; i >= 0; i--) { PX[i + 3] = PX[i]; PY[i + 3] = PY[i]; PR[i + 3] = PR[i] }
+      const sx = PX[3], sy = PY[3]
+      for (const [j, u, w] of [[0, 0.93, 0.34], [1, 0.75, 0.66], [2, 0.45, 0.89]]) { PX[j] = sx - (dx / l) * r0 * u; PY[j] = sy - (dy / l) * r0 * u; PR[j] = r0 * w }
+      cnt += 3
+    }
     cnt = refine(cnt, sub)
     if (b.kind === 0) {
       trunkTopX = PX[cnt - 1]; trunkTopY = PY[cnt - 1]
@@ -501,7 +518,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     }
     const w = isBack ? back : front
     // (on a machine that is falling behind, only the thickest limbs: the rest are flat tones)
-    if (maxR >= (quality >= 0.5 ? BARK_MIN + (1 - quality) * 3 : 15)) {
+    if (thick) {
       // A limb comes out from behind the wood it grows from (that wood is painted after it), swelling
       // into its collar as it nears it, and shaded where the two meet.
       const ki = KEPT.length

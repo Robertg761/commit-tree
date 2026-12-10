@@ -287,7 +287,11 @@ function singleAtlas(fam: number, form: Form, k: number) {
   const g = c.getContext('2d')!
   for (let s = 0; s < SHADES; s++) for (let v = 0; v < LEAF_VARIANTS; v++) {
     g.setTransform(k, 0, 0, k, v * Math.ceil(LEAF_CW * k), s * Math.ceil(LEAF_CH * k))
+    // (each leaf kept to its own cell, a pixel in from the edge: the round end of a stalk poking into
+    // the next cell comes out as a dark speck past the tip of the leaf beside it)
+    g.save(); g.beginPath(); g.rect(0.5, 0.5, LEAF_CW - 1.5, LEAF_CH - 1.5); g.clip()
     paintSingle(g, 0, 0, fam, s, v, form)
+    g.restore()
   }
   baseAtlas.set(key, c)
   return c
@@ -302,7 +306,9 @@ function capAtlas(form: Form, k: number) {
   const g = c.getContext('2d')!
   for (let v = 0; v < LEAF_VARIANTS; v++) {
     g.setTransform(k, 0, 0, k, v * Math.ceil(LEAF_CW * k), 0)
+    g.save(); g.beginPath(); g.rect(0.5, 0.5, LEAF_CW - 1.5, LEAF_CH - 1.5); g.clip()
     paintSingle(g, 0, 0, FAM.lime, 0, v, form, true)
+    g.restore()
   }
   baseAtlas.set(key, c)
   return c

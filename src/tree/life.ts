@@ -8,7 +8,7 @@ import type { TreeModel } from './model'
 import * as SP from './sprites'
 import { BIRD_BOX, BLOOMS, SET_BOX, SPRAY_BOX, coatOf, paintBird, paintFruit, paintSet, paintSpray, rng, soft } from './painters'
 import { seatOn } from './seat'
-import { pinNow, pinned, seen, type Spot } from './room'
+import { clearOfKeep, pinNow, pinned, seen, type Spot } from './room'
 
 /** The sizes things are painted at for detail 1: right for a clump radius of 120 px. */
 const R0 = 20, S0 = 104, F0 = 29
@@ -170,18 +170,19 @@ export function drawFlowers(g: CanvasRenderingContext2D, m: TreeModel, t: number
     const set = n < setOf.length ? setOf[n] : 0, left = n < goneOf.length ? 1 - goneOf[n] : 1
     if (left < 0.01) continue
     // (and it gives way where something that lives in the tree is: room.ts)
-    const al = shown * (fewNow > 0.5 ? seen(fl) : 1)
+    // (giving way, it closes up and only goes at the last: half see-through over the leaves it is a grey ghost)
+    const sv = fewNow > 0.5 ? seen(fl) : 1, al = shown * Math.min(1, sv * 3), gk = 0.3 + 0.7 * smooth(sv)
     if (al < 0.01) continue
     if (set > 0.01) {
       // what is left of it: the hips swell a little as the petals go, and when they go they shrink
       // away whole (see-through, over the leaves, they would read as grey smudges)
-      const k = grow * (r / R0) * (0.7 + 0.3 * set) * (0.25 + 0.75 * left)
+      const k = grow * gk * (r / R0) * (0.7 + 0.3 * set) * (0.25 + 0.75 * left)
       g.globalAlpha = Math.min(1, set * 2.5) * Math.min(1, left * 4) * al
       g.drawImage(A, SETX * K, (fl.s % 4) * SH * K, SETW * K, SETH * K, px - SET_BOX.l * R0 * k, py - SET_BOX.u * R0 * k, SETW * k, SETH * k)
       g.globalAlpha = 1
     }
     if (set > 0.99) continue
-    const k = grow * (r / R0) * (1 - 0.5 * set)
+    const k = grow * gk * (r / R0) * (1 - 0.5 * set)
     if (k * R0 < 0.5) continue
     // as it opens, a little warm light at its heart (not a disc around it)
     if (age < 1.2 && !still && set < 0.5) { const gr = r * 2.2; g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.32 * (1 - age / 1.2) * al; g.drawImage(glow, px - gr, py - r * 1.2 - gr, gr * 2, gr * 2); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1 }
@@ -237,15 +238,18 @@ export function drawFruit(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
   if (al < 0.01) return
   const K = detailFor(g, cr), a = atlasOf(m, K), A = SP.tinted(a.c, a.key, tint)
   const pulse = still ? 1 : 1 + 0.1 * Math.sin(time * 2.4), gr = r * 3.2 * pulse
-  if (through) { g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.34 * al; g.drawImage(SP.glow(), px - gr * 1.25, py - gr * 1.25, gr * 2.5, gr * 2.5); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 0.6 * al }
-  else { g.globalAlpha = 0.8 * al; g.drawImage(SP.glow(), px - gr, py - gr, gr * 2, gr * 2); g.globalAlpha = al }
+  // (its light is for its day and the days after: by a fortnight on it is a golden apple among the
+  // leaves, not the brightest thing in every picture until the year ends; unless the story is showing it)
+  const lit = Math.max(1 - 0.75 * smooth((t - f.t - 4) / 10), smooth(pinNow(f)))
+  if (through) { g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.34 * al * lit; g.drawImage(SP.glow(), px - gr * 1.25, py - gr * 1.25, gr * 2.5, gr * 2.5); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 0.6 * al * lit }
+  else { g.globalAlpha = 0.8 * al * lit; g.drawImage(SP.glow(), px - gr, py - gr, gr * 2, gr * 2); g.globalAlpha = al }
   // (its middle is where it hangs: the stalk rises from there to the wood)
   g.drawImage(A, FX * K, 0, FW * K, FH * K, px - 40 * k, py - (4 + F0 * 1.55) * k, FW * k, FH * k)
   g.globalAlpha = 1
   // a soft glint of light moving over its skin
   if (!still && through) {
     const gx = px + r * 0.35 * Math.cos(time * 0.9), gy = py - r * 0.4 - r * 0.12 * Math.sin(time * 0.7), gl = r * (0.5 + 0.12 * Math.sin(time * 3))
-    g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.5 * al
+    g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.5 * al * lit
     g.drawImage(SP.glow(), gx - gl, gy - gl, gl * 2, gl * 2)
     g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1
   }
@@ -287,7 +291,7 @@ export function birdsHere(m: TreeModel, t: number, keep = 0, k = 1) {
     if (gone[i] > 0.5) away.push(i)
   }
   // (as the rule lets go, the ones that left most recently come back first, up to that few)
-  if (k < 1 && keep > 0) {
+  if (k > 0 && k < 1 && keep > 0) {
     const back = Math.min(away.length, FAR_BIRDS - keep)
     away.reverse().forEach((i, r) => { if (r < back && k <= 0.9 - (0.8 * r) / Math.max(1, back - 1)) gone[i] = 0 })
   }
@@ -311,7 +315,7 @@ function perchAt(b: { x: number; y: number }, cr: number) {
 /** In view, clear of the edges and of the timeline at the foot (`foot` px), with room above for the bird. */
 const roomFor = (x: number, y: number, S: number, W: number, H: number, foot: number, loose = false) =>
   loose ? x > S * 0.75 && x < W - S * 0.75 && y > H * 0.06 + S * 0.7 && y < H - foot - S * 0.05 : x > S * 1.1 && x < W - S * 1.1 && y > H * 0.12 + S && y < H - foot - S * 0.35
-function findRoost(m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, S: number, cr: number, W: number, H: number, foot: number, dir: number) {
+function findRoost(m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, S: number, cr: number, W: number, H: number, foot: number, dir: number, spots: Spot[]) {
   const L = m.leaves, goalX = W * (0.5 - 0.14 * dir), goalY = H * 0.42
   let best: { x: number; y: number } | null = null, bd = Infinity, tries = 0
   for (let i = L.length - 1; i >= 0 && tries < 260; i--) {
@@ -326,6 +330,10 @@ function findRoost(m: TreeModel, t: number, X: (x: number, y: number) => number,
     if (!roomFor(px, py, S, W, H, foot)) continue
     const seat = birdSeat(px, py, S, cr)
     if (!seat || !roomFor(seat.x, seat.y, S, W, H, foot)) continue
+    // (and not onto anyone else's place, nor under the words the story is showing)
+    const bx = seat.x, by = seat.y - S * 0.5
+    if (!clearOfKeep(bx, by, S * 0.7)) continue
+    if (spots.some((o) => !o.soft && (o.x - bx) ** 2 + (o.y - by) ** 2 < ((o.r + S * 0.6) * 1.5) ** 2)) continue
     const d = (seat.x - goalX) ** 2 + (seat.y - goalY) ** 2
     if (d < bd) { bd = d; best = { x: seat.x, y: seat.y } }
   }
@@ -335,6 +343,7 @@ function findRoost(m: TreeModel, t: number, X: (x: number, y: number) => number,
   return { x: (best.x - X(0, y)) / U, y }
 }
 
+let wants = new Uint8Array(0)
 /** Up close, birds with no wood near enough to stand on (they are not here today: never on a twig, a blossom or air). */
 const perchless = new Set<object>()
 /** Birds on their way off to find other wood: they keep going until they are gone, then come back to it. */
@@ -357,14 +366,14 @@ export function birdSpots(m: TreeModel, t: number, X: (x: number, y: number) => 
       // its wood is behind the camera now, or too near an edge: once it has flown off, it comes back
       // to wood in view (up close it is never on a twig, a blossom or air)
       if (here) departing.add(b)
-      const r = here ? null : findRoost(m, t, X, Y, S, cr, W, H, foot, b.flip ? -1 : 1)
+      const r = here ? null : findRoost(m, t, X, Y, S, cr, W, H, foot, b.flip ? -1 : 1, spots)
       if (!r) { perchless.add(b); return }
       roost.set(b, r)
       p = perchAt(b, cr); tx = X(p.x, p.y); ty = Y(p.y); seat = birdSeat(tx, ty, S, cr)
     }
     if (seat) { tx = seat.x; ty = seat.y } else if (close) { perchless.add(b); return }
     const dir = b.flip ? -1 : 1
-    spots.push({ key: b, x: tx - 0.12 * dir * S, y: ty - S * 0.5, r: S * 0.6, x2: tx - 0.62 * dir * S, y2: ty - S * 0.28, r2: S * 0.3, rank: 3, t: b.t })
+    spots.push({ key: b, x: tx - 0.12 * dir * S, y: ty - S * 0.5, r: S * 0.6, x2: tx - 0.62 * dir * S, y2: ty - S * 0.28, r2: S * 0.3, rank: 3, t: b.t, fly: true })
   })
 }
 
@@ -384,11 +393,16 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
   let a: Atlas | null = null, A: SP.Sprite | null = null
   // (one at a time: a bird that is coming waits until the one that is going is well away, so two
   // never cross in the air or pass through each other)
+  // here, unless the rule has sent it on or it would land on top of something (room.ts)
+  if (wants.length < m.birds.length) wants = new Uint8Array(m.birds.length)
   let busy = false
-  if (dt !== Infinity) for (let n = 0; n < m.birds.length; n++) if (leaving[n] && landed[n] > 0.35) busy = true
   m.birds.forEach((b, n) => {
-    // here, unless the rule has sent it on or it would land on top of something (room.ts)
-    let want = t >= b.t && gone[n] <= 0.5 && seen(b) > 0.5 && !perchless.has(b) && !departing.has(b) ? 1 : 0
+    wants[n] = t >= b.t && gone[n] <= 0.5 && seen(b) > 0.5 && !perchless.has(b) && !departing.has(b) ? 1 : 0
+    // (one about to go, or going and not yet well away)
+    if (dt !== Infinity && !wants[n] && landed[n] > 0.35) busy = true
+  })
+  m.birds.forEach((b, n) => {
+    let want = wants[n]
     if (want && busy && landed[n] >= 0 && landed[n] <= 0.002 && !pinned(b)) want = 0
     if (landed[n] < 0 || dt === Infinity) landed[n] = want
     else if (want > landed[n]) { landed[n] = Math.min(1, landed[n] + dt / FLIGHT); leaving[n] = 0 }
