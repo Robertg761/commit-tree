@@ -233,7 +233,8 @@ export function paintBark(g: CanvasRenderingContext2D, m: TreeModel, bi: number,
 
   // plates: long soft streaks of warmer and cooler bark
   // (they and the grain are the first to go on a machine that is falling behind)
-  const fine = K.quality >= 0.5 ? 2 : 0
+  // (a birch's white bark has no long streaks or grain: its marks are across it, below)
+  const fine = K.quality >= 0.5 && K.marks !== 'birch' ? 2 : 0
   for (let tone = 0; tone < fine; tone++) {
     let any = false
     for (let k = 0; k < M.np; k++) {
