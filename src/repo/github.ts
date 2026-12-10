@@ -21,7 +21,7 @@ export interface RawRepo {
   bigDay: SlimCommit[]                 // every listed commit on the busiest day (up to 100)
 }
 
-export type RepoErrorKind = 'notfound' | 'ratelimit' | 'empty' | 'stats' | 'network' | 'input'
+export type RepoErrorKind = 'notfound' | 'ratelimit' | 'empty' | 'stats' | 'network' | 'input' | 'cancel'
 export class RepoError extends Error {
   kind: RepoErrorKind
   resetAt?: number
@@ -36,44 +36,63 @@ export function parseRepo(input: string): string | null {
 }
 
 type Fetch = typeof fetch
-interface Opts { token?: string; year?: number; fetchImpl?: Fetch; onStep?: (step: string) => void; now?: Date }
+interface Opts { token?: string; year?: number; fetchImpl?: Fetch; onStep?: (step: string) => void; now?: Date; signal?: AbortSignal }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const cancelled = () => new RepoError('Stopped.', 'cancel')
+/** A pause that ends early (with a 'cancel' error) when the visitor walks away from the load. */
+const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((ok, no) => {
+  if (signal?.aborted) return no(cancelled())
+  const id = setTimeout(() => { signal?.removeEventListener('abort', stop); ok() }, ms)
+  const stop = () => { clearTimeout(id); no(cancelled()) }
+  signal?.addEventListener('abort', stop, { once: true })
+})
 
 export async function fetchRepo(fullName: string, opts: Opts = {}): Promise<RawRepo> {
   const f = opts.fetchImpl ?? fetch.bind(globalThis)
   const now = opts.now ?? new Date()
   const year = opts.year ?? now.getUTCFullYear()
   const step = opts.onStep ?? (() => {})
+  const signal = opts.signal
   const base = `https://api.github.com/repos/${fullName}`
   // only simple headers without a token, so the browser sends no CORS preflight
   const headers: Record<string, string> = { Accept: 'application/vnd.github+json' }
   if (opts.token) headers.Authorization = `Bearer ${opts.token}`
 
   async function call(path: string): Promise<{ status: number; body: any; link: string | null }> {
+    if (signal?.aborted) throw cancelled()
     let res: Response
-    try { res = await f(base + path, { headers }) } catch { throw new RepoError('Could not reach GitHub. Check your connection and try again.', 'network') }
+    try { res = await f(base + path, { headers, signal }) } catch { throw signal?.aborted ? cancelled() : new RepoError('Couldn\'t reach GitHub. Check your connection and try again.', 'network') }
     const remaining = res.headers.get('x-ratelimit-remaining')
-    if ((res.status === 403 || res.status === 429) && (remaining === '0' || res.headers.has('retry-after'))) {
-      const reset = Number(res.headers.get('x-ratelimit-reset')) * 1000 || Date.now() + 60_000
-      throw new RepoError('GitHub\'s free limit for this network is used up.', 'ratelimit', reset)
+    if (res.status === 403 || res.status === 429) {
+      // the hourly limit says so in its headers; the "secondary" limit (too many calls at once) only in its message
+      const msg = await res.clone().json().then((b) => String(b?.message ?? ''), () => '')
+      if (remaining === '0' || res.headers.has('retry-after') || /rate limit/i.test(msg) || res.status === 429) {
+        const wait = Number(res.headers.get('retry-after'))
+        const reset = Number(res.headers.get('x-ratelimit-reset')) * 1000 || (wait ? Date.now() + wait * 1000 : 0) || undefined
+        throw new RepoError('GitHub\'s free limit (a few repos an hour) is used up for now.', 'ratelimit', reset)
+      }
+      if (/blocked|disabled|access/i.test(msg)) throw new RepoError(`GitHub won't share ${fullName} right now (${msg.replace(/\.$/, '')}).`, 'notfound')
     }
-    if (res.status === 404) throw new RepoError(`Couldn't find ${fullName}. It may be private, renamed, or spelled differently.`, 'notfound')
-    if (res.status === 409) throw new RepoError(`${fullName} is empty: there are no commits to play.`, 'empty')
-    if (res.status === 401) throw new RepoError('GitHub refused that token. Clear it or paste a new one.', 'input')
+    if (res.status === 404 || res.status === 451) throw new RepoError(`Couldn't find ${fullName}. It may be private, renamed, or spelled differently.`, 'notfound')
+    if (res.status === 409) throw new RepoError(`${fullName} is empty: there are no commits to grow from yet.`, 'empty')
+    if (res.status === 401) throw new RepoError('GitHub didn\'t accept that token. Clear it or paste a new one.', 'input')
     if (res.status === 202) return { status: 202, body: null, link: null }
+    if (res.status >= 500) throw new RepoError('GitHub is having a moment. Try again in a minute.', 'network')
     if (!res.ok) throw new RepoError(`GitHub answered ${res.status} for ${path || 'the repo'}.`, 'network')
     return { status: res.status, body: await res.json(), link: res.headers.get('link') }
   }
 
   /** The stats endpoints answer 202 while GitHub counts; ask again until it's ready. */
+  let counting = false
   async function stats<T>(path: string): Promise<T> {
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 8; i++) {
       const r = await call(path)
       if (r.status !== 202) return (r.body ?? []) as T
-      await sleep(Math.min(6000, 1200 * 1.5 ** i))
+      // (the first visit to a repo makes GitHub count it from scratch: say so, so the wait makes sense)
+      if (!counting) { counting = true; step('GitHub is counting this repo\'s commits for the first time') }
+      await sleep(Math.min(6000, 1200 * 1.5 ** i), signal)
     }
-    throw new RepoError('GitHub is still counting this repo\'s commits. Give it a minute and try again.', 'stats')
+    throw new RepoError('GitHub is still counting this repo\'s commits. Give it a minute and plant it again.', 'stats')
   }
 
   step('Finding the repo')
