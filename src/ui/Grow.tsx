@@ -58,6 +58,11 @@ function settleTo(stops: number[], p: number, dir: number): number | null {
   if (Math.abs(d) <= NUDGE) return Math.abs(d) > 0.004 ? stops[k] : null
   return dir >= 0 ? stops.find((x) => x > p + 0.004) ?? null : [...stops].reverse().find((x) => x < p - 0.004) ?? null
 }
+/** At the finale, a step on (a tap, Space, the wheel) has nowhere to go: the share button bobs to say where next. */
+function pokeCta() {
+  const b = [...document.querySelectorAll<HTMLElement>('.hl.fin .hl-cta')].find((x) => x.offsetParent)
+  b?.animate([{ transform: 'none' }, { transform: 'translateY(-5px) scale(1.05)', boxShadow: '0 0 0 7px rgba(255, 214, 120, .32)' }, { transform: 'none' }], { duration: 560, easing: 'cubic-bezier(.3, .7, .3, 1)' })
+}
 /** Where a month on the bar goes: the first highlight in it, else the month itself (a click always lands in the month
     it names; the next step goes on to the next moment). */
 function monthTo(at: number[], p: number, p2: number) {
@@ -244,7 +249,7 @@ export function Grow() {
   const fogbank = useRef<HTMLDivElement>(null)
   const barFill = useRef<HTMLElement>(null)
   const barSeed = useRef<HTMLElement>(null)
-  const st = useRef({ t: model.start, p: 0, target: 0, plant: 0, view: null as View | null, cam: null as View | null, camW: 0, camH: 0, tween: null as { from: View; at: number; dur: number; ease: (u: number) => number } | null, glide: null as Glide | null, dir: 1, hold: 0, lowWait: false, sub: null as { x: number; y: number; r: number } | null, text: null as { x0: number; y0: number; x1: number; y1: number } | null, finAt: 0, lastDay: -1, endAt: 0, quietWas: 0, gust: 0, lastT: model.start, fx: new Fx(), shook: 0, finWas: false, v: 0, twig: 0, act: -1, lean: { x: 0, y: 0 }, halo: 0, keep: { x0: 0, x1: 0, y0: 0, y1: 0 }, leave: null as { i: number; at: number; dir: number } | null, vis: 0, tap: null as { x: number; y: number; at: number } | null, holdQ: 1, holdSky: 1, wideWas: false, resumed: false, pv: 0, catch: null as { p: number; until: number } | null, restAt: 0, lastInput: 0, wxs: { ...CLEAR } as Weather, wxv: { quiet: 0, snow: 0, rain: 0, dry: 0, fog: 0, cold: 0, bow: 0 }, finSky: 0, seedFrom: null as { x: number; y: number } | null, bornAt: 0, baseX: null as number | null, queued: 0, glideX: null as { from: number; to: number } | null, jumped: 0, dissolveAt: 0, touching: false, finOff: 0, going: null as number | null, clampTop: -1, ringA: 0, subWas: null as { x: number; y: number } | null, still: 0, leanV: { x: 0, y: 0 }, wheelAt: 0, wheelGap: 30, firstAt: 0, unveilWait: false, hurry: false, lastTap: 0, hoverAt: 0 })
+  const st = useRef({ t: model.start, p: 0, target: 0, plant: 0, view: null as View | null, cam: null as View | null, camW: 0, camH: 0, tween: null as { from: View; at: number; dur: number; ease: (u: number) => number } | null, glide: null as Glide | null, dir: 1, hold: 0, lowWait: false, sub: null as { x: number; y: number; r: number } | null, text: null as { x0: number; y0: number; x1: number; y1: number } | null, finAt: 0, lastDay: -1, endAt: 0, quietWas: 0, gust: 0, lastT: model.start, fx: new Fx(), shook: 0, finWas: false, v: 0, twig: 0, act: -1, lean: { x: 0, y: 0 }, halo: 0, keep: { x0: 0, x1: 0, y0: 0, y1: 0 }, leave: null as { i: number; at: number; dir: number } | null, vis: 0, tap: null as { x: number; y: number; at: number } | null, holdQ: 1, holdSky: 1, wideWas: false, resumed: false, pv: 0, catch: null as { p: number; until: number } | null, restAt: 0, lastInput: 0, wxs: { ...CLEAR } as Weather, wxv: { quiet: 0, snow: 0, rain: 0, dry: 0, fog: 0, cold: 0, bow: 0 }, finSky: 0, seedFrom: null as { x: number; y: number } | null, bornAt: 0, baseX: null as number | null, queued: 0, glideX: null as { from: number; to: number } | null, jumped: 0, dissolveAt: 0, touching: false, finOff: 0, going: null as number | null, clampTop: -1, ringA: 0, subWas: null as { x: number; y: number } | null, still: 0, leanV: { x: 0, y: 0 }, wheelAt: 0, wheelGap: 30, firstAt: 0, unveilWait: false, hurry: false, lastTap: 0, hoverAt: 0, openBand: null as { y0: number; y1: number } | null })
   // (where to open: a link with &at=N or &at=end, or back from the share card at the finale)
   const [resume] = useState<number | 'end' | null>(() => {
     const r = useGame.getState().resume
@@ -524,7 +529,7 @@ export function Grow() {
       const back = ['ArrowUp', 'ArrowLeft', 'PageUp'].includes(e.key) || (e.key === ' ' && e.shiftKey)
       const to = fwd ? stops.find((m) => m > p + 0.04) ?? null : back ? [...stops].reverse().find((m) => m < p - 0.04) ?? null
         : e.key === 'Home' ? 0 : e.key === 'End' ? pc.length : null
-      if (to === null) return
+      if (to === null) { if (fwd && s.finWas && !tgt?.closest?.('button')) { e.preventDefault(); pokeCta() } return }
       e.preventDefault()
       s.lastInput = performance.now(); s.catch = null
       if (e.repeat && s.glide) return // (holding a key steps once per glide, not a crawl and then a fling)
@@ -539,6 +544,7 @@ export function Grow() {
       const to = dir > 0 ? stops.find((m) => m > p + 0.04) : [...stops].reverse().find((m) => m < p - 0.04)
       s.lastInput = performance.now(); s.catch = null
       if (to !== undefined) glideTo(to, false)
+      else if (dir > 0 && s.finWas) pokeCta()
     }
     return () => {
       clearTimeout(idle); ro.disconnect()
@@ -753,6 +759,23 @@ export function Grow() {
       // (while the seed is planted the ground is in view, where it was on the start screen; the camera rises with the sprout)
       const lowGy = H * (W < 600 && H < 760 ? 0.885 : 0.84)
       if (!fin && !whole && s.plant < 1 && target.gy > lowGy) target.gy = lowGy + (target.gy - lowGy) * smooth(0.4, 1, s.plant)
+      // (on a phone the opening's words sit above and below the sapling: once it has sprouted, it is lifted so its top
+      // stands in the clear band between them, not behind the key and the button)
+      if (!wide && !fin && !whole) {
+        const ok = (1 - smooth(0.04, 0.3, s.p)) * smooth(0.55, 1, s.plant)
+        if (ok > 0.001) {
+          if (!s.openBand || (now | 0) % 400 < 20) {
+            const a = stg.querySelector('.hl.open.top')?.getBoundingClientRect(), b = stg.querySelector('.hl.open.bot')?.getBoundingClientRect(), r0 = stg.getBoundingClientRect()
+            s.openBand = a && b && b.height ? { y0: a.bottom - r0.top, y1: b.top - r0.top } : null
+          }
+          const band = s.openBand
+          if (band && band.y1 - band.y0 > 80) {
+            // (the sapling's tip, as drawn: its height scaled by how grown the tree is)
+            const topY = target.gy - model.tipAt(tc) * model.scale(tc) * target.s, want = band.y0 + (band.y1 - band.y0) * 0.2
+            target.gy -= Math.max(0, Math.min(H * 0.5, topY - want)) * ok
+          }
+        }
+      }
       // (and it follows the newest growth across gently: climbView's x hops from branch to branch)
       if (fin || whole || s.tween || s.plant < 1 || s.baseX === null || s.camW !== W) { s.baseX = target.x0; s.glideX = null }
       else if (s.glide && !s.glide.jump) {
@@ -912,7 +935,7 @@ export function Grow() {
       if (e.type !== 'pointerup') return
       const tp = s.tap; s.tap = null
       if (!tp || Math.hypot(e.clientX - tp.x, e.clientY - tp.y) > 10 || performance.now() - tp.at > 600) return
-      if (ended) return
+      if (ended) { pokeCta(); return }
       // (while the seed is being planted, a tap hurries it along; the opening's words come first)
       if (s.plant < 1) { s.hurry = true; return }
       // (a quick double tap, a habit on phones, is one step, not two)
