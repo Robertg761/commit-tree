@@ -704,16 +704,16 @@ export function buildTree(data: YearData): TreeModel {
   if (live.length > 2 && st.droop < 0.6 && !E) {
     const zv = Math.min(zLimb(live.length - 2) + clumpR * 0.6, st.cy - st.ry * 0.1), lastU = units[units.length - 1], src = leafOf[lastU.week]
     let q = 0
-    for (let z = zv; z < zEnd + clumpR * 0.4 && src.length; z += clumpR * 0.7, q++) {
+    for (let z = zv; z < zEnd + clumpR * 0.4 && src.length; z += clumpR * 0.55, q++) {
       const ai = Math.max(1, Math.min(NT - 1, Math.round((Math.min(z, zEnd) / zTop) * (NT - 1))))
       const tl = leaves[src[q % src.length]]
       for (const sd of [-1, 1]) {
-        if (rand() < 0.15) continue
+        if (rand() < 0.08) continue
         // (close over the trunk itself: a clump either side of it with the bark showing between is a pole still)
         const x = trunkX(Math.min(z, zEnd)) + sd * clumpR * (0.08 + 0.4 * rand()), y = z + (rand() - 0.5) * clumpR * 0.6
         veil.add(leaves.length)
         leafAnchor.push({ b: 0, i: ai }); leafDay.push(Math.max(branches[0].ts[ai], leafDay[src[q % src.length]]) + 0.4)
-        leaves.push({ ...tl, x, y, bx: x, by: y, r: clumpR * (0.85 + 0.3 * rand()), a: rand() * Math.PI * 2, d: 0.35 + 0.4 * rand(), h1: rand(), h2: rand(), v: Math.floor(rand() * 4), limb: -1, ab: 0, ai })
+        leaves.push({ ...tl, x, y, bx: x, by: y, r: clumpR * (1.05 + 0.3 * rand()), a: rand() * Math.PI * 2, d: 0.35 + 0.4 * rand(), h1: rand(), h2: rand(), v: Math.floor(rand() * 4), limb: -1, ab: 0, ai })
         leafOf[lastU.week].push(leaves.length - 1)
       }
     }
@@ -927,6 +927,7 @@ export function buildTree(data: YearData): TreeModel {
       // (a conifer's clearing is only in its near sprays: the dark inside of the cone stays behind the creature)
       if (l.d < (st.kind === 'evergreen' ? 0 : -0.3)) continue
       // (the trunk's veil opens only right round the creature: a wider hole there is a bare pole)
+      // (and not at all for what hangs or sits out on a limb: a swing or a nest is no reason to bare the trunk)
       const k = l.limb === -1 ? 0.55 : 1
       // (and in a conifer, round what sits on a bough only above that bough: its sprays stay under
       // it, and the tier isn't cut through to the dark inside of the cone)
@@ -934,7 +935,7 @@ export function buildTree(data: YearData): TreeModel {
       // (a willow's strands hang from above it: those stay, or the dome has a slot cut down to it; willow.ts parts them)
       // (a conifer's sprays are broad: one whose centre is past the clearing can still cover it)
       for (const [hx, hy, hr, sit] of holes) {
-        const rr = ev ? hr * (sit ? 0.85 : 1) + l.r * 0.5 : hr * k
+        const rr = ev ? hr * (sit ? 0.85 : 1) + l.r * 0.5 : hr * (l.limb === -1 && sit ? 0 : k)
         if ((l.bx - hx) ** 2 + (l.by - hy) ** 2 < rr * rr && !(ev && sit && l.by < hy - hr * 0.25) && !(st.kind === 'willow' && l.by > hy - hr * 0.2)) { l.t = Infinity; break }
       }
     }
