@@ -11,13 +11,13 @@ export interface Seat { x: number; y: number; /** the slope of the branch there,
  * its underside), if there is one within `reach` px and it isn't too steep to sit on. Null
  * otherwise: on a thin twig, or against the trunk, things stay where the model has them.
  */
-export function seatOn(x: number, y: number, reach: number, under = false): Seat | null {
+export function seatOn(x: number, y: number, reach: number, under = false, steep = 1.05): Seat | null {
   const w = woodAt(x, y, reach)
   if (!w) return null
   let a = w.a
   if (Math.cos(a) < 0) a += Math.PI
   a = Math.atan2(Math.sin(a), Math.cos(a))
-  if (Math.abs(a) > 1.05) return null
+  if (Math.abs(a) > steep) return null
   // (the side of the branch that faces up, on a screen where y runs down)
   const k = (under ? -0.86 : 0.86) * w.r
   return { x: w.x + Math.sin(a) * k, y: w.y - Math.cos(a) * k, a, r: w.r }

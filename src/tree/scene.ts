@@ -140,8 +140,9 @@ export function drawBack(g: CanvasRenderingContext2D, o: SceneOpts) {
   glow.addColorStop(0, rgb(sunC, Math.min(1, (0.55 + 0.25 * (1 - low)) * glare))); glow.addColorStop(0.25, rgb(sunC, (0.18 + 0.08 * (1 - low)) * glare)); glow.addColorStop(1, rgb(sunC, 0))
   g.fillStyle = glow; g.fillRect(0, 0, W, H)
   // rays of light, turning slowly
-  const rayA = (1 - over) * (0.06 + 0.06 * low) * (1 + wx.dry * 0.8) * (1 - night)
-  if (rayA > 0.01) {
+  // (only a low sun throws rays: overhead, thin spokes round a glow read as a lens sparkle)
+  const rayA = (1 - over) * (0.06 + 0.06 * low) * (1 + wx.dry * 0.8) * (1 - night) * (0.25 + 0.75 * clamp01((low - 0.2) / 0.4))
+  if (rayA > 0.018) {
     g.save(); g.globalCompositeOperation = 'lighter'
     const L = H * 1.3, ray = g.createRadialGradient(sx, sy, 0, sx, sy, L)
     ray.addColorStop(0, rgb(sunC, rayA)); ray.addColorStop(0.35, rgb(sunC, rayA * 0.45)); ray.addColorStop(1, rgb(sunC, 0))
@@ -149,8 +150,8 @@ export function drawBack(g: CanvasRenderingContext2D, o: SceneOpts) {
     for (let i = 0; i < 9; i++) {
       const a = (i / 9) * Math.PI * 2 + (o.still ? 0 : time * 0.03) + hash(i + 70)
       const w = 0.05 + hash(i + 71) * 0.08, s0 = 0.6 + hash(i + 72) * 0.6
-      // (each ray three wedges, one inside the next, so its edges are soft light, not a cut-out)
-      for (const [f, k] of [[1, 0.3], [0.62, 0.35], [0.3, 0.35]]) {
+      // (each ray two wedges, one inside the other, so its edges are soft light, not a cut-out)
+      for (const [f, k] of [[1, 0.42], [0.5, 0.58]]) {
         g.globalAlpha = s0 * k
         g.beginPath(); g.moveTo(sx, sy); g.arc(sx, sy, L, a - w * f, a + w * f); g.closePath(); g.fill()
       }
@@ -167,9 +168,13 @@ export function drawBack(g: CanvasRenderingContext2D, o: SceneOpts) {
     bl.addColorStop(0, rgb(sunC, 0.42 * discA)); bl.addColorStop(1, rgb(sunC, 0))
     g.fillStyle = bl; g.fillRect(sx - r * 4, sy - r * 4, r * 8, r * 8)
     g.restore()
+    // (added light, not paint over the sky: so the disc is always the brightest thing there, and as it
+    // fades into the night it dims, rather than turning to a see-through coin with a ring)
     const dc = g.createRadialGradient(sx, sy, 0, sx, sy, r)
-    dc.addColorStop(0, rgb(mixc(sunC, [255, 252, 238], 0.75), discA)); dc.addColorStop(0.7, rgb(mixc(sunC, [255, 246, 222], 0.4), discA)); dc.addColorStop(0.9, rgb(sunC, discA * 0.9)); dc.addColorStop(1, rgb(sunC, 0))
+    dc.addColorStop(0, rgb(mixc(sunC, [255, 252, 238], 0.8), discA)); dc.addColorStop(0.6, rgb(mixc(sunC, [255, 246, 222], 0.45), discA * 0.9)); dc.addColorStop(0.85, rgb(sunC, discA * 0.55)); dc.addColorStop(1, rgb(sunC, 0))
+    g.save(); g.globalCompositeOperation = 'lighter'
     g.fillStyle = dc; g.beginPath(); g.arc(sx, sy, r, 0, Math.PI * 2); g.fill()
+    g.restore()
   }
   // the moon comes up as the year ends
   const moonA = clamp01((t - 335) / 25)

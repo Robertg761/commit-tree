@@ -173,10 +173,13 @@ export function drawFlowers(g: CanvasRenderingContext2D, m: TreeModel, t: number
     // (giving way, it closes up and only goes at the last: half see-through over the leaves it is a grey ghost)
     const sv = fewNow > 0.5 ? seen(fl) : 1, al = shown * Math.min(1, sv * 3), gk = 0.3 + 0.7 * smooth(sv)
     if (al < 0.01) continue
-    if (set > 0.01) {
+    // (and once the leaves are falling the hips go with them: on a bare twig, or where the twig of
+    // leaves they hung by has dropped, they would hang in the air)
+    const hipK = 1 - smooth((bareNow - 0.12) / 0.3)
+    if (set > 0.01 && hipK > 0.04) {
       // what is left of it: the hips swell a little as the petals go, and when they go they shrink
       // away whole (see-through, over the leaves, they would read as grey smudges)
-      const k = grow * gk * (r / R0) * (0.7 + 0.3 * set) * (0.25 + 0.75 * left)
+      const k = grow * gk * hipK * (r / R0) * (0.7 + 0.3 * set) * (0.25 + 0.75 * left)
       g.globalAlpha = Math.min(1, set * 2.5) * Math.min(1, left * 4) * al
       g.drawImage(A, SETX * K, (fl.s % 4) * SH * K, SETW * K, SETH * K, px - SET_BOX.l * R0 * k, py - SET_BOX.u * R0 * k, SETW * k, SETH * k)
       g.globalAlpha = 1
@@ -318,16 +321,25 @@ const roomFor = (x: number, y: number, S: number, W: number, H: number, foot: nu
 function findRoost(m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, S: number, cr: number, W: number, H: number, foot: number, dir: number, spots: Spot[]) {
   const L = m.leaves, goalX = W * (0.5 - 0.14 * dir), goalY = H * 0.42
   let best: { x: number; y: number } | null = null, bd = Infinity, tries = 0
+  // (many leaves grow from the same point of the same branch: each place is tried once; and the cheap
+  // tests first, since finding the wood under a place means searching all the wood on screen)
+  tried.clear()
   for (let i = L.length - 1; i >= 0 && tries < 260; i--) {
     const l = L[i]
     if (l.t > t) continue
     tries++
+    const at = l.ab * 4096 + l.ai
+    if (tried.has(at)) continue
+    tried.add(at)
     const br = m.branches[l.ab]
     if (!br || br.kind === 0) continue
     const lb = br.limb >= 0 ? m.limbs[br.limb] : null, q = lb ? m.lam(br.limb, t) : 1
     const wx = lb ? lb.ax + (br.xs[l.ai] - lb.ax) * q : br.xs[l.ai], wy = lb ? lb.ay + (br.ys[l.ai] - lb.ay) * q : br.ys[l.ai]
     const px = X(wx, wy), py = Y(wy)
     if (!roomFor(px, py, S, W, H, foot)) continue
+    if ((px - goalX) ** 2 + (py - goalY) ** 2 > bd * 1.6 + S * S * 4) continue
+    if (!clearOfKeep(px, py - S * 0.5, S * 0.6)) continue
+    if (spots.some((o) => !o.soft && (o.x - px) ** 2 + (o.y - py + S * 0.5) ** 2 < ((o.r + S * 0.6) * 1.3) ** 2)) continue
     const seat = birdSeat(px, py, S, cr)
     if (!seat || !roomFor(seat.x, seat.y, S, W, H, foot)) continue
     // (and not onto anyone else's place, nor under the words the story is showing)
@@ -344,20 +356,32 @@ function findRoost(m: TreeModel, t: number, X: (x: number, y: number) => number,
 }
 
 let wants = new Uint8Array(0)
+/** Where the trunk is on screen at height y (tree space). */
+function trunkScreenX(m: TreeModel, y: number, X: (x: number, y: number) => number) {
+  const T = m.branches[0], ys = T.ys, xs = T.xs
+  let x = xs[xs.length - 1]
+  for (let i = 1; i < ys.length; i++) if (ys[i] >= y) { const f = (y - ys[i - 1]) / Math.max(1e-6, ys[i] - ys[i - 1]); x = xs[i - 1] + (xs[i] - xs[i - 1]) * Math.max(0, Math.min(1, f)); break }
+  return X(x, y)
+}
+const tried = new Set<number>()
+/** The last search for a roost, per bird: it is not searched for again every frame (finding wood is costly). */
+const sought = new Map<object, { t: number; n: number; r: { x: number; y: number } | null }>()
+let soughtN = 0
 /** Up close, birds with no wood near enough to stand on (they are not here today: never on a twig, a blossom or air). */
 const perchless = new Set<object>()
 /** Birds on their way off to find other wood: they keep going until they are gone, then come back to it. */
 const departing = new Set<object>()
 /** Up close a bird stands only on wood that can hold it: the nearest such, if any is near. */
 function birdSeat(tx: number, ty: number, S: number, cr: number) {
-  return seatOn(tx, ty, S * 0.45) ?? (cr > 28 ? seatOn(tx, ty, S * 0.9) : null)
+  // (a bird stands level: on wood no steeper than about a third of a right angle, not pressed against a climbing limb)
+  return seatOn(tx, ty, S * 0.45, false, 0.6) ?? (cr > 28 ? seatOn(tx, ty, S * 0.9, false, 0.6) : null)
 }
 /** Where each bird that is here, or landing, sits on screen, for room.ts: its body, and its tail behind it. */
 export function birdSpots(m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, spots: Spot[], W = Infinity, H = Infinity, foot = 0) {
   const S = Math.max(11, cr * 0.87), close = cr > 28
-  perchless.clear()
+  perchless.clear(); soughtN++
   m.birds.forEach((b, n) => {
-    if (t < b.t || gone[n] > 0.5 || leaving[n]) return
+    if (t < b.t || (gone[n] >= 0.02 && !pinned(b)) || leaving[n]) return
     let p = perchAt(b, cr), tx = X(p.x, p.y), ty = Y(p.y)
     let seat = birdSeat(tx, ty, S, cr)
     // (one already perched there is given a little more room before it decides to go: no musical chairs)
@@ -366,7 +390,13 @@ export function birdSpots(m: TreeModel, t: number, X: (x: number, y: number) => 
       // its wood is behind the camera now, or too near an edge: once it has flown off, it comes back
       // to wood in view (up close it is never on a twig, a blossom or air)
       if (here) departing.add(b)
-      const r = here ? null : findRoost(m, t, X, Y, S, cr, W, H, foot, b.flip ? -1 : 1, spots)
+      let r: { x: number; y: number } | null = null
+      if (!here) {
+        // (again only when the day has moved on a little, or every few frames)
+        const last = sought.get(b)
+        if (last && Math.abs(last.t - t) < 0.3 && soughtN - last.n < 12) r = last.r
+        else { r = findRoost(m, t, X, Y, S, cr, W, H, foot, b.flip ? -1 : 1, spots); sought.set(b, { t, n: soughtN, r }) }
+      }
       if (!r) { perchless.add(b); return }
       roost.set(b, r)
       p = perchAt(b, cr); tx = X(p.x, p.y); ty = Y(p.y); seat = birdSeat(tx, ty, S, cr)
@@ -393,16 +423,19 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
   let a: Atlas | null = null, A: SP.Sprite | null = null
   // (one at a time: a bird that is coming waits until the one that is going is well away, so two
   // never cross in the air or pass through each other)
-  // here, unless the rule has sent it on or it would land on top of something (room.ts)
+  // here, unless the rule has sent it on (as soon as a newer one is due) or it would land on top of
+  // something (room.ts)
   if (wants.length < m.birds.length) wants = new Uint8Array(m.birds.length)
   let busy = false
   m.birds.forEach((b, n) => {
-    wants[n] = t >= b.t && gone[n] <= 0.5 && seen(b) > 0.5 && !perchless.has(b) && !departing.has(b) ? 1 : 0
-    // (one about to go, or going and not yet well away)
-    if (dt !== Infinity && !wants[n] && landed[n] > 0.35) busy = true
+    wants[n] = t >= b.t && (gone[n] < 0.02 || pinned(b)) && seen(b) > 0.5 && !perchless.has(b) && !departing.has(b) ? 1 : 0
+    // (one going, or about to: until it is gone, or one still on its way in)
+    // (up close: pulled back, the birds coming home may share the sky)
+    if (dt !== Infinity && cr > 28 && landed[n] > 0.002 && (!wants[n] || (landed[n] < 1 && !leaving[n]))) busy = true
   })
   m.birds.forEach((b, n) => {
     let want = wants[n]
+    // one bird in the air at a time: the next one sets off once the last has gone, so two never meet
     if (want && busy && landed[n] >= 0 && landed[n] <= 0.002 && !pinned(b)) want = 0
     if (landed[n] < 0 || dt === Infinity) landed[n] = want
     else if (want > landed[n]) { landed[n] = Math.min(1, landed[n] + dt / FLIGHT); leaving[n] = 0 }
@@ -418,18 +451,26 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
     const seat = birdSeat(tx, ty, S, cr)
     if (seat) { tx = seat.x; ty = seat.y }
     if (fly < 1) {
-      // on its way in, from up and out to the side; or off again, up and on the way it faces
-      let sx: number, sy: number, tilt: number
+      // It comes and goes on the open side of its perch, away from the trunk, never across it; and from
+      // off the screen and back off it (not appearing or vanishing in mid-air). On its way in, from up
+      // and out to the side when it faces the trunk, else dropping in from above; on its way off, out
+      // to the open side (turning to it if it faced the trunk).
+      const tX = trunkScreenX(m, p.y, X), out = Math.abs(tx - tX) < S * 0.5 ? dir : tx > tX ? 1 : -1
+      const toEdge = (out > 0 ? W - tx : tx) + S * 2.5, toTop = ty + S * 2.5
+      let sx: number, sy: number, tilt: number, v = dir
       if (!leaving[n]) {
-        const e = 1 - Math.pow(1 - fly, 2)
-        sx = tx - (1 - e) * dir * W * 0.3; sy = ty - (1 - e) * H * 0.25 - Math.sin(e * Math.PI) * H * 0.05; tilt = 0.18 * (1 - e)
+        const e = 1 - Math.pow(1 - fly, 2), u = 1 - e
+        if (dir === -out) { sx = tx + u * out * Math.max(W * 0.3, toEdge); sy = ty - u * H * 0.25 - Math.sin(e * Math.PI) * H * 0.05 }
+        else { sx = tx + u * out * W * 0.06; sy = ty - u * Math.max(H * 0.4, toTop) }
+        tilt = 0.18 * u
       } else {
         const o = 1 - fly, o2 = o * o
-        sx = tx + o2 * dir * W * 0.5; sy = ty - o2 * H * 0.42 - Math.sin(o * Math.PI) * H * 0.03; tilt = 0.22 * Math.min(1, o * 3)
+        v = out
+        sx = tx + o2 * out * Math.max(W * 0.5, toEdge); sy = ty - o2 * H * 0.42 - Math.sin(o * Math.PI) * H * 0.03; tilt = 0.22 * Math.min(1, o * 3)
       }
       if (sx < -S * 2 || sx > W + S * 2 || sy < -S * 2 || sy > H + S * 2) return
-      g.save(); g.translate(sx, sy); g.rotate(-dir * tilt); g.scale(mir, 1)
-      paintBird(g, S, coatOf(b.color, tint.dim), face, rng(n * 13 + 5), still ? 0.4 : Math.sin(time * 22 + b.t), tint.dim)
+      g.save(); g.translate(sx, sy); g.rotate(-v * tilt); g.scale(mir, 1)
+      paintBird(g, S, coatOf(b.color, tint.dim), v * mir, rng(n * 13 + 5), still ? 0.4 : Math.sin(time * 22 + b.t), tint.dim)
       g.restore()
       return
     }

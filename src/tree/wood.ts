@@ -21,9 +21,16 @@ export function keepWood(bi: number, n: number, from: number, group: number, px:
     WX = grow(WX); WY = grow(WY); WR = grow(WR)
   }
   WX.set(px.subarray(0, n), used); WY.set(py.subarray(0, n), used); WR.set(pr.subarray(0, n), used)
+  // (and the box round it, so a search for the wood near a point passes over the branches far from it)
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+  for (let i = Math.max(0, from); i < n; i++) { const r = pr[i]; if (px[i] - r < x0) x0 = px[i] - r; if (px[i] + r > x1) x1 = px[i] + r; if (py[i] - r < y0) y0 = py[i] - r; if (py[i] + r > y1) y1 = py[i] + r }
+  const kb = KEPT.length / KS * 4
+  if (kb + 4 > BOX.length) { const b = new Float32Array(BOX.length * 2); b.set(BOX); BOX = b }
+  BOX[kb] = x0; BOX[kb + 1] = y0; BOX[kb + 2] = x1; BOX[kb + 3] = y1
   KEPT.push(bi, used, n, from, group, sub, grown, fade)
   used += n
 }
+let BOX = new Float32Array(1024)
 
 /**
  * The painted wood nearest a point on screen (as of the frame being drawn, once the wood is laid
@@ -33,7 +40,8 @@ export function keepWood(bi: number, n: number, from: number, group: number, px:
  */
 export function woodAt(px: number, py: number, reach = 14): { x: number; y: number; a: number; r: number } | null {
   let best = Infinity, bx = 0, by = 0, ba = 0, br = 0
-  for (let k = 0; k < KEPT.length; k += KS) {
+  for (let k = 0, kb = 0; k < KEPT.length; k += KS, kb += 4) {
+    if (px < BOX[kb] - reach || px > BOX[kb + 2] + reach || py < BOX[kb + 1] - reach || py > BOX[kb + 3] + reach) continue
     const o = KEPT[k + 1], n = KEPT[k + 2]
     for (let i = Math.max(0, KEPT[k + 3]); i < n - 1; i++) {
       const x0 = WX[o + i], y0 = WY[o + i], dx = WX[o + i + 1] - x0, dy = WY[o + i + 1] - y0
@@ -42,7 +50,7 @@ export function woodAt(px: number, py: number, reach = 14): { x: number; y: numb
       const r = WR[o + i] + (WR[o + i + 1] - WR[o + i]) * f
       const cx = x0 + dx * f, cy = y0 + dy * f
       // (how far outside the bark it is: inside any branch counts as on it, the thinnest first)
-      const d = Math.max(0, Math.hypot(px - cx, py - cy) - r) + r * 0.001
+      const d = Math.max(0, Math.sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy)) - r) + r * 0.001
       if (d < best) { best = d; bx = cx; by = cy; ba = Math.atan2(dy, dx); br = r }
     }
   }

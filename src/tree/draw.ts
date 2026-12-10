@@ -808,7 +808,9 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   if (fewK > 0.5) flowerSpots(m, t, X, Y, cr, spots)
   // up close: nothing half off the screen or under the timeline, and only a few at a time
   // (pulled back, the whole year's company is there)
-  settle(spots, time, still, fewK > 0.5 ? { W, H, side: 14, foot, big: wideView ? 4 : 3, small: 1 } : undefined)
+  // (fewer once the leaves are down: a bare December crown with five creatures in it is a shelf of ornaments)
+  const late = fallOf(m, st) > 0.5 ? 1 : 0
+  settle(spots, time, still, fewK > 0.5 ? { W, H, side: 14, foot, big: (wideView ? 4 : 3) - late, small: 1 } : undefined)
   drawCritters(g, m, t, X, Y, cr, time, still, tintC, 'trunk', air, lx < 0, -1)
   paintWood(g, front, false)
 
