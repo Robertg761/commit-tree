@@ -13,8 +13,10 @@ export function Reveal() {
   // (Back, Escape or the button: the finished tree again)
   // (the card and its buttons sink away for a fifth of a second, then the tree comes back up through the meadow)
   const [leaving, setLeaving] = useState(false)
+  // (gone already, by the browser's Back: sinking away over the tree)
+  const gone = useGame((s) => s.phase) !== 'reveal'
   const back = () => {
-    if (leaving) return
+    if (leaving || useGame.getState().phase !== 'reveal') return
     setLeaving(true)
     window.setTimeout(() => { if (history.state?.card) history.back(); else backToTree() }, 200)
   }
@@ -46,7 +48,7 @@ export function Reveal() {
         c.getContext('2d')!.drawImage(made0, 0, 0)
         setDrawn(true); sfx.sprout()
         if (blob) { made = URL.createObjectURL(blob); setUrl(made); setFile(new File([blob], `commit-tree-${slug}.png`, { type: 'image/png' })) }
-      }, Math.max(0, 260 - (performance.now() - t0)))
+      }, Math.max(0, 160 - (performance.now() - t0)))
     })
     return () => { live = false; if (made) URL.revokeObjectURL(made) }
   }, [data, run, slug])
@@ -60,11 +62,11 @@ export function Reveal() {
     <button className="pill dark back" onClick={back} aria-label="Back to the tree">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M14.5 5.5 8 12l6.5 6.5" /></svg><span>Back to the tree</span>
     </button>
-    <div className={`reveal ${leaving ? 'leaving' : ''}`}>
+    <div className={`reveal ${leaving || gone ? 'leaving' : ''}`}>
       <div className={`cardwrap ${drawn ? 'ready' : ''}`}>
         <canvas ref={ref} className="card" role="img" aria-label={`${run?.persona ?? 'Commit Tree'} share card: ${data.totals.commits} commits over ${data.totals.activeDays} days`} />
       </div>
-      <div className="actions">
+      <div className={`actions ${drawn ? 'in' : ''}`}>
         <div className="lead">
           {/* (the download is in its place from the start, and wakes when the picture is ready: nothing jumps) */}
           {canShareFile && <button className={`button primary ${file ? '' : 'wait'}`} aria-disabled={!file} onClick={() => { if (file) navigator.share({ files: [file], title: `Commit Tree ${data.year}`, url: location.href }).catch(() => {}) }}>

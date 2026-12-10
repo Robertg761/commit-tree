@@ -13,11 +13,20 @@ export default function App() {
   // fades up over it: the finished tree dissolves into the card's meadow, with never an empty frame between)
   const [was, setWas] = useState({ phase, attempt })
   const [linger, setLinger] = useState<number | null>(null)
+  // (from the share screen back to the tree, by any way back, the browser's too: the card sinks away over the
+  // tree screen, which holds the meadow's last frame until its tree is drawn)
+  const [cardOut, setCardOut] = useState(false)
   if (was.phase !== phase || was.attempt !== attempt) {
     // (and from the tree to the home page: the meadow fades up over it, rather than a cut)
     setLinger(was.phase === 'play' && (phase === 'reveal' || phase === 'home') ? was.attempt : null)
+    setCardOut(was.phase === 'reveal' && phase === 'play')
     setWas({ phase, attempt })
   }
+  useEffect(() => {
+    if (!cardOut) return
+    const id = window.setTimeout(() => setCardOut(false), 260)
+    return () => clearTimeout(id)
+  }, [cardOut])
   useEffect(() => {
     if (linger === null) return
     const id = window.setTimeout(() => setLinger(null), 1000)
@@ -39,17 +48,15 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPop)
   }, [])
   return (
-    <div className={`app ${phase} ${linger !== null ? 'over' : ''}`}>
+    <div className={`app ph-${phase} ${linger !== null ? 'over' : ''}`}>
       {phase === 'play' ? <Grow key={attempt} /> : linger !== null && <Grow key={linger} />}
-      {phase !== 'play' && (
-        <>
-          <Backdrop t={phase === 'reveal' ? 358 : 24} seed={phase !== 'reveal'} busy={phase === 'loading'} dim={phase === 'reveal' ? 0.5 : 0} />
-          <div className={`overlay ph-${phase === 'loading' ? 'home' : phase}`}>
-            {/* (loading happens on the start screen itself, so an error lands under the box without the page starting over) */}
-            {(phase === 'home' || phase === 'loading') && <Home />}
-            {phase === 'reveal' && <Reveal />}
-          </div>
-        </>
+      {phase !== 'play' && <Backdrop t={phase === 'reveal' ? 358 : 24} seed={phase !== 'reveal'} busy={phase === 'loading'} dim={phase === 'reveal' ? 0.5 : 0} />}
+      {(phase !== 'play' || cardOut) && (
+        <div className={`overlay ph-${phase === 'loading' ? 'home' : cardOut ? 'reveal out' : phase}`}>
+          {/* (loading happens on the start screen itself, so an error lands under the box without the page starting over) */}
+          {(phase === 'home' || phase === 'loading') && <Home />}
+          {(phase === 'reveal' || cardOut) && <Reveal />}
+        </div>
       )}
     </div>
   )
