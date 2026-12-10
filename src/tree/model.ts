@@ -663,11 +663,12 @@ export function buildTree(data: YearData): TreeModel {
   const inner = new Set<number>()
   if (live.length > 1 && st.droop < 0.6 && !E) {
     const nOuter = leaves.length
+    // (a copy of a copy would grow again: capped, or a chain of them across the heart ends in clumps five times the size)
     const addInner = (i: number, x: number, y: number, k: number) => {
       const l = leaves[i]
       inner.add(leaves.length)
       leafAnchor.push(leafAnchor[i]); leafDay.push(leafDay[i] + 0.5)
-      leaves.push({ ...l, x, y, bx: x, by: y, r: l.r * k, a: rand() * Math.PI * 2, d: -0.6 - rand() * 0.4, h1: rand(), h2: rand(), v: Math.floor(rand() * 4) })
+      leaves.push({ ...l, x, y, bx: x, by: y, r: Math.min(l.r * k, clumpR * 1.3), a: rand() * Math.PI * 2, d: -0.6 - rand() * 0.4, h1: rand(), h2: rand(), v: Math.floor(rand() * 4) })
     }
     for (let i = 0; i < nOuter; i++) {
       if (rand() > 0.15) continue
