@@ -97,7 +97,7 @@ export interface TreeModel {
   commitsBy: (t: number) => number
   style: Style
   total: number
-  name: { title: string; why: string[]; noun: string }
+  name: { title: string; why: string[]; noun: string; word: string; hour: number; hourWhy: string; nounWhy: string }
   /** How big the tree is on the first day, and why. */
   sapling: { size: number; date: string; line: string }
 }
@@ -710,7 +710,12 @@ export function buildTree(data: YearData): TreeModel {
 
 function weekStart(d: string) { const day = new Date(d + 'T00:00:00Z').getUTCDay(); return addDays(d, -day) }
 
-/** A name for the finished tree, and the real numbers behind each word. */
+/** The hour words: when most commits land, as the time of day it names. */
+const HOUR_WORDS: [number, string][] = [[3, 'Midnight'], [5, 'Sleepless'], [8, 'Dawn'], [11, 'Morning'], [14, 'Noonday'], [17, 'Sunlit'], [19, 'Sunset'], [21, 'Dusk'], [22, 'Starlit'], [24, 'Moonlit']]
+export const hourWord = (h: number) => HOUR_WORDS.find(([to]) => h < to)![1]
+
+/** A name for the finished tree, and the real numbers behind each word. `why` is the short form
+ *  (the share card), `say` the sentence the finale reads out, `nounWhy` and `hourWhy` its two halves. */
 export function treeName(data: YearData) {
   const t = data.totals
   const h = t.peakHour
@@ -719,14 +724,18 @@ export function treeName(data: YearData) {
   const { gaps } = runsAndGaps(data.days, data.sim.lastDay)
   const longGap = gaps.filter((g) => g.end < data.sim.lastDay).reduce((a, g) => Math.max(a, g.len), 0)
   const bigShare = t.biggestDayCount / Math.max(1, t.commits)
-  const adj = h >= 21 || h < 5 ? ['Moonlit', `busiest hour ${fmtHour(h)}`] : h < 10 ? ['Dawn', `busiest hour ${fmtHour(h)}`] : h >= 17 ? ['Sunset', `busiest hour ${fmtHour(h)}`] : ['Sunlit', `busiest hour ${fmtHour(h)}`]
-  const noun: [string, string] = releases >= 10 ? ['Cherry', `${fmtNum(releases)} releases in bloom`]
-    : bigShare >= 0.2 ? ['Thunder Oak', `${Math.round(bigShare * 100)}% of the year on ${fmtDate(t.biggestDay)}`]
-    : longGap >= 30 ? ['Willow', `a ${longGap}-day rest`]
-    : t.longestStreak >= 14 ? ['Evergreen', `${t.longestStreak} days in a row`]
-    : t.activeDays >= 100 ? ['Oak', `${t.activeDays} days of growth`]
-    : ['Sapling', `${t.activeDays} days of growth`]
-  return { title: `The ${adj[0]} ${noun[0]}`, why: [`${adj[0]}: ${adj[1]}`, `${noun[0]}: ${noun[1]}`], noun: noun[0] }
+  const its = r ? 'its' : 'the year\'s'
+  const word = hourWord(h)
+  const noun: [string, string, string] = releases >= 10 ? ['Cherry', `${fmtNum(releases)} releases in bloom`, `for ${fmtNum(releases)} releases in bloom`]
+    : bigShare >= 0.2 ? ['Thunder Oak', `${Math.round(bigShare * 100)}% of ${its} commits in one day`, `for ${Math.round(bigShare * 100)}% of ${its} commits in one day`]
+    : longGap >= 30 ? ['Willow', `a ${longGap}-day rest`, `for a ${longGap}-day rest`]
+    : t.longestStreak >= 14 ? ['Evergreen', `${t.longestStreak} days in a row`, `for ${t.longestStreak} days in a row`]
+    : t.activeDays >= 100 ? ['Oak', `${t.activeDays} days of growth`, `for ${t.activeDays} days of growth`]
+    : ['Sapling', `${t.activeDays} days of growth`, `for ${t.activeDays} days of growth`]
+  return {
+    title: `The ${word} ${noun[0]}`, why: [`${word}: busiest hour ${fmtHour(h)}`, `${noun[0]}: ${noun[1]}`], noun: noun[0],
+    word, hour: h, hourWhy: `because the busiest hour is ${fmtHour(h)}.`, nounWhy: `${noun[2]}.`,
+  }
 }
 
 export const monthOf = (t: number, year: number) => MONTHS[new Date(Date.UTC(year, 0, 1) + t * 86400000).getUTCMonth()]
