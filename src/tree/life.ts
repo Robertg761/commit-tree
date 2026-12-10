@@ -9,7 +9,7 @@ import * as SP from './sprites'
 import { BIRD_BOX, BLOOMS, SET_BOX, SPRAY_BOX, coatOf, paintBird, paintFruit, paintSet, paintSpray, rng, soft } from './painters'
 import { seatOn } from './seat'
 import { arrive } from './clock'
-import { clearOfKeep, nearFans, pinNow, pinned, roomAmong, seen, type Spot } from './room'
+import { clearOfKeep, nearFans, pinNow, pinned, roomAmong, seen, setRacing, type Spot } from './room'
 
 /** The sizes things are painted at for detail 1: right for a clump radius of 120 px. */
 const R0 = 20, S0 = 104, F0 = 29
@@ -227,7 +227,9 @@ export function fruitSpot(m: TreeModel, t: number, X: (x: number, y: number) => 
   const h = fruitHang(m, t, X, Y, cr)
   // (as big as it will be once it has swelled: a bird where it is going leaves before it is there, not as it swells over it)
   const R = Math.max(7, cr * 0.25) * (1 + 0.7 * smooth(pinNow(f)))
-  spots.push({ key: f, x: h.px, y: h.py - 1.5 * h.r + 1.1 * R, r: R * 1.5, rank: 4, t: f.t })
+  // (up close it is the busiest day's, not the rest of the year's: a few weeks on, it is left to the finished tree)
+  const done = cr > 28 && t > f.t + Math.max(16, Math.min(36, (m.end - m.start) * 0.1)) && !pinned(f)
+  spots.push({ key: f, x: h.px, y: h.py - 1.5 * h.r + 1.1 * R, r: R * 1.5, rank: 4, t: f.t, out: done })
 }
 
 /**
@@ -347,7 +349,7 @@ function perchAt(b: { x: number; y: number }, cr: number) {
 const roomFor = (x: number, y: number, S: number, W: number, H: number, foot: number, loose = false) =>
   loose ? x > S * 0.75 && x < W - S * 0.75 && y > H * 0.06 + S * 0.7 && y < H - foot - S * 0.05 : x > S * 1.1 && x < W - S * 1.1 && y > H * 0.12 + S && y < H - foot - S * 0.35
 function findRoost(m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, S: number, cr: number, W: number, H: number, foot: number, dir: number, spots: Spot[], pin = false) {
-  const L = m.leaves, goalX = W * (0.5 - 0.14 * dir), goalY = H * 0.42
+  const L = m.leaves, goalX = W * (0.5 - 0.14 * dir), goalY = H * 0.36
   let best: { x: number; y: number } | null = null, bd = Infinity, tries = 0
   // (many leaves grow from the same point of the same branch: each place is tried once; and the cheap
   // tests first, since finding the wood under a place means searching all the wood on screen)
@@ -404,7 +406,7 @@ let soughtN = 0
 /** Up close, birds with no wood near enough to stand on (they are not here today: never on a twig, a blossom or air). */
 const perchless = new Set<object>()
 /** Where on screen each bird on its way off took off from (`cut`: a jump took its perch away). */
-const launch = new Map<object, { x: number; y: number; cut?: boolean; o0?: number }>()
+const launch = new Map<object, { x: number; y: number; cut?: boolean; o0?: number; wx?: number; wy?: number }>()
 /** Where on screen each bird was last drawn. */
 const lastAt = new Map<object, { x: number; y: number }>()
 /** Birds whose place on the wood is fixed (tree space, in roost) since they set off for it. */
@@ -452,7 +454,12 @@ export function birdSpots(m: TreeModel, t: number, X: (x: number, y: number) => 
     }
     // (and the one the story is showing stays while it is whole in the picture)
     const mg = pin && here ? S * 0.95 : 0
-    const fits = !!seat && (coming || (pin && here) ? seat.x > mg && seat.x < W - mg && seat.y > mg * 0.5 && seat.y < H - foot * 0.5 : roomFor(seat.x, seat.y, S, W, H, foot, here || pin))
+    // (one that has just landed sits its time out, and while the year races by every bird keeps its
+    // wood: each stays while its seat is in the picture at all; a commute out and back, or a bird
+    // hanging in the air while the tree streams past, is worse than one low in the frame)
+    const stay = here && landed[n] >= 0.999 && !leaving[n] && !pin && (sitting(n) || dayRate > RACING)
+    const fits = !!seat && (coming || (pin && here) ? seat.x > mg && seat.x < W - mg && seat.y > mg * 0.5 && seat.y < H - foot * 0.5
+      : stay ? seat.x > S * 0.3 && seat.x < W - S * 0.3 && seat.y > S * 0.7 && seat.y < H - foot * 0.4 : roomFor(seat.x, seat.y, S, W, H, foot, here || pin))
     if (close && Number.isFinite(W) && !fits) {
       // its wood is behind the camera now, or too near an edge: it hops across to wood in view, or
       // where there is none, once it has flown off, it comes back to some (up close it is never on a
@@ -507,8 +514,9 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
   const jump = !still && time >= flownAt && !(Math.abs(t - flownT) < 6)
   // (the first frame, or a jump pulled back: everyone is simply where they are)
   const dt = still || !(time >= flownAt) || (jump && !close) ? Infinity : Math.min(0.2, time - flownAt)
-  if (dt !== Infinity && time > flownAt) dayRate += (Math.min(200, Math.abs(t - flownT) / (time - flownAt)) - dayRate) * Math.min(1, (time - flownAt) * 6)
+  if (dt !== Infinity && time > flownAt) dayRate += (Math.min(200, Math.abs(t - flownT) / (time - flownAt)) - dayRate) * Math.min(1, (time - flownAt) * 2.5)
   else dayRate = jump ? 100 : 0
+  setRacing(close && dayRate > RACING)
   flownAt = time; flownT = t
   inAir.length = 0
   let a: Atlas | null = null, A: SP.Sprite | null = null
@@ -542,7 +550,7 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
     else if (leaving[n] || want < landed[n]) {
       // (turned back on its way in, it goes on from where it is in the air: not from the perch it never reached)
       if (!leaving[n] && landed[n] < 0.999 && !launch.has(b)) { const at = airAt.get(b); if (at) launch.set(b, { x: at.x, y: at.y, o0: 1 - landed[n] }) }
-      landed[n] = Math.max(0, landed[n] - dt / FLIGHT); leaving[n] = 1
+      landed[n] = Math.max(0, landed[n] - dt / (dayRate > RACING ? FLIGHT * 0.6 : FLIGHT)); leaving[n] = 1
     }
     else if (want > landed[n]) { landed[n] = Math.min(1, landed[n] + dt / FLIGHT); leaving[n] = 0 }
     if (landed[n] >= 0.999) { if (sitSince[n] < 0) sitSince[n] = time } else sitSince[n] = -1
@@ -604,8 +612,11 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
         v = out
         // (once in the air it is off the wood: it leaves from where it took off, not riding down with
         // its perch as the camera climbs)
+        // (from its wood, which goes on moving with the tree: it doesn't hang where it was on the screen
+        // while the year streams past)
         let L0 = launch.get(b)
-        if (!L0) { L0 = { x: tx, y: ty }; launch.set(b, L0) }
+        if (!L0) { const U = Y(0) - Y(1), wy = (Y(0) - ty) / U; L0 = { x: tx, y: ty, wx: (tx - X(0, wy)) / U, wy }; launch.set(b, L0) }
+        if (L0.wx !== undefined && !L0.cut && L0.o0 === undefined) { L0.x = X(L0.wx, L0.wy!); L0.y = Y(L0.wy!) }
         // (and after a jump, from where it was before it: its perch has gone with the months)
         if (L0.o0 !== undefined) {
           const u = Math.max(0, (o - L0.o0) / Math.max(0.05, 1 - L0.o0)), u2 = u * (0.35 + 0.65 * u)

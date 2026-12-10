@@ -149,13 +149,14 @@ export function nearOf(m: TreeModel, spec: NearSpec): Near {
  * draws that twig: no further from its wood than a twig reaches). `w` 0..1: how far to move it
  * there from its place in the crown (the pull-back to the whole tree eases it back).
  */
-export function poseFlowers(m: TreeModel, n: Near, t: number, leafUnits: number, w = 1) {
+export function poseFlowers(m: TreeModel, n: Near, t: number, leafUnits: number, w = 1, bare = 0) {
   if (w <= 0) return
-  const reach = (leafUnits / 0.9) * SPRAY * REACH
+  // (as the leaves fall the twigs are shorter (drawSprays): the blossoms stay on what is left of them)
+  const reach = (leafUnits / 0.9) * SPRAY * REACH * (1 - 0.45 * bare)
   m.flowers.forEach((f, k) => {
     const i = n.host[k]
     if (i < 0) return
-    const l = m.leaves[i], a = hash(k * 7.31 + 3) * Math.PI * 2, r = leafUnits * (0.25 + 0.6 * hash(k * 3.17 + 1))
+    const l = m.leaves[i], a = hash(k * 7.31 + 3) * Math.PI * 2, r = leafUnits * (0.25 + 0.6 * hash(k * 3.17 + 1)) * (1 - 0.5 * bare)
     const b = m.branches[l.ab], lb = b.limb >= 0 ? m.limbs[b.limb] : null, q = lb ? m.lam(b.limb, t) : 1
     const wx = lb ? lb.ax + (b.xs[l.ai] - lb.ax) * q : b.xs[l.ai], wy = lb ? lb.ay + (b.ys[l.ai] - lb.ay) * q : b.ys[l.ai]
     let cx = l.x, cy = l.y
@@ -462,7 +463,7 @@ function nearSprite(fam: number, form: SP.Form, tint: SP.Tint) {
   const key = `${fam}|${form}|${Math.round(tint.dim / 0.08)}|${Math.round(tint.snow * 3)}`
   let out = nears.get(key)
   if (out) return out
-  if (nears.size > 12) nears.clear()
+  if (nears.size > 16) nears.clear()
   const atlas = SP.singles(fam, form, { dim: Math.min(0.85, tint.dim + 0.42), snow: tint.snow }, 1)
   const a = document.createElement('canvas'); a.width = a.height = NEAR_C
   const g = a.getContext('2d')!
@@ -533,7 +534,10 @@ export function drawNear(g: CanvasRenderingContext2D, c: SprayCtx) {
     // (they hang in the top of the crown, where the camera is: the first to turn)
     const famAt = (tn: number) => { const tf = turnFam(m, tn, m.bounds.maxY * 0.85, hash(h + 4), hash(h + 3)); return tf >= 0 ? tf : style.greens[Math.floor(hash(h + 4) * style.greens.length)] }
     const fam = famAt(turn)
-    const sp = nearSprite(fam, form, c.tint)
+    // (the dusk deepens over the fan in steps of its picture: the next step is laid over it as it comes, so
+    // it darkens smoothly, not in jumps)
+    const dq = c.tint.dim / 0.08, dlo = Math.floor(dq), df = dq - dlo
+    const sp = nearSprite(fam, form, { dim: dlo * 0.08, snow: c.tint.snow }), sp2 = df > 0.02 ? nearSprite(fam, form, { dim: (dlo + 1) * 0.08, snow: c.tint.snow }) : null
     // (turning, the last colour fades off it over a few days of the year: a whole fan the size of a
     // third of the screen changing colour in one frame is a flicker)
     const D = 0.05, was = famAt(turn - D)
@@ -556,6 +560,7 @@ export function drawNear(g: CanvasRenderingContext2D, c: SprayCtx) {
     fanA.set(k, fa)
     g.globalAlpha = A0 * fa
     g.drawImage(sp, -s * 0.1, -s * 0.9, s, s)
+    if (sp2) { g.globalAlpha = A0 * fa * df; g.drawImage(sp2, -s * 0.1, -s * 0.9, s, s); g.globalAlpha = A0 * fa }
     if (wasA > 0.01) { g.globalAlpha = A0 * fa * Math.min(1, wasA); g.drawImage(nearSprite(was, form, c.tint), -s * 0.1, -s * 0.9, s, s) }
     g.globalAlpha = A0
     g.restore()
