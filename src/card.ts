@@ -3,7 +3,7 @@ import { fmtDate } from './data'
 import { buildTree } from './tree/model'
 import { drawTree, fit } from './tree/draw'
 import { drawBack, drawFront, drawGround, drawPost } from './tree/scene'
-import { factsOf } from './highlights'
+import { factsOf, skyOf } from './highlights'
 import { paintIcon } from './icons'
 
 export const PLAY_URL = 'robertg761.github.io/commit-tree'
@@ -12,8 +12,6 @@ export const CARD_W = 1080, CARD_H = 1350
 
 const SERIF = '"Fraunces Variable", "Iowan Old Style", Georgia, serif'
 const SANS = '"Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif'
-/** The sky of the hour the tree is named for (the year is one long day: scene.ts), for the card's backdrop. */
-const SKY: Record<string, number> = { Midnight: 364, Sleepless: 365, Dawn: 8, Morning: 64, Noonday: 196, Sunlit: 262, Sunset: 314, Dusk: 330, Starlit: 360, Moonlit: 364 }
 
 /** The shareable 1080x1350 card: the finished tree under the sky of its name, its name and why,
  *  and the three numbers the finale showed. */
@@ -48,7 +46,7 @@ export function drawCard(canvas: HTMLCanvasElement, data: YearData) {
   const ground = whoseY - 64
 
   // the sky of the name's hour, the tree in its autumn best, the meadow
-  const skyT = SKY[name.word] ?? 312
+  const skyT = skyOf(name.word)
   const v = fit(model, CARD_W - 120, CARD_H, ground / CARD_H, 0.085)
   const scene = { t: skyT, time: 0, W: CARD_W, H: CARD_H, gy: v.gy, cx: v.x0, still: true }
   drawBack(g, scene)
@@ -90,7 +88,7 @@ export function drawCard(canvas: HTMLCanvasElement, data: YearData) {
   g.fillText(name.title, P - 4, nameY)
   g.restore()
   g.fillStyle = soft
-  const whose = r ? `${r.fullName} in ${data.year} grew into` : `@${data.owner}'s ${data.year} on GitHub grew into`
+  const whose = r ? `${r.fullName} in ${data.year} grew into` : `@${data.owner}\u2019s ${data.year} on GitHub grew into`
   fitText(whose, CARD_W - 2 * P, 600, 32); g.fillText(whose, P, whoseY)
 
   // the three numbers, on an even grid with hairlines between
