@@ -333,3 +333,40 @@ function glaze(g: CanvasRenderingContext2D, x0: number, x1: number, yt: number, 
   g.restore()
 }
 
+
+/**
+ * The close view's deep of the crown (draw.ts, instead of paint.ts drawDeep): the far side of a willow,
+ * out of focus, is curtains too. Each deep clump (nk 2) is a bundle of strands hanging from it, in
+ * the crown's shade but still the season's colour (amber and gold, not smoke). `R` is a twig's
+ * radius on screen.
+ */
+export function drawWillowDeep(g: CanvasRenderingContext2D, m: TreeModel, t: number, st: number, R: number, X: (x: number, y: number) => number, Y: (y: number) => number, tint: SP.Tint, sunR: number, from: number, to: number, box: { x0: number; y0: number; x1: number; y1: number }) {
+  const style = m.style
+  const cur = curtainOf(m)
+  const turn = turnOf(m, st), fall = fallOf(m, st)
+  const deep: SP.Tint = { dim: Math.min(0.8, tint.dim + 0.06), snow: tint.snow }
+  const S = X(1, 0) - X(0, 0)
+  const sprites: (SP.Sprite | undefined)[] = []
+  const C = CW * SP.detail()
+  for (let i = 0; i < m.order.length; i++) {
+    const l = m.order[i]
+    if (l.nk !== 2 || l.t > to || l.t <= from) continue
+    if (fallen(shedOf(fall, t, l), l.h1 * 31 + l.h2 * 17, 0.75)) continue
+    // (most of them left out: the dusk shows between the curtains back there, it isn't a wall)
+    if (hash(l.h1 * 13.1 + l.h2 * 7.7) < 0.58) continue
+    const w = R * (0.8 + 0.5 * l.h2)
+    // (as long as the curtain it is in, but never a whole screen of one streak)
+    const hang = Math.max(w * 2.4, Math.min(w * 4.6, cur.hang[i] * S))
+    const px = X(l.x, l.y), py = Y(l.y) - w * 0.3
+    if (px + w / 2 < box.x0 || px - w / 2 > box.x1 || py + hang < box.y0 || py > box.y1) continue
+    const fam = style.greens[Math.floor(l.h1 * style.greens.length)]
+    const tf = turnFam(m, turn, l.by, l.h1, l.h2)
+    const tone = toneOf(tf >= 0 ? tf : fam, tf >= 0)
+    const shade = l.sl + (l.sr - l.sl) * sunR
+    const row = Math.max(1, Math.min(3, Math.round(1 + shade * 2.2 + (l.h2 - 0.5) * 0.8)))
+    const ratio = hang / w, li = ratio < 3.3 ? 0 : ratio < 6.1 ? 1 : 2
+    let sp = sprites[tone]
+    if (!sp) { const a = atlasOf(tone, SP.detail()); sp = sprites[tone] = SP.tinted(a.c, a.key, deep) }
+    g.drawImage(sp, (li * VARIANTS + l.v) * C, row * CH_MAX * SP.detail(), C, CW * LENGTHS[li] * SP.detail(), px - w / 2, py, w, hang)
+  }
+}

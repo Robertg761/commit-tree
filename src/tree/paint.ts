@@ -27,6 +27,8 @@ export const SPRAY = 1.45
 const GAP = 1.25
 /** The longest a drawn twig reaches from its wood, in twig radii. */
 const REACH = 1.9
+/** How far a willow's twig hangs below where it leaves its wood, in twig radii (about). */
+const WHIP = 1.9
 
 const hash = (n: number) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x) }
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x))
@@ -155,6 +157,8 @@ export function poseFlowers(m: TreeModel, n: Near, t: number, leafUnits: number,
     let cx = l.x, cy = l.y
     const d = Math.hypot(cx - wx, cy - wy)
     if (d > reach) { cx = wx + ((cx - wx) / d) * reach; cy = wy + ((cy - wy) / d) * reach }
+    // (a willow's twig hangs: the flower is part way down its whip, drawSprays)
+    if (m.style.droop > 0.6 && d > 0) { const R = reach / REACH, f = (Math.min(d, reach) + R * 0.55) * 0.55 / d; cx = wx + (l.x - wx) * f; cy = Math.min(wy, wy + (l.y - wy) * f) - R * WHIP * 0.45 }
     const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r * 0.6
     f.x += (x - f.x) * w; f.y += (y - f.y) * w
   })
@@ -216,7 +220,7 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
     const grow = pop < 1 ? 1 + 2.7 * Math.pow(pop - 1, 3) + 1.7 * Math.pow(pop - 1, 2) : 1
     if (grow < 0.05) continue
     const cx = X(l.x, l.y), cy = Y(l.y)
-    if (cx < bx0 - R * 2.2 || cx > bx1 + R * 2.2 || cy < by0 - R * 2.2 || cy > by1 + R * 2.2) continue
+    if (cx < bx0 - R * 2.2 || cx > bx1 + R * 2.2 || cy < by0 - R * (droop > 0.6 ? 2.2 + WHIP * 1.25 : 2.2) || cy > by1 + R * 2.2) continue
     // where it leaves the wood
     const b = m.branches[l.ab], lb = b.limb >= 0 ? m.limbs[b.limb] : null, q = lb ? c.lam[b.limb] : 1
     const wx = lb ? lb.ax + (b.xs[l.ai] - lb.ax) * q : b.xs[l.ai], wy = lb ? lb.ay + (b.ys[l.ai] - lb.ay) * q : b.ys[l.ai]
@@ -248,10 +252,12 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
     // twig; and a bare twig is a short one, not a skewer through the air where its leaves were)
     const shed = shedOf(fall, t, l), most = 0.55 + 0.4 * hash(h0 + 21)
     const len = (d + R * 0.55) * grow * (1 - 0.4 * shed * most)
-    const tx = ax + ux * len, ty = ay + uy * len
+    let tx = ax + ux * len, ty = ay + uy * len
     // it bows a little, and sags under its leaves
     const bow = (hash(h0 + 1) - 0.5) * 0.36 * len, sag = (0.06 + 0.1 * droop) * len
-    const mx = (ax + tx) / 2 - uy * bow, my = (ay + ty) / 2 + ux * bow + sag
+    let mx = (ax + tx) / 2 - uy * bow, my = (ay + ty) / 2 + ux * bow + sag
+    // (a willow's twig is a whip: out from its wood a little way, then hanging straight down, in leaf all along)
+    if (droop > 0.6) { const out = len * 0.5; mx = ax + ux * out; my = ay + uy * out; tx = mx + ux * out * 0.3; ty = Math.max(my, ay) + R * WHIP * (0.75 + 0.5 * hash(h0 + 3)) * grow * (1 - 0.5 * shed * most) }
     const at = (u: number) => { const v = 1 - u; return [v * v * ax + 2 * v * u * mx + u * u * tx, v * v * ay + 2 * v * u * my + u * u * ty, Math.atan2(2 * v * (my - ay) + 2 * u * (ty - my), 2 * v * (mx - ax) + 2 * u * (tx - mx))] as const }
     // colour: fresh growth is lime, it darkens as it matures, and turns in autumn
     // (a leaf at a time, each on its own day: a whole twig changing colour at once is a flicker)
@@ -260,8 +266,8 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
     const shade = l.sl + (l.sr - l.sl) * c.sunR
     const row0 = Math.min(SP.SHADES - 1, Math.floor((0.25 + shade * 0.75) * SP.SHADES))
     // (a conifer's twig is clothed along its length)
-    const n = form === 'needle' ? 13 : 5 + Math.floor(hash(h0 + 2) * 3)
-    const u0 = Math.max(0.12, 1 - (R * 1.75) / Math.max(1, len))
+    const n = form === 'needle' ? 13 : droop > 0.6 ? 8 + Math.floor(hash(h0 + 2) * 3) : 5 + Math.floor(hash(h0 + 2) * 3)
+    const u0 = droop > 0.6 ? 0.3 : Math.max(0.12, 1 - (R * 1.75) / Math.max(1, len))
     const stamp = (i: number, back: boolean) => {
       const hi = h0 + i * 9.13
       if ((hash(hi + 4) < 0.42) !== back) return

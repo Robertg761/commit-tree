@@ -25,7 +25,7 @@ export function drape(leaves: Leaf[], st: Style, branches: Branch[]) {
     const w = (l.x < st.cx ? wl : wr) * 1.06
     if (w <= 0) continue
     const u = Math.min(1, Math.abs(l.x - st.cx) / w)
-    const env = edge + (top - edge) * Math.pow(1 - Math.pow(u, 2.3), 1 / 2.3)
+    const env = edge + (top - edge) * Math.pow(1 - Math.pow(u, 1.9), 1 / 1.9)
     // (never below the wood it hangs from: a limb's arch is under its foliage, not over it)
     if (l.y > env) l.y = l.by = Math.max(branches[l.ab].ys[l.ai] + 0.01, env - (l.y - env) * 0.3 * hash(l.h1 * 5.3 + l.v))
   }

@@ -12,7 +12,7 @@ import { settle, type Spot } from './room'
 import { barkLook, paintBark } from './bark'
 import { KEPT, KS, WR, WX, WY, keepWood, resetWood } from './wood'
 import { CLEAR, seasonMix, weatherAt, weatherNow } from './weather'
-import { drawWillow } from './willow'
+import { drawWillow, drawWillowDeep } from './willow'
 import { SPRAY, drawDapples, drawDeep, drawNear, drawShafts, drawSprays, drawTuft, fallOf, fallen, nearOf, poseFlowers, shedOf, turnFam, turnOf, type NearSpec, type SprayCtx } from './paint'
 
 export interface View { s: number; x0: number; gy: number }
@@ -702,7 +702,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     // (the deep layer holds clumps a twig's size and more: its "leafK" is that radius in pixels)
     const lk = i === 2 ? sprayR * 1.3 : leafK
     const into = (lg: CanvasRenderingContext2D, XX: typeof X, YY: typeof Y, k: number, from: number, box: Box) => {
-      if (i === 2) drawDeep(lg, m, t, st, k, XX, YY, tint, sunR, from, settle, box)
+      if (i === 2) (m.style.kind === 'willow' ? drawWillowDeep : drawDeep)(lg, m, t, st, k, XX, YY, tint, sunR, from, settle, box)
       else if (i >= 3) drawSprays(lg, { ...sprays!, X: XX, Y: YY, time: 0, still: true, gust: 0, alpha: 1, from, to: settle, box }, i === 3 ? notFront : inFront)
       else for (const kd of kinds) leavesOf(lg, kd, XX, YY, k, 0, from, settle, box)
     }
