@@ -206,14 +206,18 @@ canvas.tree { touch-action: pan-y; cursor: crosshair; }
 .topbar .pill svg { width: 19px; height: 19px; flex: none; }
 
 /* ---- the month bar: a hairline track with no box; its dots are the year's highlights ---- */
-.progress { position: absolute; z-index: 4; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(94vw, 900px); padding: .7rem 1.1rem .35rem; }
+.progress { position: absolute; z-index: 4; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(94vw, 900px); padding: .7rem 1.1rem .35rem; transition: opacity .6s ease; }
 .progress::before { content: ""; position: absolute; left: calc(50% - 50vw); width: 100vw; bottom: -40px; height: 190px; z-index: -1; pointer-events: none; background: linear-gradient(0deg, rgba(var(--sd), .8) 0%, rgba(var(--sd), .62) 30%, rgba(var(--sd), .3) 58%, rgba(var(--sd), .1) 80%, rgba(var(--sd), 0) 100%); }
 .progress .bar { position: relative; height: 3px; border-radius: 99px; background: rgba(255, 246, 230, .32); }
 .progress .bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 99px; background: #fff4de; box-shadow: 0 0 10px rgba(255, 236, 200, .5); }
 .progress .bar s { position: absolute; top: 50%; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: rgba(255, 246, 230, .62); box-shadow: 0 0 0 2px rgba(20, 14, 40, .55); cursor: pointer; text-decoration: none; transition: transform .15s, background .3s; }
 .progress .bar s::after { content: ""; position: absolute; inset: -14px; }
 .progress .bar s.past { background: #fff4de; }
-.progress .bar s:hover { transform: scale(1.5); }
+.progress .bar s:hover { box-shadow: 0 0 0 2px rgba(20, 14, 40, .55), 0 0 0 5px rgba(255, 246, 230, .3); }
+@media (hover: hover) {
+  .progress .bar s::before { content: attr(data-label); position: absolute; bottom: 20px; left: 50%; transform: translate(-50%, 4px); white-space: nowrap; font: 650 .74rem/1 var(--sans); letter-spacing: .03em; color: #fff4e4; background: rgba(18, 14, 40, .86); padding: .5em .75em; border-radius: 999px; opacity: 0; pointer-events: none; transition: opacity .15s, transform .15s; }
+  .progress .bar s:hover::before { opacity: 1; transform: translate(-50%, 0); }
+}
 .progress .bar s.now { width: 13px; height: 13px; margin: -6.5px 0 0 -6.5px; background: var(--cream); box-shadow: 0 0 0 2px rgba(20, 14, 40, .55), 0 0 0 5px rgba(255, 246, 230, .22), 0 0 16px rgba(255, 240, 210, .9); }
 .progress .bar b.tick { position: absolute; top: -7px; width: 1px; height: 7px; background: rgba(255, 246, 230, .45); }
 .progress .bar em { position: absolute; top: 50%; transform: translate(-50%, -58%); pointer-events: none; }
@@ -319,7 +323,7 @@ canvas.tree { touch-action: pan-y; cursor: crosshair; }
 .grow.ended .progress { opacity: 0; pointer-events: none; transition: opacity 1s; }
 /* fade the stage in with a lifting veil rather than fading the whole scroller (which would make the
    browser composite every layer through an extra full-screen pass while the seed is planted) */
-.stage::before { content: ""; position: absolute; inset: 0; z-index: 10; background: #1d2350; pointer-events: none; opacity: 0; animation: unveil 1.2s ease-out backwards; }
+.unveil { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 10; pointer-events: none; opacity: 0; animation: unveil 1s cubic-bezier(.4, 0, .2, 1) backwards; }
 @keyframes unveil { from { opacity: 1; } to { opacity: 0; } }
 
 /* ---- the card ---- */
@@ -354,8 +358,43 @@ canvas.tree { touch-action: pan-y; cursor: crosshair; }
 .fin-moon::before { content: ""; position: absolute; left: calc(-5 * var(--mr)); top: calc(-5 * var(--mr)); width: calc(10 * var(--mr)); height: calc(10 * var(--mr)); background: radial-gradient(circle closest-side, rgba(255, 240, 200, .42) 12%, rgba(255, 236, 200, .12) 30%, rgba(255, 236, 200, 0) 100%); }
 .fin-moon i { position: absolute; left: calc(-1 * var(--mr)); top: calc(-1 * var(--mr)); width: calc(2 * var(--mr)); height: calc(2 * var(--mr)); border-radius: 50%; background: #fff8e2;
   -webkit-mask: radial-gradient(circle at 72.5% 40%, transparent calc(var(--mr) * .9), #000 calc(var(--mr) * .9 + 1px)); mask: radial-gradient(circle at 72.5% 40%, transparent calc(var(--mr) * .9), #000 calc(var(--mr) * .9 + 1px)); }
-.fin-moon.out { animation: none; opacity: 0; }
+.fin-moon.out { animation: moon-out .45s ease forwards; }
+@keyframes moon-out { from { opacity: var(--ma); } to { opacity: 0; } }
 @keyframes moon-in { to { opacity: var(--ma); } }
 @media (max-width: 599px) { .fin-moon { left: 13%; top: max(40px, 6.5%); } }
 
 @media (max-width: 380px) { .home .kicker { font-size: .62rem; letter-spacing: .14em; } }
+
+/* the backdrop's last picture, fading out over a change of hour */
+.backdrop.was { opacity: 0; pointer-events: none; }
+/* the finale after the year's total: the camera is already back, so the words come up at once */
+.hl.fin.quick .hl-kick { animation-delay: .15s; }
+.hl.fin.quick .hl-hero { animation-delay: .3s; }
+.hl.fin.quick .hl-why { animation-delay: .55s; }
+.hl.fin.quick .hl-tot, .hl.fin.quick.bot .hl-tot { animation-delay: .8s; }
+.hl.fin.quick .hl-cta { animation-delay: 1.05s; }
+.hl-fade.fv.quick { animation-delay: 0s; animation-duration: .8s; }
+/* the opening comes up in order, and drifts up as it goes */
+.hl.open { translate: 0 calc((1 - var(--ov)) * -12px); }
+.hl.open.top > *, .hl.open .only-wide > * { animation: rise .8s cubic-bezier(.2, .8, .2, 1) backwards; }
+.hl.open.top > :nth-child(1) { animation-delay: .85s; } .hl.open.top > :nth-child(2) { animation-delay: .97s; } .hl.open.top > :nth-child(3) { animation-delay: 1.09s; }
+.hl.open .only-wide > :nth-child(1) { animation-delay: 1.3s; } .hl.open .only-wide > :nth-child(2) { animation-delay: 1.45s; } .hl.open .only-wide > :nth-child(3) { animation-delay: 1.55s; }
+.stage { --ov2: 0; }
+.hl.open.bot, .hl-fade.ov.only-narrow { opacity: var(--ov2); }
+.hl-how { margin: .75rem 0 0; font: 550 .86rem/1.35 var(--sans); color: rgba(255, 246, 230, .88); text-shadow: 0 1px 8px rgba(12, 10, 30, .6); }
+/* a hint to keep going, after a pause */
+.nudge { position: absolute; z-index: 4; left: 50%; bottom: 96px; transform: translate(-50%, 6px); display: flex; align-items: center; min-height: 36px; padding: 0 1rem; border-radius: 999px; font: 650 .84rem/1 var(--sans); color: #fff4e4; background: rgba(18, 14, 40, .5); border: 1px solid rgba(255, 255, 255, .18); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); opacity: 0; pointer-events: none; transition: opacity .6s ease, transform .6s ease; }
+.nudge i { display: inline-block; font-style: normal; margin-left: .3em; animation: nudge 1.6s ease-in-out infinite; }
+.nudge .n { display: none; }
+.stage[data-nudge="1"] .nudge { opacity: 1; transform: translate(-50%, 0); }
+@keyframes nudge { 0%, 100% { transform: translateY(-2px); } 50% { transform: translateY(3px); } }
+@media (max-width: 900px) { .nudge { bottom: 78px; } .nudge .w { display: none; } .nudge .n { display: inline; } .nudge .n i { animation-direction: reverse; } }
+/* taps: no grey box, a small press instead */
+* { -webkit-tap-highlight-color: transparent; }
+button:active, .button:active, .pill:active { transform: scale(.97); }
+/* the share screen's way back */
+.back { position: fixed; top: calc(14px + env(safe-area-inset-top)); right: 14px; z-index: 6; min-height: 44px; display: inline-flex; align-items: center; gap: .3rem; padding: 0 1.05rem 0 .7rem; color: #fff4e4; background: rgba(18, 14, 40, .62); border: 1px solid rgba(255, 255, 255, .22); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); font-weight: 650; text-shadow: none; animation: rise .6s ease-out .4s backwards; }
+.back svg { width: 18px; height: 18px; }
+/* the home page: a box that isn't a repo yet */
+.paste button.idle { opacity: .72; }
+.fine.hint { margin-top: .4rem; }

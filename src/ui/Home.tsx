@@ -17,6 +17,7 @@ export function Home() {
   const [token, setToken] = useState(() => sessionStorage.getItem('commit-tree:token') ?? '')
   const [showToken, setShowToken] = useState(error?.kind === 'ratelimit')
   const parsed = parseRepo(text)
+  const [hint, setHint] = useState(false)
 
   const go = (name: string) => {
     sfx.unlock(); sfx.tick(660)
@@ -30,10 +31,11 @@ export function Home() {
       <p className="kicker">Hackyard Yard #8 · Wrapped</p>
       <h1 aria-label="Commit Tree">{'Commit Tree'.split(' ').map((w, wi) => <span className="word" key={wi}>{[...w].map((ch, ci) => <span key={ci} style={{ animationDelay: `${0.15 + ('Commit Tree'.split(' ').slice(0, wi).join('').length + ci) * 0.07}s` }}>{ch}</span>)}</span>)}</h1>
       <p className="tagline">Plant any GitHub repo and scroll through its&nbsp;{year}. <br />Watch a year of real commits grow into a tree.</p>
-      <form className="paste glass" onSubmit={(e) => { e.preventDefault(); if (parsed) go(parsed) }}>
+      <form className="paste glass" onSubmit={(e) => { e.preventDefault(); if (parsed) go(parsed); else setHint(true) }}>
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder="github.com/owner/repo" aria-label="GitHub repo URL or owner/name" autoFocus spellCheck={false} autoCapitalize="off" autoCorrect="off" />
-        <button className="primary" disabled={!parsed}>Plant the seed</button>
+        <button className={`primary ${parsed ? '' : 'idle'}`}>Plant the seed</button>
       </form>
+      {hint && !parsed && <p className="fine hint" role="status">Paste a GitHub repo, like <b>github.com/Robertg761/hermit</b> or <b>Robertg761/hermit</b></p>}
       {error && (
         <p className="err" role="alert">
           <b>That one didn't take root.</b> {error.message}

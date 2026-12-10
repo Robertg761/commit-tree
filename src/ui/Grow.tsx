@@ -16,8 +16,9 @@ import { keepOut as roomKeep, pin, where } from '../tree/room'
 import { drawBack, drawFront, drawGround, palette, type SceneOpts } from '../tree/scene'
 import { Governor, Meter, clear, fitCanvas, grainTile } from '../tree/stage'
 import { Fx } from '../tree/fx'
-import { CLEAR, WEATHER, gapAt, kindOf, weatherAt, type WeatherKind } from '../tree/weather'
+import { CLEAR, WEATHER, gapAt, kindOf, weatherAt, type Weather, type WeatherKind } from '../tree/weather'
 import { sfx, ambience, stopAmbience } from '../sfx'
+import { lastMeadow } from './Backdrop'
 import { SoundToggle } from './SoundToggle'
 
 const dateOf = (year: number, t: number) => addDays(`${year}-01-01`, Math.floor(t))
@@ -27,11 +28,11 @@ const SPRING = 10
 /** How closely the camera keeps to its path (per second): close, so a fast scroll never leaves the growth off screen. */
 const FOLLOW = 9
 /** How quickly the camera eases over to a highlight's subject, and back (per second); how far it goes is set by the scroll. */
-const LEAN = 5
+const LEAN = 7
 /** The fastest the camera's lean moves (px per second): a subject that appears never whips the view over. */
 const LEAN_MAX = 600
 /** The finale's pull-back from the top of the crown to the whole tree, and the way back in, in seconds. */
-const PULL_BACK = 3.4, PULL_IN = 2.2
+const PULL_BACK = 3.4, PULL_IN = 1.3
 /** How long the scroll is still before it settles onto a highlight it stopped part-way into (ms): a
  *  wheel or trackpad pauses between strokes, a lifted finger has finished. */
 const IDLE = 350, IDLE_TOUCH = 200, IDLE_NOTCH = 160, IDLE_PAD = 450
@@ -41,26 +42,25 @@ const easeSine = (u: number) => (1 - Math.cos(Math.PI * u)) / 2
 const smooth = (a: number, b: number, x: number) => { const u = Math.max(0, Math.min(1, (x - a) / (b - a))); return u * u * (3 - 2 * u) }
 const wideOf = (W: number) => W > 900
 
-/** Where the scroll should come to rest if it stops at p (screens), moving `dir`: into the middle of a
- *  highlight it was heading into once it has begun to show, or clear of one it was leaving; null where
- *  it may rest as it is (reading one, or between them). */
-function settleTo(at: number[], p: number, dir: number): number | null {
-  const CLOSE_GAP = 0.45, mid = (i: number) => at[i] + DWELL / 2
-  for (let i = 0; i < at.length; i++) {
-    const a = at[i], e = a + DWELL
-    if (p > e + 0.08) continue
-    if (p < a - 0.08) return null
-    if (p >= a + EDGE - 0.02 && p <= e - EDGE + 0.02) return null // reading it
-    if (dir >= 0) {
-      if (p < a + EDGE) return mid(i)
-      if (p < e) return i + 1 < at.length && at[i + 1] - e < CLOSE_GAP ? mid(i + 1) : e + 0.1
-      return null
-    }
-    if (p > e - EDGE) return mid(i)
-    if (p > a) return i > 0 && a - (at[i - 1] + DWELL) < CLOSE_GAP ? mid(i - 1) : a - 0.1
-    return null
-  }
-  return null
+/** How far (screens) the scroll can be nudged off a stop and still spring back to it. */
+const NUDGE = 0.08
+/** The places the story rests (screens): the opening, the middle of each highlight, the finale. */
+const stopsOf = (at: number[], end: number) => [0, ...at.map((a) => a + DWELL / 2), end]
+/** Where the scroll should go when it comes to rest at p (screens), last moving `dir`: back to the
+ *  stop it was only nudged off, or else on to the next stop that way. Each swipe, flick or wheel
+ *  notch is one step through the story, and the year grows on the way; null where it is already
+ *  resting on a stop. */
+function settleTo(stops: number[], p: number, dir: number): number | null {
+  let k = 0
+  for (let i = 1; i < stops.length; i++) if (Math.abs(stops[i] - p) < Math.abs(stops[k] - p)) k = i
+  const d = p - stops[k]
+  if (Math.abs(d) <= NUDGE) return Math.abs(d) > 0.004 ? stops[k] : null
+  return dir >= 0 ? stops.find((x) => x > p + 0.004) ?? null : [...stops].reverse().find((x) => x < p - 0.004) ?? null
+}
+/** Where a month on the bar goes: its first day, or the middle of the highlight it falls in. */
+function monthTo(at: number[], p: number) {
+  for (const a of at) if (p >= a - 0.05 && p <= a + DWELL + 0.05) return a + DWELL / 2
+  return p
 }
 
 /** The things on the tree a highlight is about (room.ts keys), newest last. */
@@ -242,8 +242,30 @@ export function Grow() {
   const fogbank = useRef<HTMLDivElement>(null)
   const barFill = useRef<HTMLElement>(null)
   const barSeed = useRef<HTMLElement>(null)
-  const st = useRef({ t: model.start, p: 0, target: 0, plant: 0, view: null as View | null, cam: null as View | null, camW: 0, camH: 0, tween: null as { from: View; at: number; dur: number; ease: (u: number) => number } | null, glide: null as Glide | null, dir: 1, hold: 0, lowWait: false, sub: null as { x: number; y: number; r: number } | null, text: null as { x0: number; y0: number; x1: number; y1: number } | null, finAt: 0, lastDay: -1, endAt: 0, quietWas: 0, gust: 0, lastT: model.start, fx: new Fx(), shook: 0, finWas: false, v: 0, twig: 0, act: -1, lean: { x: 0, y: 0 }, halo: 0, keep: { x0: 0, x1: 0, y0: 0, y1: 0 }, leave: null as { i: number; at: number; dir: number } | null, vis: 0, tap: null as { x: number; y: number; at: number } | null, holdQ: 1, holdSky: 1, wideWas: false })
+  const st = useRef({ t: model.start, p: 0, target: 0, plant: 0, view: null as View | null, cam: null as View | null, camW: 0, camH: 0, tween: null as { from: View; at: number; dur: number; ease: (u: number) => number } | null, glide: null as Glide | null, dir: 1, hold: 0, lowWait: false, sub: null as { x: number; y: number; r: number } | null, text: null as { x0: number; y0: number; x1: number; y1: number } | null, finAt: 0, lastDay: -1, endAt: 0, quietWas: 0, gust: 0, lastT: model.start, fx: new Fx(), shook: 0, finWas: false, v: 0, twig: 0, act: -1, lean: { x: 0, y: 0 }, halo: 0, keep: { x0: 0, x1: 0, y0: 0, y1: 0 }, leave: null as { i: number; at: number; dir: number } | null, vis: 0, tap: null as { x: number; y: number; at: number } | null, holdQ: 1, holdSky: 1, wideWas: false, resumed: false, pv: 0, catch: null as { p: number; until: number } | null, restAt: 0, lastInput: 0, wxs: { ...CLEAR } as Weather, finSky: 0, seedFrom: null as { x: number; y: number } | null, bornAt: 0, ringA: 0, subWas: null as { x: number; y: number } | null, still: 0, leanV: { x: 0, y: 0 } })
   const [ended, setEnded] = useState(false)
+  const [quick, setQuick] = useState(false)
+  // (the story dissolves in from the sky of the screen before it, never from a flat colour)
+  const unveil = useMemo(() => { const p = palette(useGame.getState().veilT), c = (x: number[]) => `rgb(${x.map(Math.round).join(',')})`; return `linear-gradient(180deg, ${c(p.top)} 0%, ${c(p.mid)} 52%, ${c(p.horizon)} 78%, ${c(p.hill)} 100%)` }, [])
+  const unveilRef = useRef<HTMLCanvasElement>(null)
+  // (the screen before's last frame, if there was one a moment ago: the meadow and its hills stay put while the tree screen fades up through them)
+  useLayoutEffect(() => {
+    const k = lastMeadow.c, u = unveilRef.current
+    if (!k || !u || performance.now() - lastMeadow.at > 4000) return
+    u.width = k.width; u.height = k.height
+    u.getContext('2d')!.drawImage(k, 0, 0)
+    st.current.seedFrom = lastMeadow.seed; st.current.bornAt = performance.now()
+    lastMeadow.c = null; lastMeadow.seed = null
+  }, [])
+  useEffect(() => { counted.clear() }, [])
+  // (where to open: a link with &at=N or &at=end, or back from the share card at the finale)
+  const [resume] = useState<number | 'end' | null>(() => {
+    if (useGame.getState().resume) { useGame.setState({ resume: false }); return 'end' }
+    const u = new URL(location.href), a = u.searchParams.get('at')
+    // (once: a replay starts from the seed)
+    if (a !== null) { u.searchParams.delete('at'); history.replaceState(history.state, '', u) }
+    return a === 'end' ? 'end' : a !== null && /^\d+$/.test(a) ? +a : null
+  })
   // (the finale's words fade out when the scroll goes back into the year, rather than vanish)
   const [finShown, setFinShown] = useState(false)
   useEffect(() => {
@@ -261,13 +283,18 @@ export function Grow() {
     const key = h ? `${h.kicker}|${h.title}|${h.quote ?? ''}` : ''
     if (key === tipKey.current) {
       const el = tipEl.current
-      if (el) { el.style.left = `${Math.min(x + 14, window.innerWidth - 300)}px`; el.style.top = `${Math.max(8, y - 70)}px` }
+      if (el) { el.style.left = `${tipX(x)}px`; el.style.top = `${Math.max(8, y - 70)}px` }
       return
     }
     tipKey.current = key
     setTip(h ? { ...h, x, y } : null)
   }, [])
   const hideTip = useCallback(() => showTip(null, 0, 0), [showTip])
+  /** Where a tip goes across: beside the pointer, never over a highlight's words or off the screen. */
+  function tipX(x: number) {
+    const tx = st.current.text, right = Math.min(x + 14, window.innerWidth - 300)
+    return tx && right + 290 > tx.x0 && right < tx.x1 ? Math.max(8, Math.min(right, tx.x0 - 300)) : right
+  }
   const [lowFx, setLowFx] = useState(false)
 
   /** Carry the scroll to p (screens) over a moment, as the loop's own animation; `jump` passes over
@@ -278,7 +305,7 @@ export function Grow() {
     const H = Math.max(1, el.clientHeight), from = el.scrollTop, to = Math.max(0, Math.min(el.scrollHeight - H, p * H))
     const dp = Math.abs(to - from) / H
     if (dp < 0.002) return
-    const now = performance.now(), g0 = s.glide, T = dur ?? Math.min(2.4, 0.5 + 0.3 * dp)
+    const now = performance.now(), g0 = s.glide, T = dur ?? Math.min(2.2, 0.7 + 0.42 * dp)
     // (a glide started while another runs carries on at that one's speed, so a second key press never
     // stalls it; one that turns back starts from rest, and none sets off faster than it can stop)
     let v0 = g0 ? glideSpeed(g0, now) : vStart
@@ -294,37 +321,57 @@ export function Grow() {
     }
   }, [pc])
 
-  // read the scroll, in screens; when it comes to rest part-way into a highlight (or out of one),
-  // finish the move, so a highlight is never left half-faded
+  // read the scroll, in screens. When it comes to rest it goes on to the next stop (a highlight, or
+  // the finale), or back to the one it was only nudged off: every gesture is one step of the story.
   useEffect(() => {
     const el = scroller.current!, s = st.current
-    let idle = 0, lastTop = el.scrollTop, touching = false
+    const stops = stopsOf(pc.at, pc.length)
+    let idle = 0, lastTop = el.scrollTop, touching = false, wheelAt = 0, gap = 30
+    const H = () => Math.max(1, el.clientHeight)
     const settle = () => {
       if (s.glide || touching) return
-      const p = el.scrollTop / Math.max(1, el.clientHeight)
-      const to = settleTo(pc.at, p, s.dir)
-      if (to !== null) glideTo(to, false, undefined, s.v * el.clientHeight)
+      const to = settleTo(stops, el.scrollTop / H(), s.dir)
+      if (to !== null) glideTo(to, false, undefined, s.v * H())
     }
     let wait = IDLE
     const later = () => { clearTimeout(idle); idle = window.setTimeout(settle, wait) }
     const onScroll = () => {
-      const top = el.scrollTop
-      s.target = top / Math.max(1, el.clientHeight)
+      const now = performance.now()
+      // (a wheel that runs on past a stop is held there until the gesture is over: a fast spin never skips a highlight)
+      // (and the browser's own smooth scrolling that trails the last notch is held too: only a fresh turn of the wheel lets go)
+      if (s.catch && !s.glide) {
+        if (now < s.catch.until + 1200) { el.scrollTop = s.catch.p * H(); s.target = s.catch.p; lastTop = el.scrollTop; return }
+        s.catch = null
+      }
+      const top = el.scrollTop, q0 = lastTop / H(), q1 = top / H()
+      s.target = q1
       if (Math.abs(top - lastTop) > 0.5) s.dir = top > lastTop ? 1 : -1
       lastTop = top
       hideTip()
       if (!s.glide) {
+        s.lastInput = now
         // (turning back into a highlight that was being left brings it back)
         if (s.leave && s.dir !== s.leave.dir) s.leave = null
+        if (now - wheelAt < 400 && s.plant >= 1) {
+          const m = stops.find((x) => x > 0 && x < pc.length && Math.abs(x - s.restAt) > 0.01 && ((q0 < x - 0.005 && q1 >= x - 0.005) || (q0 > x + 0.005 && q1 <= x + 0.005)))
+          if (m !== undefined) { s.catch = { p: m, until: now + 450 }; s.restAt = m; el.scrollTop = m * H(); s.target = m; lastTop = el.scrollTop }
+        }
         later()
       }
     }
     // (a mouse wheel's notch has finished at once; a trackpad pauses between strokes)
-    const stop = (e: WheelEvent) => { s.glide = null; wait = e.deltaMode === 1 || Math.abs(e.deltaY) >= 50 ? IDLE_NOTCH : IDLE_PAD }
-    const down = () => { touching = true; s.glide = null; clearTimeout(idle) }
-    const up = () => { touching = false; wait = IDLE_TOUCH; later() }
+    const onWheel = (e: WheelEvent) => {
+      const now = performance.now()
+      // (a busy phone delivers a spin's events further apart: the hold waits a little longer between them there)
+      gap = Math.min(600, gap * 0.6 + Math.min(600, now - wheelAt) * 0.4)
+      s.glide = null; wheelAt = now; s.lastInput = now
+      wait = e.deltaMode === 1 || Math.abs(e.deltaY) >= 50 ? IDLE_NOTCH : IDLE_PAD
+      if (s.catch) { if (now < s.catch.until) s.catch.until = Math.max(s.catch.until, now + Math.max(220, gap * 2.5)); else s.catch = null }
+    }
+    const down = () => { touching = true; s.glide = null; s.catch = null; s.lastInput = performance.now(); clearTimeout(idle) }
+    const up = () => { touching = false; wait = IDLE_TOUCH; s.lastInput = performance.now(); later() }
     el.addEventListener('scroll', onScroll, { passive: true })
-    el.addEventListener('wheel', stop, { passive: true })
+    el.addEventListener('wheel', onWheel, { passive: true })
     el.addEventListener('touchstart', down, { passive: true })
     el.addEventListener('touchend', up, { passive: true })
     el.addEventListener('touchcancel', up, { passive: true })
@@ -333,31 +380,31 @@ export function Grow() {
     const ro = new ResizeObserver(() => {
       const nh = el.clientHeight
       if (!nh || Math.abs(nh - h) < 1) return
-      h = nh; s.glide = null
+      h = nh; s.glide = null; s.catch = null
       el.scrollTop = s.target * nh
       lastTop = el.scrollTop
     })
     ro.observe(el)
-    // the keys step from one highlight to the next (space, the arrows, page up and down)
+    // the keys step from one stop to the next (space, the arrows, page up and down; home and end)
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return
       const tgt = e.target as HTMLElement | null
       if (tgt?.closest?.('input, textarea, select, [contenteditable]') || (tgt?.closest?.('button') && (e.key === ' ' || e.key === 'Enter'))) return
-      const p = s.glide ? s.glide.to / Math.max(1, el.clientHeight) : s.target
-      const mids = pc.at.map((a) => a + DWELL / 2)
+      const p = s.glide ? s.glide.to / H() : s.target
       const fwd = ['ArrowDown', 'ArrowRight', 'PageDown'].includes(e.key) || (e.key === ' ' && !e.shiftKey)
       const back = ['ArrowUp', 'ArrowLeft', 'PageUp'].includes(e.key) || (e.key === ' ' && e.shiftKey)
-      const to = fwd ? mids.find((m) => m > p + 0.08) ?? pc.length : back ? [...mids].reverse().find((m) => m < p - 0.08) ?? 0
+      const to = fwd ? stops.find((m) => m > p + 0.04) ?? null : back ? [...stops].reverse().find((m) => m < p - 0.04) ?? null
         : e.key === 'Home' ? 0 : e.key === 'End' ? pc.length : null
       if (to === null) return
       e.preventDefault()
+      s.lastInput = performance.now(); s.catch = null
       if (e.repeat && s.glide) return // (holding a key steps once per glide, not a crawl and then a fling)
-      glideTo(to, true)
+      glideTo(to, e.key === 'Home' || e.key === 'End')
     }
     window.addEventListener('keydown', onKey)
     return () => {
       clearTimeout(idle); ro.disconnect()
-      el.removeEventListener('scroll', onScroll); el.removeEventListener('wheel', stop)
+      el.removeEventListener('scroll', onScroll); el.removeEventListener('wheel', onWheel)
       el.removeEventListener('touchstart', down); el.removeEventListener('touchend', up); el.removeEventListener('touchcancel', up)
       window.removeEventListener('keydown', onKey)
     }
@@ -404,7 +451,8 @@ export function Grow() {
         const u = Math.max(0, Math.min(1, (now - gl.at) / 1000 / gl.dur))
         el.scrollTop = glideAt(gl, u)
         s.target = el.scrollTop / Math.max(1, el.clientHeight)
-        if (u >= 1) s.glide = null
+        // (only a glide that gets there counts as resting there: one cut short by the wheel leaves its stop still to be caught)
+        if (u >= 1) { s.glide = null; s.restAt = gl.to / Math.max(1, el.clientHeight) }
       }
       // while planting, the scroll waits at the opening (a first scroll hurries the seed along)
       if (s.plant < 1 && el.scrollTop > OPEN * 0.3 * el.clientHeight) { el.scrollTop = OPEN * 0.3 * el.clientHeight; s.target = OPEN * 0.3 }
@@ -425,7 +473,8 @@ export function Grow() {
       if (s.plant < 1) {
         const p0 = s.plant
         s.p = 0; s.v = 0
-        s.plant = Math.min(1, s.plant + dt / (s.target > 0.02 ? 1 : PLANT_SECONDS))
+        // (a seed handed over from the start screen waits on its spot while the meadow dissolves, then floats down)
+        if (!(s.plant === 0 && s.seedFrom && now - s.bornAt < 450 && s.target <= 0.02)) s.plant = Math.min(1, s.plant + dt / (s.target > 0.02 ? 1 : PLANT_SECONDS))
         if (p0 === 0 && s.plant > 0) sfx.plantFall()
         if (p0 < 0.28 && s.plant >= 0.28) sfx.plantLand()
         if (p0 < 0.42 && s.plant >= 0.42) sfx.sprout()
@@ -449,13 +498,31 @@ export function Grow() {
       }
       // a quiet stretch turns on the weather of its season (weather.ts)
       // (the finale is fair weather: the year is done)
-      const wx = s.wideWas ? CLEAR : weatherAt(model, s.t)
+      // (eased, so a quiet stretch's weather comes and goes over a moment however fast the year moves;
+      // none on a long jump past it, and none on the whole tree at the end)
+      {
+        const tw = s.wideWas || (s.glide?.jump ?? false) ? CLEAR : weatherAt(model, s.t), k = 1 - Math.exp(-dt * 3), w = s.wxs
+        if (s.plant < 1) Object.assign(w, tw)
+        else for (const key of ['quiet', 'snow', 'rain', 'dry', 'fog', 'cold', 'bow'] as const) w[key] += (tw[key] - w[key]) * k
+        if (tw.amt > 0.05) w.kind = tw.kind
+        w.amt = w[w.kind === 'snow' ? 'snow' : w.kind === 'rain' ? 'rain' : w.kind === 'dry' ? 'dry' : 'fog']
+      }
+      const wx = s.wxs
       if (wx.quiet > 0.5 && s.quietWas <= 0.5) sfx.weather(wx.kind)
       s.quietWas = wx.quiet
       if (frame % 10 === 0) ambience(wx, palette(s.t).dusk)
 
       const W = c.clientWidth, H = c.clientHeight
       if (!W || !H) { raf = requestAnimationFrame(loop); return } // not laid out (hidden): nothing to paint
+      // (opened at a highlight or the finale: from a link, or back from the share card)
+      if (resume !== null && !s.resumed) {
+        s.resumed = true; s.plant = 1; setPlanted(true)
+        const q = resume === 'end' ? pc.length : pc.at[Math.max(0, Math.min(pc.at.length - 1, resume))] + DWELL / 2
+        el.scrollTop = q * el.clientHeight; s.target = s.p = s.restAt = q; s.v = 0; s.glide = null
+        s.t = Math.max(model.start, Math.min(model.end, pc.tOf(q)))
+        if (resume === 'end') { s.endAt = now; s.fx.lanterns(W, H) }
+        s.cam = null
+      }
       // (once the finale is up, it stays until the scroll is well back into the year)
       const wide = wideOf(W), fin = !!s.endAt && (s.finWas ? s.p >= finOut : s.t >= model.end - 0.6)
 
@@ -469,7 +536,8 @@ export function Grow() {
       if (ai !== s.act) { s.act = ai; setAct(ai); s.halo = 0; s.vis = 0; stg.dataset.in = '0' }
       if (s.leave && !within(s.leave.i, s.p)) s.leave = null
       // (it fades in over a third of a second at least, and out over a fifth, however fast the scroll goes)
-      const want = ai >= 0 ? shown(s.p, pc.at[ai]) * (ai === leave ? leaveK : 1) : 0
+      const pulling = s.tween && !s.wideWas ? smooth(0.55, 0.9, (now - s.tween.at) / 1000 / s.tween.dur) : 1
+      const want = ai >= 0 ? shown(s.p, pc.at[ai]) * (ai === leave ? leaveK : 1) * pulling : 0
       s.vis = want < s.vis ? Math.max(want, s.vis - dt / 0.2) : Math.min(want, s.vis + dt / 0.35)
       const vis = s.vis
       const u = ai >= 0 ? s.p - pc.at[ai] : 0
@@ -484,18 +552,25 @@ export function Grow() {
       setVar('--hv', vis.toFixed(3))
       setVar('--hy', (u < DWELL / 2 ? (1 - vis) ** 2 * 26 : -(1 - vis) * 18).toFixed(1))
       setVar('--ov', open.toFixed(3))
+      // (on a phone the key and the way in come up once the seed has landed, not where it is landing)
+      setVar('--ov2', (s.plant < 0.7 ? 0 : (1 - smooth(0.04, 0.3, s.p)) * smooth(0.7, 0.95, s.plant)).toFixed(3))
       if (stg.dataset.open !== (open > 0.05 ? '1' : '0')) stg.dataset.open = open > 0.05 ? '1' : '0'
       // the date pill, between highlights only (not in the short step between two a few days apart)
       let close = false
       for (let i = 0; i + 1 < pc.at.length; i++) if (s.p > pc.at[i] + DWELL - 0.05 && s.p < pc.at[i + 1] + 0.05 && pc.at[i + 1] - pc.at[i] - DWELL < 0.35) close = true
-      setVar('--pv', (s.plant < 1 || fin || close || !isNaN(jumpTo) ? 0 : (1 - smooth(0, 0.4, vis)) * Math.max(0, 1 - open * 1.6)).toFixed(3))
+      const pv = s.plant < 1 || fin || close || !isNaN(jumpTo) ? 0 : (1 - smooth(0, 0.4, vis)) * Math.max(0, 1 - open * 1.6)
+      s.pv = pv < s.pv ? pv : Math.min(pv, s.pv + dt / 0.3)
+      setVar('--pv', s.pv.toFixed(3))
+      // a gentle hint to keep going, once the scroll has rested a while (longer on a highlight, to read it)
+      const nudge = s.plant >= 1 && !fin && !s.glide && open < 0.05 && (wide || vis < 0.05) && now - s.lastInput > (vis > 0.5 ? 6500 : 2400) && now - s.lastInput < 60000
+      if (stg.dataset.nudge !== (nudge ? '1' : '0')) stg.dataset.nudge = nudge ? '1' : '0'
 
       // the camera is tight on the tree and climbs it with the newest growth through the year
       // (camera.ts); the finale is the one time it pulls back, to show the whole tree
       // (the year's total, its last highlight, is shown on the whole tree too: the pull-back starts there)
       const whole = fin || (totalAt >= 0 && s.plant >= 1 && s.p >= (s.wideWas ? wholeOut : wholeIn))
       if (fin !== s.finWas) {
-        s.finWas = fin; setEnded(fin); if (fin) s.finAt = now
+        s.finWas = fin; setEnded(fin); if (fin) { s.finAt = now; setQuick(s.wideWas) }
         // (from the total to the name, the tree only settles into the finale's place)
         if (s.cam && whole && s.wideWas) s.tween = { from: { ...s.cam }, at: now, dur: 1.4, ease: easeSine }
       }
@@ -531,9 +606,15 @@ export function Grow() {
           ly = Math.max(-H * (wide ? 0.3 : 0.45), Math.min(H * (wide ? 0.3 : 0.45), want(sub.y, y0, y1) - sub.y)) * w
         }
       }
-      const kl = 1 - Math.exp(-dt * LEAN), cap = LEAN_MAX * dt
-      s.lean.x += Math.max(-cap, Math.min(cap, (lx - s.lean.x) * kl)); s.lean.y += Math.max(-cap, Math.min(cap, (ly - s.lean.y) * kl))
-      if (whole) { s.lean.x = 0; s.lean.y = 0 }
+      // (held still while the camera pulls in from the whole tree)
+      if (s.tween && !s.wideWas) { lx = 0; ly = 0 }
+      for (const ax of ['x', 'y'] as const) {
+        const want = ax === 'x' ? lx : ly, x = s.lean[ax], v = s.leanV[ax]
+        const a = LEAN * LEAN * (want - x) - 2 * LEAN * v
+        const nv = Math.max(-LEAN_MAX, Math.min(LEAN_MAX, v + a * dt))
+        s.leanV[ax] = nv; s.lean[ax] = x + nv * dt
+      }
+      if (whole) { s.lean.x = 0; s.lean.y = 0; s.leanV.x = 0; s.leanV.y = 0 }
       target.x0 += s.lean.x; target.gy += s.lean.y
       if (!s.cam || s.camW !== W || s.camH !== H) { s.cam = { ...target }; s.camW = W; s.camH = H; s.tween = null }
       else if (s.tween) {
@@ -556,7 +637,8 @@ export function Grow() {
       const time = now / 1000
       // the finale's sky turns to the hour the tree is named for, as the camera pulls back
       const skyT = skyOf(model.name.word)
-      const sceneT = fin ? model.end + (skyT - model.end) * easeSine(Math.min(1, (now - s.finAt) / 1000 / PULL_BACK)) : undefined
+      s.finSky = fin ? Math.max(s.finSky, easeSine(Math.min(1, (now - s.finAt) / 1000 / PULL_BACK))) : Math.max(0, s.finSky - dt / 0.8)
+      const sceneT = s.finSky > 0 ? model.end + (skyT - model.end) * s.finSky : undefined
       const scene: SceneOpts = { t: sceneT ?? s.t, time, W, H, gy: v.gy, cx: v.x0, wx, leaf }
       // the scenery: sky, sun, hills and ground
       meter.lap('logic')
@@ -570,23 +652,28 @@ export function Grow() {
       fitCanvas(c, g, W, H, s.hold || gov.dpr)
       clear(g)
       // the year's peak: a burst of light behind the tree, round where the fruit hangs (last frame's place)
-      const ha = h?.anchor ? smooth(-0.12, 0.16, u) * (1 - smooth(DWELL - 0.22, DWELL - 0.02, u)) : 0
+      const ha = h?.anchor ? smooth(-0.12, 0.16, u) * (1 - smooth(DWELL - 0.22, DWELL - 0.02, u)) * (ai === leave ? leaveK : 1) : 0
       s.halo += (ha - s.halo) * (1 - Math.exp(-dt * 8))
       if (h?.peak && s.sub && s.halo > 0.01) drawBurst(g, s.sub.x, s.sub.y, s.sub.r, s.halo, time, H)
-      const opts: DrawOpts & { quality?: number } = { time, plant: s.plant, gust: Math.max(s.gust, s.shook), sceneT: whole ? CROWN_T : undefined, background: false, quality: s.hold ? s.holdQ : gov.quality, near, deep: sg, weather: whole ? false : undefined }
+      const opts: DrawOpts & { quality?: number } = { time, plant: s.plant, seedFrom: s.seedFrom, gust: Math.max(s.gust, s.shook), sceneT: whole ? CROWN_T : undefined, background: false, quality: s.hold ? s.holdQ : gov.quality, near, deep: sg, weather: whole ? false : wx }
       // the highlight's subject is kept in the picture (room.ts), and nothing else sits on its words
       pin(lh?.anchor && !whole ? keysOf(model, lh.anchor) : [])
       roomKeep(ai >= 0 && vis > 0.02 && s.text ? s.text : null)
       drawTree(g, model, s.t, W, H, v, opts)
       meter.lap('tree')
       s.sub = null
+      if (!h?.anchor || s.halo <= 0.01) { s.ringA = 0; s.subWas = null; s.still = 0 }
       if (h?.anchor && s.halo > 0.01) {
         const sub = drawnAt(keysOf(model, h.anchor))
-        if (sub) {
+        // (only round something at rest: a bird still flying in gets its ring once it has landed)
+        if (sub && s.subWas) s.still = Math.hypot(sub.x - s.subWas.x, sub.y - s.subWas.y) / Math.max(dt, 1e-3) < 70 ? s.still + dt : 0
+        s.subWas = sub ? { x: sub.x, y: sub.y } : null
+        s.ringA = sub && s.still > 0.12 ? Math.min(1, s.ringA + dt * 4) : Math.max(0, s.ringA - dt * 8)
+        if (sub && s.ringA > 0.01) {
           // (one size of ring for everything, near enough: never a pinprick, never a hoop round half the tree)
           const r = Math.max(wide ? 52 : 42, Math.min(wide ? 88 : 68, sub.r * 1.2))
           s.sub = { x: sub.x, y: sub.y, r }
-          drawHalo(g, sub.x, sub.y, r, s.halo, !!h.peak, 1 - palette(s.t).dusk)
+          drawHalo(g, sub.x, sub.y, r, Math.min(s.halo, s.ringA, vis * 1.3), !!h.peak, 1 - palette(s.t).dusk)
         }
       }
       drawFront(g, scene)
@@ -660,6 +747,7 @@ export function Grow() {
       <div className="stage" ref={stage} style={{ '--sc': shade.sc, '--sd': shade.sd, '--fa': shade.fa } as React.CSSProperties}>
         <canvas ref={sky} className="sky" aria-hidden />
         <canvas ref={canvas} className="tree" onPointerMove={onPointer} onPointerDown={onPointer} onPointerUp={onPointer} onPointerCancel={() => { st.current.tap = null; hideTip() }} onPointerLeave={hideTip} />
+        <canvas className="unveil" ref={unveilRef} style={{ background: unveil }} aria-hidden />
         <div className="post" aria-hidden>
           <div className="vignette" />
           <div className="veil" ref={veil} />
@@ -668,7 +756,8 @@ export function Grow() {
         </div>
         {!ended && <Opening data={data} model={model} o={opening} onGo={() => glideTo(pc.at.length ? pc.at[0] + DWELL / 2 : pc.length, true, 2.2)} />}
         {h && <HighlightView key={h.id} h={h} model={model} onPlace={keepOut} />}
-        {finShown && <Finale model={model} f={fin} onCard={finish} out={!ended} />}
+        {finShown && <Finale model={model} f={fin} onCard={finish} out={!ended} quick={quick} />}
+        <div className="nudge" aria-hidden><span className="w">Scroll, or press Space <i>↓</i></span><span className="n">Swipe up <i>↑</i></span></div>
         <div className="hud3" aria-live="polite">
           <b>{fmtDate(date)}</b>
           {quiet && spell ? <span>{spell.icon} {quiet.len} quiet days</span> : <span>{fmtNum(model.commitsBy(tt))} commits<i className="far"> so far</i></span>}
@@ -676,12 +765,12 @@ export function Grow() {
         <div className="topbar" onMouseDown={(e) => e.preventDefault()}>
           <SoundToggle />
           <button className="glass pill" onClick={goHome} aria-label="Another repo">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5" /><path d="M4.2 4.6v4.2h4.2" /></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M4 11.2 12 4.5l8 6.7" /><path d="M6.5 9.6V19h11V9.6" /><path d="M10.2 19v-5h3.6v5" /></svg>
             <span className="label">Another repo</span>
           </button>
         </div>
         {tip && (
-          <div className="tip" ref={tipEl} style={{ left: Math.min(tip.x + 14, window.innerWidth - 300), top: Math.max(8, tip.y - 70) }}>
+          <div className="tip" ref={tipEl} style={{ left: tipX(tip.x), top: Math.max(8, tip.y - 70) }}>
             <small>{tip.kicker}</small><b>{tip.title}</b>{tip.quote && <code>{tip.quote}</code>}
           </div>
         )}
@@ -697,11 +786,11 @@ export function Grow() {
           }}>
             <i ref={barFill} />
             {MONTHS.map((m, i) => { const d = dayOfYear(`${data.year}-${String(i + 1).padStart(2, '0')}-01`); return d > model.start && d <= model.end ? <b key={m} className="tick" style={{ left: `${frac(d) * 100}%` }} /> : null })}
-            {hs.map((x, n) => <s key={x.id} title={x.kicker} data-n={n} data-at={pc.at[n].toFixed(3)} className={`${x.t <= t + 0.01 ? 'past' : ''} ${n === act ? 'now' : ''}`} style={{ left: `${dots[n]}%` }} />)}
+            {hs.map((x, n) => <s key={x.id} data-label={x.kicker} data-n={n} data-at={pc.at[n].toFixed(3)} className={`${x.t <= t + 0.01 ? 'past' : ''} ${n === act ? 'now' : ''}`} style={{ left: `${dots[n]}%` }} />)}
             <em ref={barSeed}><img alt="" src={iconURL('leaf', model)} /></em>
           </div>
           <div className="months">
-            {MONTHS.map((m, i) => { const d = dayOfYear(`${data.year}-${String(i + 1).padStart(2, '0')}-01`); return d >= model.start - 15 && d <= model.end ? <button key={m} className={i === +date.slice(5, 7) - 1 ? 'now' : ''} style={{ left: `${Math.max(0, frac(d)) * 100}%` }} onClick={() => { const p = pc.posOf(Math.max(d, model.start)); glideTo(settleTo(pc.at, p, Math.sign(p - st.current.target) || 1) ?? p, true) }}><span className="long">{m.slice(0, 3)}</span><span className="short">{m[0]}</span></button> : null })}
+            {MONTHS.map((m, i) => { const d = dayOfYear(`${data.year}-${String(i + 1).padStart(2, '0')}-01`); return d >= model.start - 15 && d <= model.end ? <button key={m} className={i === +date.slice(5, 7) - 1 ? 'now' : ''} style={{ left: `${Math.max(0, frac(d)) * 100}%` }} onClick={() => glideTo(monthTo(pc.at, pc.posOf(Math.max(d, model.start))), true)}><span className="long">{m.slice(0, 3)}</span><span className="short">{m[0]}</span></button> : null })}
           </div>
         </div>
       </div>
@@ -738,26 +827,28 @@ function Rich({ text }: { text: string }) {
 }
 
 /** A number that counts up from zero once it can be read (the stage says when); a small one is just shown. */
-function Count({ n, dec = 0 }: { n: number; dec?: number }) {
+const counted = new Set<string>()
+function Count({ n, dec = 0, id = '' }: { n: number; dec?: number; id?: string }) {
   const ref = useRef<HTMLSpanElement>(null)
   const fmt = (x: number) => (dec ? x.toFixed(dec) : fmtNum(Math.round(x)))
+  const from = n * 0.6, done = counted.has(`${id}:${n}`)
   useEffect(() => {
     const el = ref.current!
-    if (n <= 12 || matchMedia('(prefers-reduced-motion: reduce)').matches) { el.textContent = fmt(n); return }
+    if (n <= 12 || done || matchMedia('(prefers-reduced-motion: reduce)').matches) { el.textContent = fmt(n); return }
     const stg = el.closest<HTMLElement>('.stage')
     let raf = 0, t0 = 0
-    const dur = Math.min(1500, 700 + n * 2.5)
+    const dur = Math.min(1100, 600 + n * 1.5)
     const tick = (now: number) => {
-      if (!t0) { if (stg && stg.dataset.in !== '1') { raf = requestAnimationFrame(tick); return } t0 = now }
+      if (!t0) { if (stg && stg.dataset.in !== '1') { raf = requestAnimationFrame(tick); return } t0 = now; counted.add(`${id}:${n}`) }
       const u = Math.max(0, Math.min(1, (now - t0) / dur)), e = 1 - Math.pow(1 - u, 3)
-      el.textContent = fmt(n * e)
+      el.textContent = fmt(from + (n - from) * e)
       if (u < 1) raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [n, dec])
-  return <span ref={ref}>{n <= 12 ? fmt(n) : '0'}</span>
+  return <span ref={ref}>{n <= 12 || done ? fmt(n) : fmt(from)}</span>
 }
 
 /** The fade behind a block of type: a soft patch of the sky's colour, the tree out of focus under it.
@@ -819,7 +910,7 @@ const HighlightView = memo(function HighlightView({ h, model, onPlace }: { h: Hi
         <p className="hl-kick"><img alt="" src={iconURL(h.icon, model)} />{h.kicker}</p>
         {h.hero && (
           <p className={`hl-hero ${h.hero.size ?? ''}`}>
-            {h.hero.n !== undefined ? <Count n={h.hero.n} dec={h.hero.dec} /> : h.hero.text}
+            {h.hero.n !== undefined ? <Count n={h.hero.n} dec={h.hero.dec} id={h.id} /> : h.hero.text}
             {h.hero.small && <small className={h.hero.small === '%' ? `pct ${/7$/.test(String(h.hero.n)) ? 'after7' : ''}` : ''}>{h.hero.small}</small>}
           </p>
         )}
@@ -875,19 +966,21 @@ const Opening = memo(function Opening({ data, model, o, onGo }: { data: YearData
         <p className="hl-kick">{o.kick}</p>
         <p className="hl-hero mid" ref={name}>{o.name}</p>
         <p className="hl-unit sub">{o.sub}</p>
-        <div className="only-wide">{key}<button className="hl-cta" onClick={onGo}>Scroll to grow the tree ↓</button></div>
+        <div className="only-wide">{key}<button className="hl-cta" onClick={onGo}>Grow the tree ↓</button><p className="hl-how">Then scroll, or press Space, for each moment of the year</p></div>
       </div>
       <div className="hl ov open bot only-narrow" ref={bot}>
         {key}
-        <button className="hl-cta" onClick={onGo}>Scroll to grow the tree ↓</button>
+        <button className="hl-cta" onClick={onGo}>Grow the tree</button>
+        <p className="hl-how">Then swipe up for each moment of the year</p>
       </div>
     </>
   )
 })
 
 /** The finale: the whole tree, its name and why, the three numbers the card carries, and the card. */
-const Finale = memo(function Finale({ model, f, onCard, out }: { model: TreeModel; f: ReturnType<typeof finaleOf>; onCard: () => void; out: boolean }) {
+const Finale = memo(function Finale({ model, f, onCard, out, quick }: { model: TreeModel; f: ReturnType<typeof finaleOf>; onCard: () => void; out: boolean; quick: boolean }) {
   const top = useRef<HTMLDivElement>(null), topFade = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => { topFade.current?.classList.toggle('out', out); topFade.current?.classList.toggle('quick', quick) }, [out, quick])
   const name = useRef<HTMLParagraphElement>(null)
   useFade(top, topFade, 'normal')
   useFit(name, 2)
@@ -898,14 +991,14 @@ const Finale = memo(function Finale({ model, f, onCard, out }: { model: TreeMode
   return (
     <>
       {moon > 0 && <div className={`fin-moon ${out ? 'out' : ''}`} style={{ '--ma': moon } as React.CSSProperties} aria-hidden><i /></div>}
-      <div className={`hl-fade fv ${out ? 'out' : ''}`} ref={topFade} aria-hidden />
-      <div className={`hl fin top ${out ? 'out' : ''}`} ref={top}>
+      <div className="hl-fade fv" ref={topFade} aria-hidden />
+      <div className={`hl fin top ${out ? 'out' : ''} ${quick ? 'quick' : ''}`} ref={top}>
         <p className="hl-kick"><span>{f.kick.split(f.kickName).map((x, i) => <Fragment key={i}>{i > 0 && <span className="nw">{f.kickName}</span>}{x}</Fragment>)}</span></p>
         <h1 className="hl-hero mid" ref={name}>{f.title}</h1>
         <p className="hl-why">{f.why.map((w) => <span key={w.b}><b>{w.b}</b>{w.rest}</span>)}</p>
         <div className="only-wide">{facts}{cta}</div>
       </div>
-      <div className={`hl fin bot only-narrow ${out ? 'out' : ''}`}>{facts}{cta}</div>
+      <div className={`hl fin bot only-narrow ${out ? 'out' : ''} ${quick ? 'quick' : ''}`}>{facts}{cta}</div>
     </>
   )
 })

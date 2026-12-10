@@ -13,8 +13,16 @@ export default function App() {
   useEffect(() => {
     const q = new URLSearchParams(location.search)
     const repo = q.get('repo') && parseRepo(q.get('repo')!)
-    if (repo) useGame.getState().loadRepo(repo)
-    else if (q.get('play') === 'robert') useGame.getState().loadRobert()
+    if (repo) useGame.getState().loadRepo(repo, true)
+    else if (q.get('play') === 'robert') useGame.getState().loadRobert(true)
+    // the browser's Back: from the card to the tree, from the tree to the home page
+    const onPop = () => {
+      const g = useGame.getState()
+      if (g.phase === 'reveal') g.backToTree()
+      else if (g.phase === 'play' || g.phase === 'loading') g.goHome()
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
   }, [])
   return (
     <div className={`app ${phase}`}>

@@ -8,6 +8,16 @@ export function Reveal() {
   const run = useGame((s) => s.run)
   const startRun = useGame((s) => s.startRun)
   const goHome = useGame((s) => s.goHome)
+  const backToTree = useGame((s) => s.backToTree)
+  const [saved, setSaved] = useState(false)
+  // (Back, Escape or the button: the finished tree again)
+  const back = () => { if (history.state?.card) history.back(); else backToTree() }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') back() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const slug = data.repo ? data.repo.fullName.replace('/', '-') : String(data.year)
   const ref = useRef<HTMLCanvasElement>(null)
   const [url, setUrl] = useState<string | null>(null)
@@ -18,8 +28,8 @@ export function Reveal() {
     const c = ref.current
     if (!c) return
     let live = true, made = ''
-    // wait for the fonts, so the card is set in the right type
-    void document.fonts.ready.then(() => Promise.all([document.fonts.load('800 80px "Fraunces Variable"'), document.fonts.load('600 24px "Inter Variable"')])).catch(() => {}).then(() => {
+    // wait for the screen to be up (the card is drawn after it, so the tap answers at once), and for the fonts
+    void new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))).then(() => document.fonts.ready).then(() => Promise.all([document.fonts.load('800 80px "Fraunces Variable"'), document.fonts.load('600 24px "Inter Variable"')])).catch(() => {}).then(() => {
       if (!live) return
       drawCard(c, data)
       setDrawn(true); sfx.sprout()
@@ -35,6 +45,11 @@ export function Reveal() {
   const canShareFile = !!file && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })
   const copy = () => { void navigator.clipboard?.writeText(location.href).then(() => { setCopied(true); sfx.tick(880); setTimeout(() => setCopied(false), 1800) }) }
   return (
+    <>
+    {/* (outside the card's tilting stage, so it stays in the corner of the screen) */}
+    <button className="pill dark back" onClick={back} aria-label="Back to the tree">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M14.5 5.5 8 12l6.5 6.5" /></svg><span>Back to the tree</span>
+    </button>
     <div className="reveal">
       <div className={`cardwrap ${drawn ? 'ready' : ''}`}>
         <canvas ref={ref} className="card" role="img" aria-label={`${run?.persona ?? 'Commit Tree'} share card: ${data.totals.commits} commits over ${data.totals.activeDays} days`} />
@@ -42,10 +57,12 @@ export function Reveal() {
       <div className="actions">
         <div className="lead">
           {/* (the download is in its place from the start, and wakes when the picture is ready: nothing jumps) */}
-          <a className={`button primary ${url ? '' : 'wait'}`} href={url ?? undefined} download={`commit-tree-${slug}.png`} aria-disabled={!url} onClick={(e) => { if (!url) e.preventDefault(); else sfx.tick(880) }}>
-            <svg viewBox="0 0 24 24" aria-hidden><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14" /></svg>Download card
+          {canShareFile && <button className="button primary" onClick={() => navigator.share({ files: [file!], title: `Commit Tree ${data.year}`, url: location.href }).catch(() => {})}>
+            <svg viewBox="0 0 24 24" aria-hidden><path d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5M6 12.5v6h12v-6" /></svg>Share card
+          </button>}
+          <a className={`button ${canShareFile ? 'pill dark' : 'primary'} ${url ? '' : 'wait'}`} href={url ?? undefined} download={`commit-tree-${slug}.png`} aria-disabled={!url} onClick={(e) => { if (!url) { e.preventDefault(); return } sfx.tick(880); setSaved(true); setTimeout(() => setSaved(false), 2200) }}>
+            <svg viewBox="0 0 24 24" aria-hidden><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14" /></svg>{!url ? 'Preparing…' : saved ? 'Saved ✓' : canShareFile ? 'Download' : 'Download card'}
           </a>
-          {canShareFile && <button className="primary" onClick={() => navigator.share({ files: [file!], title: `Commit Tree ${data.year}`, url: location.href }).catch(() => {})}>Share…</button>}
         </div>
         <div className="more">
           <button className="pill dark" onClick={copy}>{copied ? 'Link copied' : 'Copy link'}</button>
@@ -54,5 +71,6 @@ export function Reveal() {
         </div>
       </div>
     </div>
+    </>
   )
 }

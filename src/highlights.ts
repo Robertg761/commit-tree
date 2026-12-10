@@ -125,7 +125,7 @@ export function buildHighlights(data: YearData, m: TreeModel): Highlight[] {
     out.push({
       id: 'top', t: b ? b.t + LANDED : 0, free: !b, after: m.start + 2, icon: b ? `bird:${b.name}` : 'leaf', kicker: 'The birds · projects',
       unit: 'Top projects by commits', list: top,
-      line: b ? `Each bird is a project landing on the tree. This one is **${keep(b.name)}**, here since ${MONTHS[+b.date.slice(5, 7) - 1]}.` : undefined, opt: true,
+      line: b ? `Each bird is a project landing on the tree, like **${keep(b.name)}**, here since ${MONTHS[+b.date.slice(5, 7) - 1]}.` : undefined, opt: true,
       anchor: b ? { kind: 'bird', idx: bi } : undefined, weight: 6,
     })
   } else if (r && r.people >= 2) {
