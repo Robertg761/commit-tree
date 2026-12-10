@@ -149,7 +149,7 @@ export function drawNearBoughs(g: CanvasRenderingContext2D, c: SprayCtx, want: (
     const front = b.z > -0.25
     const k = front ? Math.max(Ls > c.leaf * 1.6 ? 2 : 1, Math.min(8, Math.round(Ls / (c.leaf * 1.05)))) : Math.max(1, Math.min(7, Math.round(Ls / (piece * (b.z < -0.3 ? 1.7 : 1)))))
     // (and a few of those coming straight at us hang across the trunk, in front of it)
-    const cross = b.z > 0.85 && hash(bi * 7.7 + 1.3) < 0.45
+    const cross = b.z > 0.7 && hash(bi * 7.7 + 1.3) < 0.5
     // (which way it droops: out from the trunk, the way the bough goes)
     const flip = b.xs[n - 1] - b.xs[0] >= 0 ? 1 : -1
     const fam = greens[Math.floor(hash(bi * 1.37) * greens.length)]

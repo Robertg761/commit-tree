@@ -394,13 +394,16 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     // (a sapling is slender: a stem, not a post)
     const Rpx = o.near!.trunk * (0.3 + 0.7 * smooth(Math.sqrt(all / m.total / 0.045))) * (0.4 + 0.6 * ease) * (m.limbs.length > 1 ? top : 1) * (1 - 0.35 * sap)
     const lo = Math.pow(0.3, 0.75)
+    // (a spruce's close-up trunk goes with its close-up boughs, not after them: left stout, it stood
+    // in the far cone as a see-through pole)
+    const wN = m.style.kind === 'evergreen' ? smooth((nearA - 0.55) / 0.45) : nearA
     girthOf = (r: number) => {
       const q = r / TRe, far = r * thick
       // (a sapling's own taper is kept: squeezed, its foot was hardly wider than its top)
       const nr = Rpx * (q >= 1 ? Math.pow(q, 0.5 + 0.35 * sap) : q >= 0.3 ? Math.pow(q, 0.75) : lo * Math.pow(q / 0.3, 1.15))
-      return far + (nr - far) * nearA
+      return far + (nr - far) * wN
     }
-    refPx += (Math.max(Rpx, o.near!.trunk * 0.5) - refPx) * nearA
+    refPx += (Math.max(Rpx, o.near!.trunk * 0.5) - refPx) * wN
   }
 
   // the trunk's contact with the ground
