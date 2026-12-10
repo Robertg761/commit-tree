@@ -493,8 +493,15 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     leavesOf(g, 1, X, Y, leafK, time, -Infinity, t, screen)
   } else paintWood(g, back)
   g.globalAlpha = 1
+  // A blossom is painted at the depth of the twig it grows on: with the twigs behind the thick
+  // wood (0), or in front; and of those in front, every third opens under the front leaves (1),
+  // so the crown has blossoms in it, not on it. Pulled back, they are all on top (2).
+  const hosts = sprays && nearA > 0.5 ? nearSet!.host : null
+  const bloomAt = hosts ? Uint8Array.from(hosts, (h, k) => (h >= 0 && !inFront(m.leaves[h]) ? 0 : k % 3 === 0 ? 1 : 2)) : null
+  const cr = clumpR(m) * lifeK
   // the twigs that hang behind the trunk and the limbs in front
   twigs(3)
+  if (bloomAt) drawFlowers(g, m, t, X, Y, cr, still, tint, W, H, (k) => bloomAt[k] === 0)
   // the dark rim of the limbs in front goes under the trunk, so they grow out of its bark
   g.fillStyle = rgb(shadow); g.fill(front.shadow)
   // the thick limbs in front (the trunk hides where they start), the roots, then the trunk
@@ -505,7 +512,6 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   // the squirrel's knothole and the things at the foot of the tree sit on the trunk, under the limbs in front
   // everything that lives on the tree is sized from the radius of a leaf clump on screen
   // (in the close view, of a twig of leaves)
-  const cr = clumpR(m) * lifeK
   const tintC = (c: HTMLCanvasElement, key: string) => SP.tinted(c, key, tint)
   const air = { cold: seasonMix(st).winter, wet: wth.rain }
   drawCritters(g, m, t, X, Y, cr, time, still, tintC, 'trunk', air, lx < 0)
@@ -525,16 +531,19 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     leavesOf(g, 2, X, Y, leafK, time, L ? L.settled : -Infinity, t, screen)
   } else if (farA > 0.01) leavesOf(g, 2, X, Y, leafK, time, -Infinity, t, screen)
   g.globalAlpha = 1
+  if (bloomAt) drawFlowers(g, m, t, X, Y, cr, still, tint, W, H, (k) => bloomAt[k] === 1)
   twigs(4)
 
-  drawCritters(g, m, t, X, Y, cr, time, still, tintC, 'front', air, lx < 0)
-
-  // the blossoms of releases, the golden fruit of the busiest day, and the birds (life.ts)
-  drawFlowers(g, m, t, X, Y, cr, still, tint, W, H)
+  // the blossoms of releases and the golden fruit of the busiest day (life.ts), then whoever
+  // lives here in front of them: no blossom opens across an owl's face
+  drawFlowers(g, m, t, X, Y, cr, still, tint, W, H, bloomAt ? (k) => bloomAt[k] === 2 : undefined)
   drawFruit(g, m, t, X, Y, cr, time, still, tint)
+  drawCritters(g, m, t, X, Y, cr, time, still, tintC, 'front', air, lx < 0)
   drawBirds(g, m, t, X, Y, cr, time, still, tint, W, H, lx < 0)
   // the close view's air: shafts of sun, and the leaves nearest the eye
   if (sprays) { drawShafts(g, sprays); drawNear(g, sprays) }
+  // (the golden fruit's light comes through whatever hangs in front of it)
+  drawFruit(g, m, t, X, Y, cr, time, still, tint, true)
 
   if (o.background !== false) drawFront(g, scene)
 }

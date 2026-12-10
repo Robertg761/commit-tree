@@ -7,6 +7,7 @@
 import type { TreeModel } from './model'
 import * as SP from './sprites'
 import { BIRD_BOX, BLOOMS, SPRAY_BOX, coatOf, paintBird, paintFruit, paintSpray, rng, soft } from './painters'
+import { seatOn } from './seat'
 
 /** The sizes things are painted at for detail 1: right for a clump radius of 120 px. */
 const R0 = 20, S0 = 104, F0 = 29
@@ -60,15 +61,19 @@ function atlasOf(m: TreeModel, K: number, left = false): Atlas {
   return a
 }
 
-/** Releases in bloom, each in the colours of the season it shipped in. */
-export function drawFlowers(g: CanvasRenderingContext2D, m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, still: boolean, tint: SP.Tint, W: number, H: number) {
+/**
+ * Releases in bloom, each in the colours of the season it shipped in. `pick` draws only some of
+ * them (by their index), so a blossom can be painted at the depth of the twig it grows on.
+ */
+export function drawFlowers(g: CanvasRenderingContext2D, m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, still: boolean, tint: SP.Tint, W: number, H: number, pick?: (k: number) => boolean) {
   if (!m.flowers.length) return
   // (far off, in the finale and on the card, a blossom is kept big enough to be seen)
   const r = Math.max(4.2, cr / 6), K = detailFor(g, cr)
   const a = atlasOf(m, K), A = SP.tinted(a.c, a.key, tint), glow = SP.glow()
   const span = Math.max(0.2, Math.min(2, (m.end - m.start) / 30)), pad = r * 4
-  for (const fl of m.flowers) {
-    if (t < fl.t) continue
+  for (let n = 0; n < m.flowers.length; n++) {
+    const fl = m.flowers[n]
+    if (t < fl.t || (pick && !pick(n))) continue
     const px = X(fl.x, fl.y), py = Y(fl.y)
     if (px < -pad || px > W + pad || py < -pad || py > H + pad) continue
     // it opens: swelling a little past its size, then settling
@@ -80,18 +85,24 @@ export function drawFlowers(g: CanvasRenderingContext2D, m: TreeModel, t: number
   }
 }
 
-/** The golden fruit of the busiest day, hanging on its stalk, glowing. */
-export function drawFruit(g: CanvasRenderingContext2D, m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, time: number, still: boolean, tint: SP.Tint) {
+/**
+ * The golden fruit of the busiest day, hanging on its stalk, glowing. Drawn once in its place
+ * and, with `through`, once more after the leaves nearest the eye: its light comes through them,
+ * so the year's biggest day is never just a dark shape behind a leaf.
+ */
+export function drawFruit(g: CanvasRenderingContext2D, m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, time: number, still: boolean, tint: SP.Tint, through = false) {
   const f = m.fruit
   if (!f || t < f.t) return
   const px = X(f.x, f.y), py = Y(f.y)
   const r = Math.max(7, cr * 0.25) * Math.min(1, (t - f.t) / 2 + 0.2), k = r / F0
   const K = detailFor(g, cr), a = atlasOf(m, K), A = SP.tinted(a.c, a.key, tint)
   const pulse = still ? 1 : 1 + 0.1 * Math.sin(time * 2.4), gr = r * 3.2 * pulse
-  g.globalAlpha = 0.8; g.drawImage(SP.glow(), px - gr, py - gr, gr * 2, gr * 2); g.globalAlpha = 1
+  if (through) { g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.34; g.drawImage(SP.glow(), px - gr * 1.25, py - gr * 1.25, gr * 2.5, gr * 2.5); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 0.6 }
+  else { g.globalAlpha = 0.8; g.drawImage(SP.glow(), px - gr, py - gr, gr * 2, gr * 2); g.globalAlpha = 1 }
   // (its middle is where the model has it: the stalk rises from there to the twig)
   g.drawImage(A, FX * K, 0, FW * K, FH * K, px - 40 * k, py - (4 + F0 * 1.55) * k, FW * k, FH * k)
-  if (!still) sparkle(g, px + r * 1.0 * Math.cos(time), py - r * 0.9 * Math.abs(Math.sin(time * 0.7)), 0.6 + 0.4 * Math.sin(time * 3), r * 0.8)
+  g.globalAlpha = 1
+  if (!still && through) sparkle(g, px + r * 1.0 * Math.cos(time), py - r * 0.9 * Math.abs(Math.sin(time * 0.7)), 0.6 + 0.4 * Math.sin(time * 3), r * 0.8)
 }
 
 function sparkle(g: CanvasRenderingContext2D, x: number, y: number, a: number, r: number) {
@@ -116,7 +127,10 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
     const fly = Math.min(1, (t - b.t) / 3), dir = b.flip ? -1 : 1
     // drawn mirrored when the sun is on the left: the picture facing the other way, so the bird still faces its own
     const mir = sunLeft ? -1 : 1, face = dir * mir
-    const tx = X(b.x, b.y), ty = Y(b.y)
+    let tx = X(b.x, b.y), ty = Y(b.y)
+    // where the branch under it is thick enough to stand on, its feet are on the bark, not in it
+    const seat = seatOn(tx, ty, S * 0.1)
+    if (seat) { tx = seat.x; ty = seat.y }
     if (fly < 1) {
       // on its way in, from up and out to the side
       const e = 1 - Math.pow(1 - fly, 2)
@@ -131,8 +145,12 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
     A ??= SP.tinted(a.c, a.key, tint)
     const i = a.birds.get(`${b.color}|${face}`) ?? 0
     const bob = still ? 0 : Math.abs(Math.sin(time * 1.3 + b.t)) * S * 0.025
-    // its shade on the wood under it, away from the sun
-    g.globalAlpha = 0.55; g.drawImage(A, a.sh.x * K, a.sh.y * K, a.sh.w * K, a.sh.h * K, tx - S * (sunLeft ? 0.33 : 0.62), ty - S * 0.06, S * 0.95, S * 0.26); g.globalAlpha = 1
+    // its shade on the wood under it, away from the sun and along the branch (on a thin twig there is nothing to shade)
+    if (seat) {
+      g.save(); g.translate(tx, ty); g.rotate(seat.a); g.globalAlpha = 0.55
+      g.drawImage(A, a.sh.x * K, a.sh.y * K, a.sh.w * K, a.sh.h * K, -S * (sunLeft ? 0.33 : 0.62), -S * 0.07, S * 0.95, Math.min(S * 0.26, seat.r * 1.2))
+      g.restore()
+    }
     if (sunLeft) { g.save(); g.translate(tx, 0); g.scale(-1, 1); g.translate(-tx, 0) }
     g.drawImage(A, (i % 3) * BW * K, (a.by + Math.floor(i / 3) * BH) * K, BW * K, BH * K, tx - (face > 0 ? BIRD_BOX.l : BIRD_BOX.r) * S0 * k, ty - bob - BIRD_BOX.u * S0 * k, BW * k, BH * k)
     if (sunLeft) g.restore()

@@ -12,6 +12,7 @@ import { dayOfYear } from '../sim'
 import type { TreeModel } from './model'
 import { kindOf, seasonMix, seasonOf, type WeatherKind } from './weather'
 import { ART, paintSign, rimLight, rng as seeded, type Art, type ArtKind } from './painters'
+import { seatOn } from './seat'
 
 export type CritterKind = 'squirrel' | 'owl' | 'ladybug' | 'butterfly' | 'nest' | 'hive' | 'swing' | 'mushroom' | 'icicle' | 'web' | 'sign'
 export interface Critter {
@@ -295,6 +296,8 @@ function signSprite(text: string, K: number) {
   return c
 }
 
+/** What hangs under its branch, not on it. */
+const HANGS = new Set<string>(['hive', 'icicle', 'web', 'swing'])
 /** Pictures that read the same mirrored: they can turn their lit side to wherever the sun is. */
 const EITHER_WAY = new Set<ArtKind>(['mushroom', 'mushroom2', 'hive', 'owl', 'hole', 'icicle', 'chrysalis', 'egg', 'acorn'])
 /**
@@ -324,9 +327,11 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
     if (o.alpha !== undefined && o.alpha < 1) g.globalAlpha = 1
   }
   /** The shade of something sitting on the wood, `w` picture units wide. */
-  const shade = (x: number, y: number, w: number, alpha = 0.6) => {
+  const shade = (x: number, y: number, w: number, alpha = 0.6, a = 0) => {
     const s = SLOTS.get('shadow')!
-    g.globalAlpha = alpha; g.drawImage(A, s.x * K, s.y * K, s.w * K, s.h * K, x - w * u * (sunLeft ? 0.38 : 0.62), y - w * u * 0.1, w * u, w * u * 0.3); g.globalAlpha = 1
+    g.save(); g.translate(x, y); if (a) g.rotate(a)
+    g.globalAlpha = alpha; g.drawImage(A, s.x * K, s.y * K, s.w * K, s.h * K, -w * u * (sunLeft ? 0.38 : 0.62), -w * u * 0.1, w * u, w * u * 0.3)
+    g.restore()
   }
   for (const c of m.critters) {
     if (t < c.t) continue
@@ -336,7 +341,12 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
     if ((layer === 'trunk') !== onTrunk) continue
     const age = t - c.t, pop = Math.min(1, age / 1.2), e = 1 - Math.pow(1 - pop, 3)
     const [tx, ty] = critterAt(m, c, t)
-    const x = X(tx, ty), y = Y(ty)
+    let x = X(tx, ty), y = Y(ty)
+    // On a limb thick enough to be painted, it sits on the bark's upper side (or hangs from its
+    // underside), not on the limb's centre line; `on` is null on a thin twig or against the trunk.
+    const on = c.limb < 0 || c.kind === 'sign' || c.kind === 'ladybug' ? null : seatOn(x, y, 8 * u, HANGS.has(c.kind) || (c.kind === 'butterfly' && air.cold > 0.3))
+    if (on && c.kind !== 'butterfly') { x = on.x; y = on.y }
+    const lean = on ? on.a : 0
     const tm = still ? 0 : time
     switch (c.kind) {
       case 'sign': {
@@ -347,15 +357,19 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
       case 'mushroom': {
         // red caps after rain, tan ones after fog; a longer stretch brings up more of them, and they grow in over a few days
         const n = Math.min(3, 1 + Math.floor(c.n / 9)), up = Math.min(1, age / Math.max(1.5, Math.min(6, c.n * 0.5))), sz = c.size * (0.25 + 0.75 * (1 - Math.pow(1 - up, 2)))
-        shade(x, y, 34 * n * sz, 0.5)
-        for (let i = n - 1; i >= 0; i--) stamp(c.flip ? 'mushroom2' : 'mushroom', x + (i - (n - 1) / 2) * u * 34 * sz * (i % 2 ? 1 : -1) * (n > 1 ? 1 : 0) + (n > 1 ? (i - (n - 1) / 2) * u * 8 * sz : 0), y, sz * (1 - 0.24 * i))
+        if (on || c.limb < 0) shade(x, y, 34 * n * sz, 0.5, lean)
+        for (let i = n - 1; i >= 0; i--) {
+          // (side by side along the branch)
+          const dx = (i - (n - 1) / 2) * u * 34 * sz * (i % 2 ? 1 : -1) * (n > 1 ? 1 : 0) + (n > 1 ? (i - (n - 1) / 2) * u * 8 * sz : 0)
+          stamp(c.flip ? 'mushroom2' : 'mushroom', x + dx * Math.cos(lean), y + dx * Math.sin(lean), sz * (1 - 0.24 * i), lean ? { rot: lean * 0.5 } : {})
+        }
         break
       }
       case 'icicle': {
         // they lengthen through the quiet stretch, and melt away when winter does
         const a = Math.min(1, air.cold * 1.8)
         if (a < 0.03) break
-        stamp('icicle', x, y + u * 4, c.size, { alpha: a, sy: 0.5 + 0.5 * Math.min(1, age / Math.max(1, c.n)) })
+        stamp('icicle', x, y + u * 4, c.size, { alpha: a, sy: 0.5 + 0.5 * Math.min(1, age / Math.max(1, c.n)), rot: Math.max(-0.3, Math.min(0.3, lean)) })
         break
       }
       case 'web': stamp('web', x, y, c.size * e, { alpha: 0.92, rot: still ? 0 : Math.sin(tm * 0.9 + c.seed * 8) * 0.05 }); break
@@ -371,17 +385,17 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
           }
         } else {
           // later in the year, up on a limb with its acorn
-          shade(x, y, 70)
+          if (on) shade(x, y, 70, 0.6, lean)
           stamp('squirrel', x, y - (still ? 0 : Math.max(0, Math.sin(tm * 2.2 + c.seed * 9)) * u * 1.5), e)
         }
         break
       }
-      case 'owl': { const blink = !still && Math.sin(tm * 0.9 + c.seed * 7) > 0.985; shade(x, y, 66); stamp('owl', x, y, e, { sy: blink ? 0.97 : 1 }); break }
+      case 'owl': { const blink = !still && Math.sin(tm * 0.9 + c.seed * 7) > 0.985; if (on) shade(x, y, 66, 0.6, lean); stamp('owl', x, y, e, { sy: blink ? 0.97 : 1 }); break }
       case 'ladybug': { const a = still ? 0 : Math.sin(tm * 0.7 + c.seed * 20); stamp('ladybug', x + a * u * 6, y - a * u * 4, e, { rot: -0.6 + (c.flip ? Math.PI * 0.8 : 0) }); break }
       case 'butterfly': {
         // no butterfly flies in winter: it hangs where it was as a chrysalis, and is out again in spring
         const tucked = Math.max(0, Math.min(1, (air.cold - 0.3) / 0.4))
-        if (tucked > 0.02) stamp('chrysalis', x, y, e, { alpha: tucked, rot: still ? 0 : Math.sin(tm * 1.1 + c.seed * 12) * 0.1 })
+        if (tucked > 0.02) stamp('chrysalis', on ? on.x : x, on ? on.y : y, e, { alpha: tucked, rot: still ? 0 : Math.sin(tm * 1.1 + c.seed * 12) * 0.1 })
         if (tucked > 0.98) break
         const ph = tm * 0.8 + c.seed * 30
         const bx = x + Math.sin(ph) * cr * 0.7, by = y - cr * 0.35 + Math.sin(ph * 2.3) * cr * 0.26
@@ -396,10 +410,15 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
       case 'nest': {
         // eggs in spring and summer; in autumn and winter it is a stash of acorns
         const stash = stashSeason(c.t)
-        shade(x, y, 120)
-        stamp('nestb', x, y, e)
-        for (let i = 0; i < c.n; i++) stamp(stash ? 'acorn' : 'egg', x + (i - (c.n - 1) / 2) * u * 17 * e, y - u * (14 + (i % 2) * 4) * e, e, { rot: (i - (c.n - 1) / 2) * 0.16 })
-        stamp('nest', x, y, e)
+        // (it settles into the slope of its branch a little, eggs and all)
+        const tilt = lean * 0.6, cs = Math.cos(tilt), sn = Math.sin(tilt)
+        if (on) shade(x, y, 120, 0.6, lean)
+        stamp('nestb', x, y, e, { rot: tilt })
+        for (let i = 0; i < c.n; i++) {
+          const ex = (i - (c.n - 1) / 2) * u * 17 * e, ey = -u * (14 + (i % 2) * 4) * e
+          stamp(stash ? 'acorn' : 'egg', x + ex * cs - ey * sn, y + ex * sn + ey * cs, e, { rot: (i - (c.n - 1) / 2) * 0.16 + tilt })
+        }
+        stamp('nest', x, y, e, { rot: tilt })
         break
       }
       case 'hive': {
@@ -420,7 +439,9 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
         g.lineCap = 'round'
         for (const [col, lw, off] of [['rgba(92,70,58,.96)', Math.max(1, u * 2.6), 0], ['rgba(232,204,160,.75)', Math.max(0.5, u * 0.9), u * 0.7]] as [string, number, number][]) {
           g.strokeStyle = col; g.lineWidth = lw
-          g.beginPath(); g.moveTo(x - u * 38 + off, y); g.lineTo(sx - u * 38 + off, sy - u * 2); g.moveTo(x + u * 38 + off, y); g.lineTo(sx + u * 38 + off, sy - u * 2); g.stroke()
+          // (each rope is tied where the branch is above it)
+          const tie = Math.tan(Math.max(-0.8, Math.min(0.8, lean))) * u * 38
+          g.beginPath(); g.moveTo(x - u * 38 + off, y - tie); g.lineTo(sx - u * 38 + off, sy - u * 2); g.moveTo(x + u * 38 + off, y + tie); g.lineTo(sx + u * 38 + off, sy - u * 2); g.stroke()
         }
         stamp('seat', sx, sy, e, { rot: -sw * 0.6 })
         break
