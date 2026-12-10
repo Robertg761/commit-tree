@@ -49,7 +49,9 @@ export function Reveal() {
     })
     return () => { live = false; if (made) URL.revokeObjectURL(made) }
   }, [data, run, slug])
-  const canShareFile = !!file && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })
+  // (whether this phone can share a picture is known before the picture is: the buttons take their places once, and keep them)
+  const [shareable] = useState(() => { try { return typeof navigator.canShare === 'function' && navigator.canShare({ files: [new File([new Blob(['x'], { type: 'image/png' })], 'card.png', { type: 'image/png' })] }) } catch { return false } })
+  const canShareFile = shareable
   const copy = () => { void navigator.clipboard?.writeText(location.href).then(() => { setCopied(true); sfx.tick(880); setTimeout(() => setCopied(false), 1800) }) }
   return (
     <>
@@ -64,11 +66,11 @@ export function Reveal() {
       <div className="actions">
         <div className="lead">
           {/* (the download is in its place from the start, and wakes when the picture is ready: nothing jumps) */}
-          {canShareFile && <button className="button primary" onClick={() => navigator.share({ files: [file!], title: `Commit Tree ${data.year}`, url: location.href }).catch(() => {})}>
+          {canShareFile && <button className={`button primary ${file ? '' : 'wait'}`} aria-disabled={!file} onClick={() => { if (file) navigator.share({ files: [file], title: `Commit Tree ${data.year}`, url: location.href }).catch(() => {}) }}>
             <svg viewBox="0 0 24 24" aria-hidden><path d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5M6 12.5v6h12v-6" /></svg>Share card
           </button>}
           <a className={`button ${canShareFile ? 'pill dark' : 'primary'} ${url ? '' : 'wait'}`} href={url ?? undefined} download={`commit-tree-${slug}.png`} aria-disabled={!url} onClick={(e) => { if (!url) { e.preventDefault(); return } sfx.tick(880); setSaved(true); setTimeout(() => setSaved(false), 2200) }}>
-            <svg viewBox="0 0 24 24" aria-hidden><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14" /></svg>{!url ? 'Preparing…' : saved ? 'Saved ✓' : canShareFile ? 'Download' : 'Download card'}
+            <svg viewBox="0 0 24 24" aria-hidden><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14" /></svg>{!url && !canShareFile ? 'Preparing…' : saved ? 'Saved ✓' : canShareFile ? 'Download' : 'Download card'}
           </a>
         </div>
         <div className="more">

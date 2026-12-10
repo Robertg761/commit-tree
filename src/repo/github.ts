@@ -32,7 +32,7 @@ export class RepoError extends Error {
 /** "https://github.com/a/b", "github.com/a/b/tree/main", "a/b" or "a/b.git" -> "a/b". */
 const NOT_OWNERS = new Set(['orgs', 'sponsors', 'settings', 'marketplace', 'topics', 'collections', 'features', 'explore', 'notifications', 'login', 'about', 'pricing', 'enterprise', 'search', 'users', 'apps', 'codespaces', 'issues', 'pulls', 'new', 'organizations', 'trending', 'readme', 'events'])
 export function parseRepo(input: string): string | null {
-  const s = input.trim().replace(/\s*\/\s*/g, '/').replace(/^git@github\.com:/i, '').replace(/^(https?:\/\/)?(www\.)?github\.com\//i, '').replace(/\.git$/i, '')
+  const s = input.trim().replace(/[.,;:!?)\]]+$/, '').replace(/\s*\/\s*/g, '/').replace(/^git@github\.com:/i, '').replace(/^(https?:\/\/)?(www\.)?github\.com\//i, '').replace(/\.git$/i, '')
   const m = s.match(/^([A-Za-z0-9-]{1,39})\/([A-Za-z0-9._-]{1,100})(?:[/?#].*)?$/)
   return m && !NOT_OWNERS.has(m[1].toLowerCase()) ? `${m[1]}/${m[2]}` : null
 }
@@ -76,6 +76,8 @@ export async function fetchRepo(fullName: string, opts: Opts = {}): Promise<RawR
       const msg = await res.clone().json().then((b) => String(b?.message ?? ''), () => '')
       if (remaining === '0' || res.headers.has('retry-after') || /rate limit/i.test(msg) || res.status === 429) {
         const wait = Number(res.headers.get('retry-after'))
+        // (the short "too many at once" limit clears in about a minute; the hourly one at its reset time)
+        if (remaining !== '0') throw new RepoError('GitHub asked for a short pause: too many calls at once.', 'ratelimit', Date.now() + (wait || 60) * 1000)
         const reset = Number(res.headers.get('x-ratelimit-reset')) * 1000 || (wait ? Date.now() + wait * 1000 : 0) || undefined
         throw new RepoError('GitHub\'s free limit (a few repos an hour) is used up for now.', 'ratelimit', reset)
       }
@@ -102,7 +104,7 @@ export async function fetchRepo(fullName: string, opts: Opts = {}): Promise<RawR
       const r = await call(path)
       if (r.status !== 202) { counted.set(fullName.toLowerCase() + path, { at: Date.now(), body: r.body ?? [] }); return (r.body ?? []) as T }
       // (the first visit to a repo makes GitHub count it from scratch: say so, so the wait makes sense)
-      if (!counting) { counting = true; step('GitHub is counting this repo\'s commits for the first time (usually 10 to 30 seconds)') }
+      if (!counting) { counting = true; step('First visit here: GitHub is counting its commits (10 to 30 s)') }
       if (i < tries - 1) await sleep(Math.min(6000, 1500 * 1.6 ** i), signal)
     }
     if (optional) { partial = true; return [] as T }

@@ -443,8 +443,8 @@ button:active, .button:active, .pill:active { transform: scale(.97); }
 .home.again .tagline { animation-delay: .04s; } .home.again .paste-wrap { animation-delay: .08s; } .home.again .examples, .home.again .fine { animation-delay: .12s; }
 /* planting: the box holds still and says what it's doing; the rest steps back */
 .home .examples, .home .fine { transition: opacity .35s ease, filter .35s ease; }
-.home.busy .examples, .home.busy .fine { opacity: .55; filter: saturate(.7); }
-.home.busy .examples:hover, .home.busy .examples:focus-within { opacity: 1; filter: none; }
+/* (the examples stay at full strength while a repo plants: picking one instead is a good way out of a long wait) */
+.home.busy .fine { opacity: .55; filter: saturate(.7); }
 .home.busy .paste input { color: #6d5d50; }
 .paste input:disabled { -webkit-text-fill-color: currentColor; opacity: 1; }
 .paste button[aria-busy="true"] { cursor: progress; opacity: 1; }
@@ -472,3 +472,28 @@ button:active, .button:active, .pill:active { transform: scale(.97); }
 .home .topbar { position: absolute; }
 .tokenbox { background: rgba(28, 20, 52, .55); border-color: rgba(255, 255, 255, .25); color: #fff6ea; text-shadow: none; max-width: 520px; margin-left: auto; margin-right: auto; }
 @media (prefers-reduced-motion: reduce) { .paste.shake { animation: none; } .home h1 .word span, .home .tagline, .home .paste-wrap, .home .examples, .home .fine, .paste-note > * { animation-duration: .01s !important; animation-delay: 0s !important; } }
+
+/* a shared link: the meadow alone for a moment; the start screen shows (already settled) only if planting takes a while */
+.home.cold > *, .home.cold h1 .word span { animation: none; }
+.home.cold > :not(.topbar) { animation: fade .45s ease-out .7s backwards; }
+/* the title's kicker and the sound switch arrive with the title, not before it */
+.home.first .kicker { animation: fade .6s ease-out .05s backwards; }
+.home.first .topbar { animation: fade .6s ease-out .3s backwards; }
+/* the white title keeps its edge when a cloud drifts behind it */
+.home h1 { text-shadow: 0 4px 40px rgba(60, 30, 90, .45), 0 2px 14px rgba(40, 26, 80, .35), 0 1px 2px rgba(40, 26, 80, .25); }
+/* where the typing goes, and the button's ring, visible against their own colours */
+.paste:focus-within { box-shadow: 0 0 0 3px rgba(255, 210, 127, .9), 0 8px 30px rgba(20, 20, 50, .18); }
+.paste button:focus-visible { outline-color: #fff; }
+/* the start screen fits the window: no scrollbar at 1280x720, and no sideways shift if one is needed */
+.overlay.ph-home { scrollbar-gutter: stable both-edges; }
+.home { padding-bottom: 14vh; }
+@media (max-height: 760px) and (min-width: 600px) { .home { padding-top: 6vh; } .home .tagline { margin-bottom: 1rem; } .examples { margin-top: .8rem; } }
+/* phones: the key is told on the tree itself, so the start screen keeps clear of the seed below */
+@media (max-width: 599px) {
+  .fine.legend { display: none; }
+  .paste-note { min-height: 1.6rem; }
+  .home .examples { margin-top: .7rem; gap: .4rem; } .home .examples .pill.dark { min-height: 38px; }
+  .home .fine { font-size: .78rem; }
+  /* (an error already says what to do: the footnote steps aside so the seed below stays clear of words) */
+  .home.has-err > .fine:not(.tokenbox) { display: none; }
+}

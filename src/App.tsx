@@ -14,7 +14,8 @@ export default function App() {
   const [was, setWas] = useState({ phase, attempt })
   const [linger, setLinger] = useState<number | null>(null)
   if (was.phase !== phase || was.attempt !== attempt) {
-    setLinger(was.phase === 'play' && phase === 'reveal' ? was.attempt : null)
+    // (and from the tree to the home page: the meadow fades up over it, rather than a cut)
+    setLinger(was.phase === 'play' && (phase === 'reveal' || phase === 'home') ? was.attempt : null)
     setWas({ phase, attempt })
   }
   useEffect(() => {
@@ -26,7 +27,8 @@ export default function App() {
     const q = new URLSearchParams(location.search)
     const repo = q.get('repo') && parseRepo(q.get('repo')!)
     // (a shared link opens its story; that page has no home page under it in this tab's history)
-    if (repo || q.get('play') === 'robert') history.replaceState({ story: 1, h: -1 }, '', location.href)
+    // (a reload keeps the page's own state: where it stood in the history, the moment it was on, or the card)
+    if ((repo || q.get('play') === 'robert') && typeof history.state?.h !== 'number') history.replaceState({ story: 1, h: -1 }, '', location.href)
     if (repo) useGame.getState().loadRepo(repo, true)
     else if (q.get('play') === 'robert') useGame.getState().loadRobert(true)
     else if (q.has('repo') || q.has('play')) { const u = new URL(location.href); u.searchParams.delete('repo'); u.searchParams.delete('play'); history.replaceState({ h: 0 }, '', u) }
