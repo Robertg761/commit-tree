@@ -6,19 +6,22 @@
 /** Points on screen: x, y and the radius there. */
 export let WX = new Float32Array(1024), WY = new Float32Array(1024), WR = new Float32Array(1024)
 let used = 0
-/** Per kept branch: its index, where its points start, how many, the first that shows, and its
- *  group (0 behind the trunk, 1 the trunk and roots, 2 in front). */
+/** Per kept branch, KS numbers: its index, where its points start, how many, the first that shows,
+ *  its group (0 behind the trunk, 1 the trunk and roots, 2 in front), how many drawn points there
+ *  are to each point of the model's branch, how far it has grown (in the model's points), and over
+ *  how many drawn points its foot fades into the wood it grows from (0: it comes out from behind it). */
 export const KEPT: number[] = []
+export const KS = 8
 
 export function resetWood() { used = 0; KEPT.length = 0 }
 
-export function keepWood(bi: number, n: number, from: number, group: number, px: Float32Array, py: Float32Array, pr: Float32Array) {
+export function keepWood(bi: number, n: number, from: number, group: number, px: Float32Array, py: Float32Array, pr: Float32Array, sub = 1, grown = n - 1, fade = 0) {
   if (used + n > WX.length) {
     const grow = (a: Float32Array) => { const b = new Float32Array((used + n) * 2); b.set(a); return b }
     WX = grow(WX); WY = grow(WY); WR = grow(WR)
   }
   WX.set(px.subarray(0, n), used); WY.set(py.subarray(0, n), used); WR.set(pr.subarray(0, n), used)
-  KEPT.push(bi, used, n, from, group)
+  KEPT.push(bi, used, n, from, group, sub, grown, fade)
   used += n
 }
 
@@ -30,7 +33,7 @@ export function keepWood(bi: number, n: number, from: number, group: number, px:
  */
 export function woodAt(px: number, py: number, reach = 14): { x: number; y: number; a: number; r: number } | null {
   let best = Infinity, bx = 0, by = 0, ba = 0, br = 0
-  for (let k = 0; k < KEPT.length; k += 5) {
+  for (let k = 0; k < KEPT.length; k += KS) {
     const o = KEPT[k + 1], n = KEPT[k + 2]
     for (let i = Math.max(0, KEPT[k + 3]); i < n - 1; i++) {
       const x0 = WX[o + i], y0 = WY[o + i], dx = WX[o + i + 1] - x0, dy = WY[o + i + 1] - y0

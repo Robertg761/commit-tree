@@ -80,12 +80,21 @@ const GREEN = { dark: [20, 56, 46], mid: [50, 112, 56], light: [136, 182, 70], r
 
 export interface Bloom { deep: RGB; mid: RGB; pale: RGB; shade: RGB; heart: RGB }
 const bloom = (deep: RGB, mid: RGB, pale: RGB, shade: RGB, heart: RGB = [226, 96, 110]): Bloom => ({ deep, mid, pale, shade, heart })
-/** A release keeps the colours of the season it shipped in: winter, spring, summer, autumn (as weather.ts SEASONS), four kinds each. */
+/**
+ * A release keeps the colours of the season it shipped in: winter, spring, summer, autumn (as
+ * weather.ts SEASONS), four kinds each. A season's four are close kin (two neighbouring hues, each
+ * in a fuller and a paler make), and every season's are pale: blossoms are the quiet lights of the
+ * crown, so a tree in bloom reads as one tree, not as confetti.
+ */
 export const BLOOMS: Bloom[][] = [
-  [bloom([170, 186, 226], [232, 238, 250], [255, 255, 255], [112, 122, 178], [120, 150, 214]), bloom([146, 22, 50], [214, 60, 76], [252, 150, 146], [88, 18, 62], [250, 206, 90]), bloom([212, 128, 160], [246, 214, 226], [255, 247, 249], [146, 92, 140], [220, 96, 130]), bloom([176, 206, 190], [238, 247, 240], [255, 255, 255], [110, 140, 150], [150, 190, 120])],
-  [bloom([226, 96, 132], [248, 178, 196], [255, 240, 240], [150, 70, 120], [214, 80, 110]), bloom([240, 150, 176], [252, 226, 232], [255, 252, 250], [160, 100, 140], [226, 110, 130]), bloom([108, 148, 226], [176, 206, 246], [238, 245, 255], [80, 90, 170], [250, 214, 110]), bloom([196, 58, 130], [238, 130, 180], [255, 214, 232], [120, 40, 110], [250, 200, 120])],
-  [bloom([226, 108, 38], [250, 176, 84], [255, 236, 170], [150, 66, 60], [150, 60, 30]), bloom([230, 158, 28], [252, 220, 96], [255, 250, 200], [160, 110, 50], [176, 96, 24]), bloom([226, 78, 110], [250, 140, 150], [255, 222, 212], [150, 50, 100], [250, 206, 100]), bloom([244, 194, 108], [255, 240, 196], [255, 253, 238], [170, 130, 100], [226, 130, 50])],
-  [bloom([176, 68, 28], [226, 124, 54], [250, 202, 132], [110, 40, 50], [110, 44, 24]), bloom([200, 128, 18], [238, 184, 60], [255, 236, 160], [130, 84, 40], [130, 70, 20]), bloom([130, 28, 70], [190, 70, 100], [240, 160, 170], [80, 20, 70], [250, 200, 110]), bloom([98, 70, 180], [160, 130, 220], [228, 216, 250], [60, 44, 130], [250, 214, 110])],
+  // winter: white with a breath of blue, and blush
+  [bloom([170, 186, 226], [232, 238, 250], [255, 255, 255], [112, 122, 178], [120, 150, 214]), bloom([212, 128, 160], [246, 214, 226], [255, 247, 249], [146, 92, 140], [220, 96, 130]), bloom([186, 196, 230], [238, 242, 252], [255, 255, 255], [120, 128, 180], [150, 160, 220]), bloom([222, 150, 176], [250, 226, 234], [255, 250, 251], [150, 100, 146], [226, 110, 140])],
+  // spring: pinks
+  [bloom([226, 96, 132], [248, 178, 196], [255, 240, 240], [150, 70, 120], [214, 80, 110]), bloom([240, 150, 176], [252, 226, 232], [255, 252, 250], [160, 100, 140], [226, 110, 130]), bloom([232, 120, 150], [250, 200, 212], [255, 244, 244], [156, 84, 128], [220, 90, 116]), bloom([244, 176, 196], [253, 234, 238], [255, 253, 252], [164, 112, 146], [230, 120, 136])],
+  // summer: cream and soft yellow
+  [bloom([244, 194, 108], [255, 240, 196], [255, 253, 238], [170, 130, 100], [226, 130, 50]), bloom([232, 170, 50], [252, 224, 116], [255, 250, 206], [160, 114, 56], [176, 96, 24]), bloom([240, 206, 140], [255, 246, 214], [255, 254, 244], [172, 140, 110], [226, 140, 60]), bloom([236, 182, 80], [253, 230, 140], [255, 251, 214], [164, 122, 64], [186, 104, 30])],
+  // autumn: ivory and apricot, pale against the turned leaves
+  [bloom([226, 190, 150], [252, 240, 222], [255, 253, 246], [160, 124, 110], [190, 110, 50]), bloom([240, 176, 130], [252, 220, 190], [255, 244, 230], [160, 104, 88], [170, 84, 40]), bloom([230, 200, 166], [253, 244, 230], [255, 254, 248], [164, 130, 116], [196, 116, 56]), bloom([244, 190, 150], [253, 226, 200], [255, 247, 235], [164, 112, 94], [176, 90, 44])],
 ]
 
 /** One five-petal blossom of radius r. */
@@ -145,6 +154,28 @@ export function paintSpray(g: Ctx, r: number, v: number, B: Bloom, R: Rand) {
   g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(bx * 0.4, by * 0.3, bx, by); g.strokeStyle = rgb(mix(GREEN.mid, [110, 79, 58], 0.4)); g.lineWidth = Math.max(0.6, r * 0.06); g.stroke()
   paintBud(g, bx, by, r * 0.5, heads.length === 1 ? rr(R, -1.2, -0.6) : rr(R, 2.6, 3.6), B)
   for (let i = heads.length - 1; i >= 0; i--) paintBlossom(g, heads[i][3], heads[i][4], r * heads[i][2], rr(R, 0, 6), B, R)
+}
+
+/** How far a set blossom reaches from its point on the twig, in blossom radii. */
+export const SET_BOX = { l: 1.7, r: 1.7, u: 2.0, d: 0.3 }
+/** What a blossom leaves when it is over, by season: [deep, pale]. Small and muted: a release that shipped a while ago. */
+const HIPS: [RGB, RGB][] = [[[142, 62, 70], [222, 160, 160]], [[112, 140, 72], [190, 208, 132]], [[184, 128, 58], [240, 204, 136]], [[134, 58, 50], [216, 138, 104]]]
+/** A blossom that has set: two or three small hips on their stems, where the spray was (season s, blossom radius r). */
+export function paintSet(g: Ctx, r: number, s: number, R: Rand) {
+  const [deep, pale] = HIPS[s % 4]
+  const n = R() < 0.5 ? 3 : 2
+  g.lineCap = 'round'
+  for (let i = 0; i < n; i++) {
+    const a = -Math.PI / 2 + (i - (n - 1) / 2) * 0.72 + rr(R, -0.15, 0.15), L = r * rr(R, 0.85, 1.3)
+    const x = Math.cos(a) * L, y = Math.sin(a) * L, rb = r * rr(R, 0.27, 0.36)
+    g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(x * 0.4 + r * 0.1, y * 0.5, x, y)
+    g.strokeStyle = rgb(mix(GREEN.mid, [110, 79, 58], 0.55)); g.lineWidth = Math.max(0.7, r * 0.07); g.stroke()
+    const gr = g.createRadialGradient(x + rb * 0.35, y - rb * 0.4, rb * 0.1, x, y, rb * 1.1)
+    gr.addColorStop(0, rgb(pale)); gr.addColorStop(0.55, rgb(deep)); gr.addColorStop(1, rgb(mix(deep, VIOLET, 0.45)))
+    g.beginPath(); g.arc(x, y, rb, 0, TAU); g.fillStyle = gr; g.fill()
+    // the dried tip of the flower it was
+    g.beginPath(); g.arc(x + Math.cos(a) * rb * 0.95, y + Math.sin(a) * rb * 0.95, rb * 0.17, 0, TAU); g.fillStyle = rgb([70, 48, 40]); g.fill()
+  }
 }
 
 // ---------- the golden fruit ----------

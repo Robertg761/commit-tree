@@ -51,7 +51,7 @@ export interface Leaf {
   /** In the close view (paint.ts): 1 drawn as a twig of single leaves, 2 part of the blurred deep of the crown, 0 not drawn. */
   nk?: number
 }
-export interface Posed { x: number; y: number; bx: number; by: number; limb: number }
+export interface Posed { x: number; y: number; bx: number; by: number; limb: number; /** The branch it sits on, if it sits on one. */ ab?: number }
 export interface Flower extends Posed {
   t: number; label: string; date: string; v: number
   /** The season it was released in (0 winter, 1 spring, 2 summer, 3 autumn): its colours. */
@@ -89,8 +89,11 @@ export interface TreeModel {
   bounds: { minX: number; maxX: number; maxY: number }
   /** How big the whole tree is on day t, 0..1 of its finished size. */
   scale: (t: number) => number
-  /** How far up the trunk the year has reached on day t (tree space). */
+  /** How far up the trunk the year has reached on day t (tree space): where its newest limb leaves it. */
   trunkAt: (t: number) => number
+  /** The top of the trunk's leading shoot on day t, and how long that shoot is (both tree space). */
+  tipAt: (t: number) => number
+  leadAt: (t: number) => number
   commitsBy: (t: number) => number
   style: Style
   total: number
@@ -173,12 +176,12 @@ export function buildTree(data: YearData): TreeModel {
       : `${data.repo.name} was planted on ${fmtDate(created!)}, ${created!.slice(0, 4)}. On ${fmtDate(startDate)} it's a ${age}-old sapling.`,
   }
   // growth: a fifth by time, the rest by commits, so busy stretches shoot up and quiet ones rest
-  const progress = (t: number) => {
-    const tf = clamp01((t - start) / span)
+  const timeF = (t: number) => clamp01((t - start) / span)
+  const commitF = (t: number) => {
     const lo = commitsBy(Math.floor(t)), hi = commitsBy(Math.floor(t) + 1), f = t - Math.floor(t)
-    const cf = clamp01((lo + (hi - lo) * f - before) / total)
-    return 0.2 * tf + 0.8 * cf
+    return clamp01((lo + (hi - lo) * f - before) / total)
   }
+  const progress = (t: number) => 0.2 * timeF(t) + 0.8 * commitF(t)
   // most of the size comes early (a young tree shoots up, a mature one fills out), so the tree
   // holds the screen all year instead of staying small until autumn
   const scale = (t: number) => sap + (1 - sap) * Math.pow(progress(t), 0.55)
@@ -227,13 +230,13 @@ export function buildTree(data: YearData): TreeModel {
   const lean = (rand() - 0.5) * 0.05
 
   // limbs: the active weeks in a few unbroken stretches of the year, each stretch one limb
-  const L = units.length <= 2 ? 1 : Math.max(2, Math.min(st.kind === 'evergreen' ? 10 : 8, Math.round(1.2 * Math.sqrt(units.length))))
+  const L = units.length <= 2 ? 1 : Math.max(2, Math.min(st.kind === 'evergreen' ? 9 : 6, Math.round(1.05 * Math.sqrt(units.length))))
   const groups: Unit[][] = Array.from({ length: L }, () => [])
   {
     const tot = units.reduce((a, u) => a + u.commits, 0) || 1
     let c = 0
     units.forEach((u, i) => {
-      const share = 0.55 * (c / tot) + 0.45 * (i / units.length)
+      const share = 0.45 * (c / tot) + 0.55 * (i / units.length)
       let gi = Math.min(L - 1, Math.floor(share * L))
       // never leave a limb empty
       gi = Math.max(gi, L - (units.length - i))
@@ -247,15 +250,47 @@ export function buildTree(data: YearData): TreeModel {
   // the trunk: it climbs through the year and on up into the crown as its leader; each limb leaves
   // it at the height it had reached when that limb's stretch of the year began
   const zEnd = live.length > 1 ? st.cy + st.ry * 0.95 : st.zA
-  const zOf = (t: number) => st.zA + (zEnd - st.zA) * progress(t)
-  // the leader shoot stays a little ahead of the newest limb
-  const LEAD = live.length > 1 ? 0.14 : 0
-  const zLead = (t: number) => Math.min(zEnd, zOf(t) + LEAD * clamp01((t - start) / 4))
+  // The limbs go on leaving the trunk nearly to its top (the highest are short, as on a real tree:
+  // the trunk gives itself away into its limbs, it doesn't end in a bare pole). Above the last one
+  // there is only the leading shoot. While the tree is still climbing that shoot runs far ahead of
+  // the newest limb (AHEAD, below), so up close the trunk goes on up out of the picture.
+  const LEAD = live.length > 1 ? Math.min(0.1, (zEnd - st.zA) * 0.16) : 0
+  const zJoin = zEnd - LEAD
+  // The limbs leave the trunk an even step apart, and the trunk reaches each one's place as that
+  // limb's stretch of the year begins: so the climb is steady, a limb at a time, and the limbs are
+  // spread up the trunk instead of crowding where a quiet half-year left them.
+  const zLimb = (gi: number) => (live.length > 1 ? st.zA + ((zJoin - st.zA) * gi) / (live.length - 1) : zEnd)
+  const begins = live.map((g) => g[0].t0)
+  const zOf = (t: number) => {
+    if (live.length < 2 || t <= begins[0]) return st.zA
+    let i = 0
+    while (i < begins.length - 1 && begins[i + 1] <= t) i++
+    if (i >= begins.length - 1) return zJoin
+    return zLimb(i) + (zLimb(i + 1) - zLimb(i)) * clamp01((t - begins[i]) / Math.max(1e-6, begins[i + 1] - begins[i]))
+  }
+  // (through most of the year it runs further ahead than that, as far as the tree's final height lets it)
+  const AHEAD = live.length > 1 ? Math.min(0.42, (zEnd - st.zA) * 0.62) : 0
+  const leadAt = (t: number) => { const u = clamp01((t - start) / Math.max(3, span * 0.12)); return Math.min(AHEAD * (0.12 + 0.88 * u * u * (3 - 2 * u)), zEnd - zOf(t)) }
+  const zLead = (t: number) => Math.min(zEnd, zOf(t) + leadAt(t))
   const zTop = zEnd
   const bendPh = rand() * 6, bendPh2 = rand() * 6
-  const trunkX = (z: number) => lean * z + 0.014 * Math.sin(z * 6 + bendPh) * Math.min(1, z * 8) + 0.006 * Math.sin(z * 17 + bendPh2) * Math.min(1, z * 8)
+  // Which side the first limb leaves on (they alternate). The trunk gives a little at every limb,
+  // away from it, so it climbs in an easy zigzag rather than as a pole; and at the top it forks:
+  // the last limb goes one way and the leading shoot leans the other.
+  const side0 = rand() < 0.5 ? -1 : 1
+  const sideOf = (gi: number) => (gi % 2 ? side0 : -side0)
+  const KINK = live.length > 2 ? Math.min(0.015, (zJoin - st.zA) / (live.length - 1) * 0.13) : 0
+  const sstep = (x: number) => { const u = clamp01(x); return u * u * (3 - 2 * u) }
+  const trunkX = (z: number) => {
+    let x = lean * z + 0.014 * Math.sin(z * 6 + bendPh) * Math.min(1, z * 8) + 0.006 * Math.sin(z * 17 + bendPh2) * Math.min(1, z * 8)
+    if (live.length > 1) {
+      for (let gi = 0; gi < live.length; gi++) x -= sideOf(gi) * KINK * (sstep((z - zLimb(gi) + 0.02) / 0.1) - 0.5)
+      if (z > zJoin) x -= sideOf(live.length - 1) * (z - zJoin) * 0.42 * sstep((z - zJoin) / 0.03)
+    }
+    return x
+  }
   const branches: Branch[] = []
-  const NT = 32
+  const NT = 40
   {
     const xs = new Float32Array(NT), ys = new Float32Array(NT), ts = new Float32Array(NT)
     // the day the trunk reaches each height
@@ -268,7 +303,7 @@ export function buildTree(data: YearData): TreeModel {
     }
     // the radius is worked out each frame from what grows above each point; this is only the flare at the foot
     const tp = new Float32Array(NT)
-    for (let i = 0; i < NT; i++) tp[i] = (1 + 0.6 * Math.exp(-ys[i] / 0.035)) * (1 - (live.length > 1 ? 0.7 : 0.1) * Math.pow(clamp01((i / (NT - 1) - 0.75) / 0.25), 1.5))
+    for (let i = 0; i < NT; i++) tp[i] = 1 + 0.6 * Math.exp(-ys[i] / 0.035)
     branches.push({ xs, ys, ts, taper: tp, kind: 0, parent: -1, at: 0, u0: 0, u1: units.length, share: 1, limb: -1, z: 0 })
   }
   // roots, flaring into the ground
@@ -293,7 +328,7 @@ export function buildTree(data: YearData): TreeModel {
   const leafOf: number[][] = weeks.map(() => [])
   const up: [number, number] = [0, 1]
   const theta0 = rand() * Math.PI * 2
-  let side = rand() < 0.5 ? -1 : 1
+  let side = side0
   const gMax = Math.max(1, ...live.map((g) => g.reduce((a, u) => a + u.commits, 0)))
   const clumpR = Math.max(0.022, Math.min(0.05, Math.sqrt((Math.PI * st.rx * st.ry * 4.4) / (Math.PI * Math.max(1, nLeaves)))))
   const phiMax = st.kind === 'evergreen' ? 1.8 : 1.5
@@ -302,7 +337,7 @@ export function buildTree(data: YearData): TreeModel {
     const frac = live.length > 1 ? gi / (live.length - 1) : 1
     const gC = grp.reduce((a, u) => a + u.commits, 0)
     const size = Math.sqrt(gC / gMax)
-    const z = solo ? zTop : zOf(grp[0].t0)
+    const z = solo ? zTop : zLimb(gi)
     const ai = Math.max(1, Math.min(NT - 1, Math.round((z / Math.max(zTop, 1e-6)) * (NT - 1))))
     const A: [number, number] = [branches[0].xs[ai], branches[0].ys[ai]]
     // limbs spiral round the trunk (the golden angle, as real ones do): some reach left or right,
@@ -312,7 +347,7 @@ export function buildTree(data: YearData): TreeModel {
     // sides still alternate, so a crown with few limbs stays balanced
     side = -side
     const s = solo ? (rand() - 0.5) * 0.4 : side
-    const px = solo ? 1 : side * Math.max(0.34, Math.abs(ct))
+    const px = solo ? 1 : side * Math.max(0.5, Math.abs(ct))
     // the low, early limbs spread wide, later ones reach up
     const phi = solo ? s * 0.3 : lerp(phiMax, 0.2, Math.pow(frac, 0.85)) + (rand() - 0.5) * 0.12
     const reach = 0.6 + 0.3 * size + rand() * 0.06
@@ -320,13 +355,13 @@ export function buildTree(data: YearData): TreeModel {
     if (st.kind === 'evergreen') T[1] = Math.max(A[1] + 0.02, A[1] + (T[1] - A[1]) * 0.35)
     if (T[1] < A[1] + 0.03) T[1] = A[1] + 0.03
     const D = Math.hypot(T[0] - A[0], T[1] - A[1])
-    // they leave the trunk at a wide angle low down and a narrow one higher up, then curve toward the crown's edge
-    const a0 = s * lerp(0.85, 0.45, frac) * Math.max(0.45, Math.abs(px))
+    // they sweep out of the trunk at a wide angle (wider low down), then curve up toward the crown's edge
+    const a0 = solo ? s * 0.4 : s * lerp(1.22, 0.86, frac) * Math.max(0.72, Math.abs(px)) * (st.kind === 'evergreen' ? 1.1 : 1)
     const d0 = rot(up[0], up[1], -a0)
     const out = norm(T[0] - st.cx, T[1] - st.cy * 0.8)
-    const d1 = norm(out[0] * 0.6 + up[0] * 0.4, out[1] * 0.6 + up[1] * 0.4)
-    const NL = 16
-    const { xs, ys } = bezier(A, [A[0] + d0[0] * D * 0.42, A[1] + d0[1] * D * 0.42], [T[0] - d1[0] * D * 0.32, T[1] - d1[1] * D * 0.32], T, NL)
+    const d1 = norm(out[0] * 0.45 + up[0] * 0.55, out[1] * 0.45 + up[1] * 0.55)
+    const NL = 18
+    const { xs, ys } = bezier(A, [A[0] + d0[0] * D * 0.5, A[1] + d0[1] * D * 0.5], [T[0] - d1[0] * D * 0.34, T[1] - d1[1] * D * 0.34], T, NL)
     // a little wander, so no limb is a clean curve
     const ph = rand() * 6, amp = D * st.gnarl
     for (let i = 1; i < NL; i++) {
@@ -366,8 +401,8 @@ export function buildTree(data: YearData): TreeModel {
       const isTip = j === m - 1 && m > 1 && rand() < 0.5
       const beta = isTip ? (rand() - 0.5) * 0.4 : wside * (0.5 + rand() * 0.45)
       let [dx, dy] = rot(tx, ty, beta)
-      ;[dx, dy] = norm(dx + up[0] * 0.3, dy + up[1] * 0.3 - st.droop * 0.25)
-      if (dy < -0.35) [dx, dy] = norm(dx, -0.35)
+      ;[dx, dy] = norm(dx + up[0] * 0.14, dy + up[1] * 0.14 - st.droop * 0.25)
+      if (dy < -0.45) [dx, dy] = norm(dx, -0.45)
       const len = st.shoot * (0.35 + 0.65 * rel) * (1 - 0.25 * (a / (NL - 1))) * (0.85 + 0.3 * rand()) * (0.75 + 0.25 * fill)
       const B: [number, number] = [xs[a], ys[a]]
       const K = 8
@@ -378,8 +413,10 @@ export function buildTree(data: YearData): TreeModel {
         ;({ xs: bx, ys: by } = bezier(B, [B[0] + dx * len * 0.35, B[1] + Math.max(0.2, dy) * len * 0.5], [B[0] + dx * len * 0.85, B[1] + len * 0.12], E, K))
       } else {
         const E: [number, number] = [B[0] + dx * len, B[1] + dy * len]
-        const [cx1, cy1] = rot(dx, dy, wside * 0.12)
-        ;({ xs: bx, ys: by } = bezier(B, [B[0] + cx1 * len * 0.35, B[1] + cy1 * len * 0.35], [B[0] + dx * len * 0.7, B[1] + dy * len * 0.7 + len * 0.06], E, K))
+        // (it starts out along the limb and arcs away from it, lifting a little toward its end)
+        const [cx1, cy1] = norm(dx * 0.55 + tx * 0.45, dy * 0.55 + ty * 0.45)
+        const lift = len * (0.1 + 0.1 * rand())
+        ;({ xs: bx, ys: by } = bezier(B, [B[0] + cx1 * len * 0.4, B[1] + cy1 * len * 0.4], [B[0] + dx * len * 0.72, B[1] + dy * len * 0.72 - lift * 0.5], [E[0], E[1] + lift * 0.5], K))
       }
       const bts = new Float32Array(K)
       for (let k = 0; k < K; k++) bts[k] = u.t0 + u.grow * (1 - Math.sqrt(1 - k / (K - 1)))
@@ -401,11 +438,13 @@ export function buildTree(data: YearData): TreeModel {
         const k = Math.min(K - 2, 2 + Math.floor(rand() * (K - 3)))
         const [ttx, tty] = norm(bx[k + 1] - bx[k - 1], by[k + 1] - by[k - 1])
         let [ex, ey] = rot(ttx, tty, tside * (0.55 + rand() * 0.4))
-        ;[ex, ey] = norm(ex, ey + 0.25 - st.droop * 0.5)
+        // (two in five hang below their branch)
+        const hang = rand() < 0.4 ? 0.5 + 0.3 * rand() : 0
+        ;[ex, ey] = norm(ex, ey + 0.12 - hang - st.droop * 0.5)
         const tl = len * (0.3 + rand() * 0.3)
         const P0: [number, number] = [bx[k], by[k]]
-        const E: [number, number] = [P0[0] + ex * tl, P0[1] + ey * tl - st.droop * tl * 0.5]
-        const tw = bezier(P0, [P0[0] + ex * tl * 0.4, P0[1] + ey * tl * 0.4], [P0[0] + ex * tl * 0.75, P0[1] + ey * tl * 0.75 + tl * 0.05 * (1 - st.droop)], E, 5)
+        const E: [number, number] = [P0[0] + ex * tl, P0[1] + ey * tl - (st.droop + hang * 0.3) * tl * 0.5]
+        const tw = bezier(P0, [P0[0] + ex * tl * 0.4, P0[1] + ey * tl * 0.4 + tl * 0.12], [P0[0] + ex * tl * 0.75, P0[1] + ey * tl * 0.75 + tl * 0.08 * (1 - st.droop)], E, 5)
         const tts = new Float32Array(5)
         for (let i = 0; i < 5; i++) tts[i] = bts[k] + u.grow * (0.15 + 0.6 * (i / 4))
         branches.push({ xs: tw.xs, ys: tw.ys, ts: tts, taper: taper(5, 0.3), kind: 3, parent: shootIdx, at: k, u0: ui, u1: ui + 1, share: 0.22, limb: li, z: z3 })
@@ -421,8 +460,9 @@ export function buildTree(data: YearData): TreeModel {
       const spread = clumpR * (1.1 + 1.6 * Math.sqrt(n / 70)) * (st.droop > 0.6 ? 0.8 : 1)
       for (let i = 0; i < n; i++) {
         // some of every week's leaves grow on the leader, wherever its tip was that week
-        const onLeader = live.length > 1 && i % 4 === 3 && zLead(u.t0 + u.grow) > st.cy - st.ry * 0.65
-        const an = onLeader ? { b: 0, i: Math.max(1, Math.min(NT - 1, Math.floor((zLead(u.t0 + u.grow) - 0.015) / zTop * (NT - 1)))) } : anchors[Math.floor(rand() * anchors.length)]
+        const zl = zOf(u.t0 + u.grow) + leadAt(u.t0 + u.grow) * (0.3 + 0.62 * rand())
+        const onLeader = live.length > 1 && i % 6 === 5 && zl > st.cy - st.ry * 0.65
+        const an = onLeader ? { b: 0, i: Math.max(1, Math.min(NT - 1, Math.floor(Math.min(zEnd - 0.01, zl) / zTop * (NT - 1)))) } : anchors[Math.floor(rand() * anchors.length)]
         const ab = branches[an.b]
         // leaves on the leader near the top round off the crown
         const sp = onLeader ? spread * (an.i >= NT - 3 ? 1.5 : 1.3) : spread
@@ -545,13 +585,13 @@ export function buildTree(data: YearData): TreeModel {
     if (!list[j]?.length) { j = k; while (j < list.length - 1 && !list[j]?.length) j++ }
     return list[j]?.length ? j : -1
   }
-  const trunkTop = () => ({ x: trunkX(zTop), y: zTop, t: start, limb: -1 })
+  const trunkTop = () => ({ x: trunkX(zTop), y: zTop, t: start, limb: -1, ab: 0 })
   /** A branch tip in or near that week, for something to sit on. */
   const perch = (d: string) => {
     const k = nearestWeek(d, tipsOf)
     if (k < 0) return trunkTop()
     const list = tipsOf[k], a = list[Math.floor(rand() * list.length)]
-    return { x: branches[a.b].xs[a.i], y: branches[a.b].ys[a.i], t: anchorT(a), limb: branches[a.b].limb }
+    return { x: branches[a.b].xs[a.i], y: branches[a.b].ys[a.i], t: anchorT(a), limb: branches[a.b].limb, ab: a.b }
   }
 
   // flowers: real release dates (repo releases, or the tagged versions of Robert's projects), on the leaves of their week
@@ -571,13 +611,13 @@ export function buildTree(data: YearData): TreeModel {
   // birds: each person (or project) arrives on their first commit of the year
   const birds: Bird[] = data.shifts.filter((s) => s.first && s.first <= last).map((s, i) => {
     const p = perch(s.first!)
-    return { x: p.x, y: p.y + 0.008, bx: p.x, by: p.y + 0.008, limb: p.limb, t: Math.max(dayOfYear(s.first!), p.t), name: s.name, date: s.first!, color: BIRD_COLORS[i % BIRD_COLORS.length], flip: p.x < 0 }
+    return { x: p.x, y: p.y + 0.008, bx: p.x, by: p.y + 0.008, limb: p.limb, ab: p.ab, t: Math.max(dayOfYear(s.first!), p.t), name: s.name, date: s.first!, color: BIRD_COLORS[i % BIRD_COLORS.length], flip: p.x < 0 }
   })
 
   // the golden fruit: the busiest day, hanging under its week's branch
   const big = data.totals.biggestDay
   const fp = data.totals.biggestDayCount ? perch(big) : null
-  const fruit = fp ? { x: fp.x, y: fp.y - 0.028, bx: fp.x, by: fp.y - 0.028, limb: fp.limb, t: Math.max(dayOfYear(big), fp.t) + 0.5, date: big, n: data.totals.biggestDayCount } : null
+  const fruit = fp ? { x: fp.x, y: fp.y - 0.028, bx: fp.x, by: fp.y - 0.028, limb: fp.limb, ab: fp.ab, t: Math.max(dayOfYear(big), fp.t) + 0.5, date: big, n: data.totals.biggestDayCount } : null
 
   const { gaps } = runsAndGaps(days, last)
   const winter = gaps.filter((g) => g.len >= 7 && g.start > firstActive).map((g) => ({ t0: dayOfYear(g.start), t1: dayOfYear(g.end) + 1, len: g.len }))
@@ -622,7 +662,7 @@ export function buildTree(data: YearData): TreeModel {
 
   const model: TreeModel = {
     branches, units, limbs, lam, pose, leaves, order, flowers, birds, fruit, critters: [], weeks, gaps: winter, start, end, height: 1,
-    bounds: { minX, maxX, maxY }, scale, trunkAt: (t) => Math.min(zTop, zOf(t)), commitsBy, style: st, total, name, sapling,
+    bounds: { minX, maxX, maxY }, scale, trunkAt: (t) => Math.min(zTop, zOf(t)), tipAt: (t) => zLead(t), leadAt, commitsBy, style: st, total, name, sapling,
   }
   model.critters = placeCritters(model, data)
   return model

@@ -1,17 +1,19 @@
-// The camera during the year: tight on the tree, like a climbing game. Leaf clumps stay the same
-// size on screen all year, so the young tree is seen whole and close, and as it grows it outgrows
-// the frame: the ground sinks away and the camera climbs with the newest growth, a little head room
-// above it for whatever comes next. Only the finale pulls back to show the whole tree (Grow.tsx).
+// The camera during the year: tight on the tree, like a climbing game. The tree is the same size on
+// screen all year (a leaf is a leaf, a hand's breadth of trunk is a hand's breadth), so what changes
+// is where the camera is: it climbs the trunk with the newest growth, the trunk's leading shoot
+// running on up out of the picture. Only the finale pulls back to show the whole tree (Grow.tsx).
 import type { TreeModel } from './model'
-import { LEAF_EXP, boundsTimeline, clumpR, fitBox, type View } from './draw'
+import { LEAF_EXP, clumpR, fitBox, type View } from './draw'
 import { SPRAY, type NearSpec } from './paint'
 
-/** Where the newest growth sits, from the top of the screen; and how low it may be pushed to keep the crown's top in frame. */
-const FRONT = 0.46, FRONT_LOW = 0.62, HEAD = 0.07
+/** Where the camera's eye sits, from the top of the screen; and how low it may be pushed to keep the highest new leaves in frame. */
+const FRONT = 0.47, FRONT_LOW = 0.64, HEAD = 0.13
 /** How far the camera's eye is drawn from the newest leaves down toward the join of their limb with the trunk. */
-const JOIN = 0.5
-/** How much closer the camera is on a young tree: the zoom goes with the tree's growth to minus this power. */
-const CLOSER = 0.45
+const JOIN = 0.55
+/** How far above that join the eye may go, in tree units. */
+const RISE = 0.05
+/** How much closer the camera is on a sapling than on the grown tree. */
+const CLOSER = 0.14
 /** The story cards' column on a wide screen: the tree is centred in what's left. */
 const CARDS = 470
 
@@ -24,10 +26,8 @@ interface Track {
   fx: Float32Array; fy: Float32Array
   /** The trunk's x at that height, in tree space. */
   tx: Float32Array
-  /** The top of the crown, in drawn units (tree space times G). */
+  /** The highest of the newest leaves, in tree space: never lower than it has been. */
   top: Float32Array
-  /** How much closer the camera comes while the trunk is still thin, so the wood always fills its share of the screen. */
-  boost: Float32Array
 }
 const tracks = new WeakMap<TreeModel, Track>()
 
@@ -35,8 +35,7 @@ function trackOf(m: TreeModel): Track {
   let k = tracks.get(m)
   if (k) return k
   const n = Math.max(2, Math.ceil(m.end - m.start) + 3)
-  const G = new Float32Array(n), fx = new Float32Array(n), fy = new Float32Array(n), tx = new Float32Array(n), top = new Float32Array(n), boost = new Float32Array(n)
-  const before = m.commitsBy(m.start - 1), sapR = m.style.trunkR * (0.14 + 0.5 * m.sapling.size)
+  const G = new Float32Array(n), fx = new Float32Array(n), fy = new Float32Array(n), tx = new Float32Array(n), top = new Float32Array(n)
   const trunk = m.branches[0]
   const trunkX = (y: number) => {
     for (let i = 1; i < trunk.ys.length; i++) if (trunk.ys[i] >= y) { const f = (y - trunk.ys[i - 1]) / Math.max(1e-6, trunk.ys[i] - trunk.ys[i - 1]); return trunk.xs[i - 1] + (trunk.xs[i] - trunk.xs[i - 1]) * f }
@@ -46,30 +45,27 @@ function trackOf(m: TreeModel): Track {
   // the newest growth is the leaves that opened in the last few weeks (days, in a short year)
   const win = Math.max(1, Math.min(20, span * 0.06))
   const lam = new Float32Array(m.limbs.length)
-  const boundsAt = boundsTimeline(m)
   let have = false
   for (let d = 0; d < n; d++) {
     const t = m.start + d
     G[d] = m.scale(t)
-    // the trunk is as thick as the commits that have flowed through it (draw.ts)
-    const tr = Math.max(sapR, m.style.trunkR * Math.sqrt(Math.max(0, Math.min(1, (m.commitsBy(t) - before) / m.total))))
-    boost[d] = Math.max(1, Math.min(BOOST_MAX, Math.pow(m.style.trunkR / tr, BOOST)))
-    top[d] = boundsAt(t).maxY
     for (let i = 0; i < lam.length; i++) lam[i] = m.lam(i, t)
-    let sx = 0, sy = 0, w = 0
+    let sx = 0, sy = 0, w = 0, hi = -1
     for (const l of m.leaves) {
-      if (l.t > t || l.t < t - win) continue
+      // (the leaves on the trunk's own leading shoot run ahead of the growth: the camera doesn't chase them)
+      if (l.t > t || l.t < t - win || l.ab === 0) continue
       let x = l.bx, y = l.by
       if (l.limb >= 0) { const L = m.limbs[l.limb], q = lam[l.limb]; x = L.ax + (x - L.ax) * q; y = L.ay + (y - L.ay) * q }
       // the newest of them count for more
       const a = 1 - 0.6 * (t - l.t) / win
       sx += x * a; sy += y * a; w += a
+      if (y > hi) hi = y
     }
-    if (w) { fx[d] = sx / w; fy[d] = sy / w; have = true }
+    if (w) { fx[d] = sx / w; fy[d] = sy / w; top[d] = hi; have = true }
     // in a quiet stretch nothing grows: stay where the last growth was
-    else if (have) { fx[d] = fx[d - 1]; fy[d] = fy[d - 1] }
+    else if (have) { fx[d] = fx[d - 1]; fy[d] = fy[d - 1]; top[d] = top[d - 1] }
     // before the first leaf: the tip of the sapling
-    else { const y = m.trunkAt(t); fx[d] = trunkX(y); fy[d] = y }
+    else { const y = m.trunkAt(t); fx[d] = trunkX(y); fy[d] = y + m.leadAt(t) * 0.5; top[d] = m.tipAt(t) }
   }
   // The wood is the picture: the camera looks between the newest leaves and the place where the
   // limb they grow on leaves the trunk, so the thick of the trunk is in frame below the new growth.
@@ -79,7 +75,8 @@ function trackOf(m: TreeModel): Track {
     for (let d = 0; d < n; d++) {
       const t = m.start + d
       while (j + 1 < joins.length && joins[j + 1].t <= t) j++
-      if (j >= 0) fy[d] = fy[d] + (Math.min(fy[d], joins[j].y) - fy[d]) * JOIN
+      // (and never far above that join: high leaves are seen at the top of the picture, the trunk stays in it)
+      if (j >= 0) fy[d] = Math.min(fy[d] + (Math.min(fy[d], joins[j].y) - fy[d]) * JOIN, joins[j].y + RISE)
     }
   }
   // smooth it, so the camera drifts between busy weeks instead of jumping
@@ -89,21 +86,22 @@ function trackOf(m: TreeModel): Track {
     for (let d = 0; d < n; d++) { let s = 0, c = 0; for (let j = Math.max(0, d - r); j <= Math.min(n - 1, d + r); j++) { s += a[j]; c++ } o[d] = s / c }
     return o
   }
-  const sx = smooth(fx, r), sy = smooth(fy, r), st = smooth(top, Math.max(1, r >> 1)), sb = smooth(boost, Math.max(2, r))
+  const sx = smooth(fx, r), sy = smooth(fy, r), st = smooth(top, r)
   // a climb only goes up
   for (let d = 1; d < n; d++) { if (sy[d] < sy[d - 1]) sy[d] = sy[d - 1]; if (st[d] < st[d - 1]) st[d] = st[d - 1] }
   for (let d = 0; d < n; d++) tx[d] = trunkX(sy[d])
-  k = { n, G, fx: sx, fy: sy, tx, top: st, boost: sb }
+  k = { n, G, fx: sx, fy: sy, tx, top: st }
   tracks.set(m, k)
   return k
 }
 
-/** The trunk's radius on screen once the tree is grown, in CSS pixels: the trunk is about a sixth
- *  of a wide screen, a quarter of a phone's. And a single leaf's length in the close view. */
-const trunkPx = (Wv: number) => Math.max(46, Math.min(124, 0.125 * Wv))
-const leafLen = (Wv: number, H: number) => Math.max(40, Math.min(98, 0.105 * Math.min(Wv, H)))
-/** While the trunk is thin the camera is closer by (finished radius / radius now) to this power, up to a limit. */
-const BOOST = 0.6, BOOST_MAX = 2.2
+/** What sets the scale of the climb: the grown trunk's foot would be this many CSS pixels in radius.
+ *  And a single leaf's length in the close view. */
+const trunkPx = (Wv: number) => Math.max(75, Math.min(124, 0.125 * Wv))
+const leafLen = (Wv: number, H: number) => Math.max(38, Math.min(88, 0.094 * Math.min(Wv, H)))
+/** The trunk's radius where the camera looks, in CSS pixels: the trunk is about a seventh of the
+ *  picture's width on a wide screen, a fifth on a phone (draw.ts keeps it so all year). */
+const eyeTrunkPx = (Wv: number) => Math.max(44, Math.min(80, 0.075 * Wv))
 
 interface Path { W: number; H: number; wide: boolean; s: Float32Array; x0: Float32Array; gy: Float32Array }
 const paths = new WeakMap<TreeModel, Path>()
@@ -117,21 +115,21 @@ function pathOf(m: TreeModel, W: number, H: number, wide: boolean): Path {
   const ground = wide ? 0.86 : 0.8
   const far = wide ? fitBox(m.bounds, Wv, H, 0.86, 0.14) : fitBox(m.bounds, W, H, 0.8, 0.2)
   // the zoom at the end of the year: set by the wood, so the grown trunk is its share of the screen wide
-  const s1 = Math.max(far.s * 1.5, trunkPx(Wv) / m.style.trunkR)
+  // (the same for every tree: a trunk 0.05 of the tree's height through would be trunkPx in radius)
+  const s1 = Math.max(far.s * 1.5, trunkPx(Wv) / 0.05)
   // a narrow screen leans further toward the side that's growing: there is less room beside the trunk
   const lean = wide ? 0.5 : 0.8
   const s = new Float32Array(n), x0 = new Float32Array(n), gy = new Float32Array(n)
   for (let d = 0; d < n; d++) {
     const G = k.G[d]
-    // A young tree is seen closer. Leaves are drawn at G^LEAF_EXP of their size, so this much
-    // keeps them nearly the same on screen all year (a little bigger on the sapling), while the
-    // wood and the distances between things grow through the frame.
-    const z = s1 * Math.pow(G, -CLOSER) * k.boost[d]
+    // The model's tree grows by scaling up; the camera backs off as it does, so on screen it is
+    // the same size all year (a sapling is seen a touch closer) and only lengthens.
+    const z = (s1 / G) * (1 + CLOSER * (1 - G))
     s[d] = z
-    const front = k.fy[d] * G * z, top = k.top[d] * z
+    const front = k.fy[d] * G * z, top = k.top[d] * G * z
     // the ground stays at the bottom until the newest growth climbs past its place on screen
     let g = Math.max(H * ground, H * FRONT + front)
-    // keep the crown's top in frame too, as long as the newest growth stays well on screen
+    // keep the highest new leaves in frame too, as long as the eye stays well on screen
     g = Math.max(g, Math.min(H * HEAD + top, H * FRONT_LOW + front))
     gy[d] = d && g < gy[d - 1] ? gy[d - 1] : g
     // tight on the trunk, swaying toward the growth, the trunk never far from the middle
@@ -169,7 +167,9 @@ export function zoomBetween(a: View, b: View, e: number, W: number, H: number): 
 /** What the close view (paint.ts) needs to know of this camera. */
 export function nearSpec(m: TreeModel, W: number, H: number, wide: boolean): NearSpec {
   const Wv = wide ? W - CARDS : W
-  return { px: (t) => climbView(m, t, W, H, wide).s * m.scale(t), key: `${W}x${H}`, leaf: leafLen(Wv, H) }
+  const k = trackOf(m)
+  const eye = (t: number) => { const q = Math.max(0, Math.min(k.n - 1.001, t - m.start)), i = Math.floor(q); return k.fy[i] + (k.fy[i + 1] - k.fy[i]) * (q - i) }
+  return { px: (t) => climbView(m, t, W, H, wide).s * m.scale(t), key: `${W}x${H}`, leaf: leafLen(Wv, H), trunk: eyeTrunkPx(Wv), eye }
 }
 
 /** How big a clump of leaves is on screen on day t, as a radius in CSS pixels: a twig of single

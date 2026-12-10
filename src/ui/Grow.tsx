@@ -9,6 +9,7 @@ import { drawTree, toPx, toTree, treeView, type DrawOpts, type View } from '../t
 import { climbView, finaleView, leafPx, nearSpec, zoomBetween } from '../tree/camera'
 import { SPRAY } from '../tree/paint'
 import { hitCritter } from '../tree/critters'
+import { birdGone, bloomGone } from '../tree/life'
 import { drawBack, drawFront, drawGround, palette, type SceneOpts } from '../tree/scene'
 import { Governor, Meter, clear, fitCanvas, grainTile } from '../tree/stage'
 import { Fx } from '../tree/fx'
@@ -42,9 +43,9 @@ function hitTest(m: TreeModel, t: number, x: number, y: number, year: number, px
   const near = (px: number, py: number, r: number) => (px - x) ** 2 + (py - y) ** 2 < r * r
   const critter = hitCritter(m, t, x, y, pxPerUnit)
   if (critter) return critter
-  for (const b of m.birds) if (t >= b.t + 3 && near(b.x, b.y + (R ? R * 0.3 : 0.012), R ? R * 0.5 : 0.035)) return { kicker: fmtDate(b.date), title: `${b.name} arrives` }
+  for (let i = 0; i < m.birds.length; i++) { const b = m.birds[i]; if (t >= b.t + 3 && !birdGone(i) && near(b.x, b.y + (R ? R * 0.3 : 0.012), R ? R * 0.5 : 0.035)) return { kicker: fmtDate(b.date), title: `${b.name} arrives` } }
   if (m.fruit && t >= m.fruit.t && near(m.fruit.x, m.fruit.y, R ? R * 0.36 : 0.04)) return { kicker: fmtDate(m.fruit.date), title: `The golden day: ${fmtNum(m.fruit.n)} commits` }
-  for (const f of m.flowers) if (t >= f.t && near(f.x, f.y + R * 0.2, R ? R * 0.42 : 0.022)) return { kicker: fmtDate(f.date), title: `Released ${f.label}`, petal: f.s }
+  for (let i = 0; i < m.flowers.length; i++) { const f = m.flowers[i]; if (t >= f.t && !bloomGone(i) && near(f.x, f.y + R * 0.2, R ? R * 0.42 : 0.022)) return { kicker: fmtDate(f.date), title: `Released ${f.label}`, petal: f.s } }
   let best = -1, bd = R ? R * R * 0.9 : 0.03 * 0.03
   m.leaves.forEach((l, i) => { if (t >= l.t && (!R || l.nk === 1)) { const d = (l.x - x) ** 2 + (l.y - y) ** 2; if (d < bd) { bd = d; best = i } } })
   if (best < 0) {

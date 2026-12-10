@@ -13,6 +13,10 @@ export interface NearSpec {
   key: string
   /** A leaf's length on screen, in CSS pixels. */
   leaf: number
+  /** The trunk's radius on screen where the camera looks, in CSS pixels (draw.ts girth). */
+  trunk: number
+  /** How high on the trunk the camera looks on day t (tree space). */
+  eye: (t: number) => number
 }
 /** The radius of a twig of leaves, in leaf lengths. */
 export const SPRAY = 1.45
@@ -22,7 +26,29 @@ const GAP = 1.25
 const hash = (n: number) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x) }
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x))
 
-interface Near { key: string; leaf: number; host: Int32Array }
+// Autumn comes down the tree as a front: the top turns first, and each twig goes through its
+// colours in order (never a mix of them on one twig), so at any day the crown is two or three
+// neighbouring colours, not confetti.
+const TURNS: Record<string, number[]> = { cherry: [FAM.gold, FAM.orange, FAM.red], oak: [FAM.olive, FAM.gold, FAM.orange], willow: [FAM.olive, FAM.gold, FAM.gold], sapling: [FAM.gold, FAM.orange, FAM.red] }
+/** How far through autumn day st is, 0..1 (nothing turns on an evergreen). */
+export const turnOf = (m: TreeModel, st: number) => (m.style.autumn.length ? clamp01((st - 258) / 62) : 0)
+/**
+ * The colour family a twig at height `by` has turned to (-1: still green). h1 and h2 are the twig's
+ * own two random numbers; `lag` holds a leaf a step behind its twig.
+ */
+export function turnFam(m: TreeModel, turn: number, by: number, h1: number, h2: number, lag = 0) {
+  if (turn <= 0) return -1
+  const key = 0.6 * (1 - clamp01(by / Math.max(0.2, m.bounds.maxY))) + 0.4 * h2
+  const p = (turn - key * 0.7) / 0.3
+  if (p <= 0) return -1
+  const seq = TURNS[m.style.kind] ?? TURNS.sapling
+  // (where it ends: most twigs go all the way, some stop a colour short)
+  const last = h1 < 0.36 ? 1 : 2
+  const i = Math.min(last, Math.floor(Math.min(0.999, p) * 3)) - lag
+  return i < 0 ? -1 : seq[i]
+}
+
+interface Near { key: string; leaf: number; host: Int32Array; /** per branch: 1 if a drawn twig grows on it or on wood that grows from it */ keep: Uint8Array }
 const sets = new WeakMap<TreeModel, Near>()
 
 /** Choose which clumps the close view draws (their nk), so that at every time of the year about
@@ -53,7 +79,14 @@ export function nearOf(m: TreeModel, spec: NearSpec): Near {
     for (const i of sharp) { const l = m.leaves[i]; if (l.t > f.t + 2) continue; const d = (l.bx - f.bx) ** 2 + (l.by - f.by) ** 2; if (d < bd) { bd = d; best = i } }
     host[k] = best
   })
-  n = { key: spec.key, leaf: spec.leaf, host }
+  const keep = new Uint8Array(m.branches.length)
+  const hold = (b0: number | undefined) => { for (let b = b0 ?? -1; b >= 0 && !keep[b]; b = m.branches[b].parent) keep[b] = 1 }
+  for (const i of sharp) hold(m.leaves[i].ab)
+  // (and nothing that lives in the tree is left standing on air: the wood under it is drawn too)
+  for (const b of m.birds) hold(b.ab)
+  if (m.fruit) hold(m.fruit.ab)
+  for (const c of m.critters) hold(c.ab)
+  n = { key: spec.key, leaf: spec.leaf, host, keep }
   sets.set(m, n)
   return n
 }
@@ -97,7 +130,7 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
   const { m, t, st, time, X, Y } = c
   const style = m.style
   const form: SP.Form = style.kind === 'evergreen' ? 'needle' : style.kind === 'willow' ? 'weep' : 'broad'
-  const turn = style.autumn.length ? 0.86 * clamp01((st - 258) / 62) : 0
+  const turn = turnOf(m, st)
   const tf = g.getTransform(), dev = Math.hypot(tf.a, tf.b) || 1
   // how sharp the leaf sprites need to be
   const k = Math.max(1, Math.min(2, Math.ceil(((c.leaf * 1.1 * dev) / SP.LEAF_L) * 2) / 2))
@@ -139,8 +172,9 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
     // colour: fresh growth is lime, it darkens as it matures, and turns in autumn
     let fam = style.greens[Math.floor(l.h1 * style.greens.length)]
     if (age < 9 && style.kind !== 'evergreen') fam = age < 4 ? FAM.lime : (l.h1 < 0.5 ? FAM.lime : fam)
-    const turned = l.h2 < turn
-    if (turned) fam = style.autumn[Math.floor(l.h1 * 7) % style.autumn.length]
+    const green = fam
+    const tfam = turnFam(m, turn, l.by, l.h1, l.h2)
+    if (tfam >= 0) fam = tfam
     const shade = l.sl + (l.sr - l.sl) * c.sunR
     const row0 = Math.min(SP.SHADES - 1, Math.floor((0.25 + shade * 0.75) * SP.SHADES))
     // (a conifer's twig is clothed along its length)
@@ -157,9 +191,9 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
       if (droop > 0.6) ang = ang * 0.35 + (Math.PI / 2) * 0.65
       ang += flut * Math.sin(time * (2 + hash(hi + 1) * 1.4) + hi * 3)
       const ll = c.leaf * (0.72 + 0.4 * hash(hi + 2)) * (last ? 1.05 : 0.74 + 0.36 * Math.sin(f * 3)) * grow * (form === 'needle' ? 0.95 : 1)
-      // a turning tree is mottled: some leaves a step ahead of their twig, some behind
+      // a turning twig is not all one day's colour: a leaf here and there is a step behind the rest
       let fm = fam
-      if (style.autumn.length && turn > 0.05 && hash(hi + 5) < 0.3) fm = l.h2 < turn + 0.2 ? style.autumn[Math.floor(hash(hi + 6) * style.autumn.length)] : fm
+      if (tfam >= 0 && hash(hi + 5) < 0.22) { const lagged = turnFam(m, turn, l.by, l.h1, l.h2, 1); fm = lagged >= 0 ? lagged : green }
       const row = Math.max(0, Math.min(SP.SHADES - 1, row0 + (back ? -1 : hash(hi + 7) < 0.3 ? 1 : 0)))
       const atlas = atlases[fm] ?? (atlases[fm] = SP.singles(fm, form, c.tint, k))
       const co = Math.cos(ang), si = Math.sin(ang)
@@ -184,30 +218,37 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
   g.globalAlpha = 1
 }
 
-/** The growing tip of the trunk: a tuft of the year's newest leaves, fanned around the way it is headed. */
-export function drawTuft(g: CanvasRenderingContext2D, c: SprayCtx, x: number, y: number, ang: number, size: number) {
-  if (x < -c.leaf || x > c.W + c.leaf || y < -c.leaf || y > c.H + c.leaf) return
+/**
+ * A growing tip: the leaves just unfurling at it. The trunk's leader (`lead`) has three, a shoot
+ * two, each a different size and set to one side or the other the way young leaves are. They are
+ * this season's colour: spring green while the tree is growing, turning with it in autumn.
+ */
+export function drawTuft(g: CanvasRenderingContext2D, c: SprayCtx, x: number, y: number, ang: number, size: number, lead = 1, seed = 0) {
+  if (x < -c.leaf || x > c.W + c.leaf || y < -c.leaf || y > c.H + c.leaf || size <= 0.02) return
   const style = c.m.style
   const form: SP.Form = style.kind === 'evergreen' ? 'needle' : style.kind === 'willow' ? 'weep' : 'broad'
-  const turn = style.autumn.length ? clamp01((c.st - 285) / 50) : 0
   const tf = g.getTransform(), dev = Math.hypot(tf.a, tf.b) || 1
   const k = Math.max(1, Math.min(2, Math.ceil(((c.leaf * 1.1 * dev) / SP.LEAF_L) * 2) / 2))
   const cw = Math.ceil(SP.LEAF_CW * k), ch = Math.ceil(SP.LEAF_CH * k)
   const flut = 0.05 + 0.09 * Math.min(1.5, c.gust)
   const fresh = style.kind === 'evergreen' ? style.greens[0] : FAM.lime
+  // one colour for the tip: the tree's own autumn once the front has reached it (the tips are the top)
+  const tfam = turnFam(c.m, turnOf(c.m, c.st), c.m.bounds.maxY * 0.9, 0.5, hash(seed * 1.7 + 2))
+  const fam = tfam >= 0 ? tfam : fresh
+  const atlas = SP.singles(fam, form, c.tint, k)
   if (c.alpha < 1) g.globalAlpha = c.alpha
-  const N = form === 'needle' ? 9 : 6
-  // the outer leaves first, the one that leads last
-  for (let j = 0; j < N; j++) {
-    const i = j % 2 ? (N - 1 - (j >> 1)) : j >> 1, f = N > 1 ? i / (N - 1) - 0.5 : 0
-    const a = ang + f * 2.5 + flut * Math.sin(c.time * (2 + hash(i + 3) * 1.3) + i * 2.1)
-    const ll = c.leaf * (0.5 + 0.34 * (1 - Math.abs(f) * 1.5) + 0.12 * hash(i + 9)) * size
-    const fam = turn > hash(i * 3.7 + 1) ? style.autumn[i % style.autumn.length] : fresh
-    const atlas = SP.singles(fam, form, c.tint, k)
+  // [angle off the shoot, length, how far back from the tip]: the smallest and newest leads
+  const side = hash(seed * 3.3 + 1) < 0.5 ? -1 : 1
+  const set = lead ? [[0.95 * side, 0.6, 0.2], [-0.7 * side, 0.46, 0.08], [0.12 * side, 0.3, 0]] : [[0.8 * side, 0.44, 0.12], [-0.5 * side, 0.3, 0]]
+  const co0 = Math.cos(ang), si0 = Math.sin(ang)
+  set.forEach(([da, len, backK], i) => {
+    const a = ang + da + flut * Math.sin(c.time * (2 + hash(i + 3 + seed) * 1.3) + i * 2.1 + seed)
+    const ll = c.leaf * len * size * (0.9 + 0.2 * hash(seed + i * 7.7))
+    const px = x - co0 * c.leaf * backK * size, py = y - si0 * c.leaf * backK * size
     const co = Math.cos(a), si = Math.sin(a), fl = si * c.lx - co * c.ly < 0 ? -1 : 1, sc = ll / SP.LEAF_L
-    g.setTransform(tf.a * co + tf.c * si, tf.b * co + tf.d * si, (-tf.a * si + tf.c * co) * fl, (-tf.b * si + tf.d * co) * fl, tf.a * x + tf.c * y + tf.e, tf.b * x + tf.d * y + tf.f)
-    g.drawImage(atlas, (i % SP.LEAF_VARIANTS) * cw, (Math.abs(f) > 0.3 ? 2 : 3) * ch, cw, ch, -SP.LEAF_STEM * sc, (-SP.LEAF_CH / 2) * sc, SP.LEAF_CW * sc, SP.LEAF_CH * sc)
-  }
+    g.setTransform(tf.a * co + tf.c * si, tf.b * co + tf.d * si, (-tf.a * si + tf.c * co) * fl, (-tf.b * si + tf.d * co) * fl, tf.a * px + tf.c * py + tf.e, tf.b * px + tf.d * py + tf.f)
+    g.drawImage(atlas, ((i + Math.floor(seed)) % SP.LEAF_VARIANTS) * cw, (i === 0 ? 2 : 3) * ch, cw, ch, -SP.LEAF_STEM * sc, (-SP.LEAF_CH / 2) * sc, SP.LEAF_CW * sc, SP.LEAF_CH * sc)
+  })
   g.setTransform(tf)
   g.globalAlpha = 1
 }
@@ -216,7 +257,7 @@ export function drawTuft(g: CanvasRenderingContext2D, c: SprayCtx, x: number, y:
 export function drawDeep(g: CanvasRenderingContext2D, m: TreeModel, _t: number, st: number, R: number, X: (x: number, y: number) => number, Y: (y: number) => number, tint: SP.Tint, sunR: number, from: number, to: number, box: { x0: number; y0: number; x1: number; y1: number }) {
   const style = m.style
   const form: SP.Form = style.kind === 'evergreen' ? 'needle' : style.kind === 'willow' ? 'weep' : 'broad'
-  const turn = style.autumn.length ? 0.86 * clamp01((st - 258) / 62) : 0
+  const turn = turnOf(m, st)
   const C = SP.cell(), span = SP.CELL / SP.CLUMP_R
   const deep: SP.Tint = { dim: Math.min(0.8, tint.dim + 0.3), snow: tint.snow }
   const atlases: (SP.Sprite | undefined)[] = []
@@ -225,7 +266,8 @@ export function drawDeep(g: CanvasRenderingContext2D, m: TreeModel, _t: number, 
     const px = X(l.x, l.y), py = Y(l.y), rr = R * (0.85 + 0.5 * l.h2), d = rr * span, h = d / 2
     if (px + h < box.x0 || px - h > box.x1 || py + h < box.y0 || py - h > box.y1) continue
     let fam = style.greens[Math.floor(l.h1 * style.greens.length)]
-    if (l.h2 < turn) fam = style.autumn[Math.floor(l.h1 * 7) % style.autumn.length]
+    const tfam = turnFam(m, turn, l.by, l.h1, l.h2)
+    if (tfam >= 0) fam = tfam
     const shade = l.sl + (l.sr - l.sl) * sunR
     const row = Math.min(2, Math.floor(shade * SP.SHADES))
     const atlas = atlases[fam] ?? (atlases[fam] = SP.leaves(fam, form, deep))
@@ -339,7 +381,7 @@ export function drawNear(g: CanvasRenderingContext2D, c: SprayCtx) {
   if (c.alpha < 0.05) return
   const { W, H, m } = c, style = m.style
   const form: SP.Form = style.kind === 'evergreen' ? 'needle' : style.kind === 'willow' ? 'weep' : 'broad'
-  const turn = style.autumn.length ? 0.86 * clamp01((c.st - 258) / 62) : 0
+  const turn = turnOf(m, c.st)
   const PAR = 1.7, P = H * 0.9, y0 = c.oy * PAR
   const size = Math.min(W, H) * 0.44
   // (a young tree has no crown to look out through yet)
@@ -356,7 +398,9 @@ export function drawNear(g: CanvasRenderingContext2D, c: SprayCtx) {
     const left = hash(h) < 0.5
     const y = y0 + (k + 0.25 + 0.5 * hash(h + 1)) * P
     const s = size * (0.8 + 0.45 * hash(h + 2))
-    const fam = hash(h + 3) < turn ? style.autumn[Math.floor(hash(h + 4) * style.autumn.length)] : style.greens[Math.floor(hash(h + 4) * style.greens.length)]
+    // (they hang in the top of the crown, where the camera is: the first to turn)
+    const tfam = turnFam(m, turn, m.bounds.maxY * 0.85, hash(h + 4), hash(h + 3))
+    const fam = tfam >= 0 ? tfam : style.greens[Math.floor(hash(h + 4) * style.greens.length)]
     const sp = nearSprite(fam, form, c.tint)
     const sway = Math.sin(c.time * 0.7 + h) * 0.035 * (0.6 + c.gust)
     g.save()

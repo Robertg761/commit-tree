@@ -19,6 +19,8 @@ export interface Critter {
   kind: CritterKind
   /** Where it sits, in tree space, on limb `limb` (or the trunk and ground, -1); it moves out as the limb lengthens. */
   bx: number; by: number; limb: number
+  /** The branch it sits on, where that is thin wood the close view might leave out. */
+  ab?: number
   /** When it arrives. */
   t: number
   /** What a tap says. */
@@ -135,12 +137,12 @@ export function placeCritters(m: TreeModel, data: YearData): Critter[] {
       for (let i = 0; i < hits.length && res.length < max; i += step) res.push(hits[Math.floor(i)])
       return res
     }
-    for (const { k, msg } of pick(FIX, 8)) {
+    for (const { k, msg } of pick(FIX, 4)) {
       const list = leavesOf.get(k)!, l = m.leaves[list[Math.floor(r() * list.length)]]
       const w = m.weeks[k]
       add({ kind: 'ladybug', bx: l.bx + (r() - 0.5) * l.r * 0.8, by: l.by + l.r * 0.3, limb: l.limb, t: l.t + 1, size: 1, kicker: w.len === 1 ? fmtDate(w.start) : `Week of ${fmtDate(w.start)}`, title: 'A bug fixed', quote: msg })
     }
-    for (const { k, msg } of pick(FEAT, 5)) {
+    for (const { k, msg } of pick(FEAT, 3)) {
       const list = leavesOf.get(k)!, l = m.leaves[list[Math.floor(r() * list.length)]]
       const w = m.weeks[k]
       add({ kind: 'butterfly', bx: l.bx, by: l.by + l.r, limb: l.limb, t: l.t + 1.5, size: 1, kicker: w.len === 1 ? fmtDate(w.start) : `Week of ${fmtDate(w.start)}`, title: 'Something new', quote: msg })
@@ -178,10 +180,10 @@ export function placeCritters(m: TreeModel, data: YearData): Critter[] {
   const crowd: { bx: number; by: number; k: number }[] = [...m.flowers.map((f) => ({ bx: f.bx, by: f.by, k: 1 })), ...[...m.birds, ...(m.fruit ? [m.fruit] : [])].map((b) => ({ bx: b.bx, by: b.by + 0.012, k: 0.4 }))]
   m.gaps.slice(0, 8).forEach((g) => {
     // the last few shoots to start before the quiet began; on a bare young trunk, the trunk itself
-    const recent = shoots.filter((b) => b.ts[0] <= g.t0).slice(-3).reverse()
+    const recent = shoots.filter((b) => b.ts[0] <= g.t0).slice(-5).reverse()
     const range = `${fmtDate(dateOf(data.year, g.t0))} to ${fmtDate(dateOf(data.year, g.t1 - 1))}`
     const put = (kind: WeatherKind, t: number, days: number, f: number) => {
-      let bx = 0, by = 0, limb = -1
+      let bx = 0, by = 0, limb = -1, ab = -1
       if (recent.length) {
         // the freest spot along them, the newest shoot first
         let best = -1
@@ -192,13 +194,13 @@ export function placeCritters(m: TreeModel, data: YearData): Critter[] {
             for (const o of crowd) d = Math.min(d, Math.hypot(o.bx - x, o.by - y) * o.k)
             for (const o of out) d = Math.min(d, Math.hypot(o.bx - x, o.by - y) * 0.7)
             d = Math.min(d, 0.05) * (1 - 0.12 * age)
-            if (d > best) { best = d; bx = x; by = y; limb = b.limb }
+            if (d > best) { best = d; bx = x; by = y; limb = b.limb; ab = m.branches.indexOf(b) }
           }
         })
       } else { by = Math.max(0.04, m.trunkAt(g.t0) * (0.5 + f * 0.5)); bx = trunkX(by) }
       const what = kind === 'snow' ? 'icicle' : kind === 'dry' ? 'web' : 'mushroom'
       const said = kind === 'snow' ? `${days} quiet days, snowed in: icicles` : kind === 'dry' ? `${days} quiet days in a dry spell: a spider moved in` : `${days} quiet days ${kind === 'rain' ? 'of rain' : 'in the fog'}, and mushrooms after`
-      add({ kind: what, bx, by, limb, t: clampT(t), size: 0.8 + r() * 0.4, n: Math.max(1, Math.round(days)), flip: kind === 'fog' ? true : kind === 'rain' ? false : r() < 0.5, kicker: range, title: said })
+      add({ kind: what, bx, by, limb, ab: ab >= 0 ? ab : undefined, t: clampT(t), size: 0.8 + r() * 0.4, n: Math.max(1, Math.round(days)), flip: kind === 'fog' ? true : kind === 'rain' ? false : r() < 0.5, kicker: range, title: said })
     }
     // where the season turns inside the stretch, if it does
     let turn = -1

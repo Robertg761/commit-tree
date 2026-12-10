@@ -6,7 +6,7 @@
 // dusk tint covers them all); a bird in flight is painted live, since its wings beat.
 import type { TreeModel } from './model'
 import * as SP from './sprites'
-import { BIRD_BOX, BLOOMS, SPRAY_BOX, coatOf, paintBird, paintFruit, paintSpray, rng, soft } from './painters'
+import { BIRD_BOX, BLOOMS, SET_BOX, SPRAY_BOX, coatOf, paintBird, paintFruit, paintSet, paintSpray, rng, soft } from './painters'
 import { seatOn } from './seat'
 
 /** The sizes things are painted at for detail 1: right for a clump radius of 120 px. */
@@ -14,7 +14,9 @@ const R0 = 20, S0 = 104, F0 = 29
 const SW = Math.ceil((SPRAY_BOX.l + SPRAY_BOX.r) * R0), SH = Math.ceil((SPRAY_BOX.u + SPRAY_BOX.d) * R0)
 const BW = Math.ceil((BIRD_BOX.l + BIRD_BOX.r) * S0), BH = Math.ceil((BIRD_BOX.u + BIRD_BOX.d) * S0)
 const FW = 96, FH = 92, FX = 4 * SW, SHADOW = { x: FX, y: FH + 4, w: 96, h: 32 }
-const ATLAS_W = Math.max(4 * SW + FW, 3 * BW), BIRDS_Y = 4 * SH + 2
+// (the set blossoms: a column to the right of the fruit, a row to each season like the sprays)
+const SETX = FX + FW + 4, SETW = Math.ceil((SET_BOX.l + SET_BOX.r) * R0), SETH = Math.ceil((SET_BOX.u + SET_BOX.d) * R0)
+const ATLAS_W = Math.max(SETX + SETW, 3 * BW), BIRDS_Y = 4 * SH + 2
 
 /** How sharp the atlas needs to be for this clump size on this canvas: 1, 2 or 3 pixels per unit. */
 export function detailFor(g: CanvasRenderingContext2D, cr: number) {
@@ -50,6 +52,7 @@ function atlasOf(m: TreeModel, K: number, left = false): Atlas {
   if (!left) {
     BLOOMS.forEach((row, s) => row.forEach((B, v) => { g.save(); g.translate(v * SW + SPRAY_BOX.l * R0, s * SH + SPRAY_BOX.u * R0); paintSpray(g, R0, v, B, rng(s * 31 + v * 7 + 3)); g.restore() }))
     g.save(); g.translate(FX + 40, 4); paintFruit(g, F0); g.restore()
+    for (let sn = 0; sn < 4; sn++) { g.save(); g.translate(SETX + SET_BOX.l * R0, sn * SH + SET_BOX.u * R0); paintSet(g, R0, sn, rng(sn * 17 + 9)); g.restore() }
   }
   soft(g, sh.x + sh.w / 2, sh.y + sh.h / 2, sh.w / 2, sh.h / 2, [22, 12, 40], 0.75)
   for (const [k, i] of birds) {
@@ -61,6 +64,49 @@ function atlasOf(m: TreeModel, K: number, left = false): Atlas {
   return a
 }
 
+const smooth = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x))
+const orders = new WeakMap<object, Int32Array>()
+/** The indices of things with a day `t`, oldest first. */
+function byDay(list: { t: number }[]) {
+  let o = orders.get(list)
+  if (!o || o.length !== list.length) orders.set(list, (o = Int32Array.from(list.map((_x, i) => i).sort((a, b) => list[a].t - list[b].t || a - b))))
+  return o
+}
+/** How long a blossom takes to open, in days. */
+const openSpan = (m: TreeModel) => Math.max(0.2, Math.min(2, (m.end - m.start) / 30))
+
+// Up close only the newest few releases are in bloom. As another opens, the one that has been out
+// longest sets: its petals go and small hips are left where it was (still there to tap). So the
+// bloom moves up the tree with the year, and a year of three hundred releases is not confetti.
+let setOf = new Float32Array(0), goneOf = new Float32Array(0), fewNow = 0
+/** Pulled back, where every release would be a blossom: at most about this many are painted, spread through the year. */
+const FAR_BLOOMS = 44
+/** How many set blossoms stay on the tree, for each one still in bloom. */
+const HIPS_PER = 3
+/** After a frame is drawn: is blossom n long over, its hips gone too? (So a tap where it was finds nothing.) */
+export const bloomGone = (n: number) => n < goneOf.length && goneOf[n] > 0.5
+/**
+ * Work out, for day t, which blossoms have set (call before drawFlowers). `keep`: how many stay in
+ * bloom (0: all of them, as when pulled back); `k`: 0..1, how far that rule is on.
+ */
+export function setBlooms(m: TreeModel, t: number, keep: number, k = 1) {
+  const F = m.flowers
+  fewNow = keep > 0 ? Math.max(0, Math.min(1, k)) : 0
+  if (setOf.length < F.length) { setOf = new Float32Array(F.length); goneOf = new Float32Array(F.length) }
+  if (keep <= 0 || k <= 0) { setOf.fill(0); goneOf.fill(0); return }
+  const span = openSpan(m), ord = byDay(F)
+  let total = 0
+  for (const f of F) total += Math.max(0, Math.min(1, (t - f.t) / span))
+  let before = 0
+  for (const i of ord) {
+    before += Math.max(0, Math.min(1, (t - F[i].t) / span))
+    const newer = total - before
+    setOf[i] = smooth(newer - (keep - 1)) * k
+    // (and the hips don't stay for ever: a few times as many as the blooms, the oldest dropping as more set)
+    goneOf[i] = smooth((newer - keep * (1 + HIPS_PER)) / 2) * k
+  }
+}
+
 /**
  * Releases in bloom, each in the colours of the season it shipped in. `pick` draws only some of
  * them (by their index), so a blossom can be painted at the depth of the twig it grows on.
@@ -70,18 +116,36 @@ export function drawFlowers(g: CanvasRenderingContext2D, m: TreeModel, t: number
   // (far off, in the finale and on the card, a blossom is kept big enough to be seen)
   const r = Math.max(4.2, cr / 6), K = detailFor(g, cr)
   const a = atlasOf(m, K), A = SP.tinted(a.c, a.key, tint), glow = SP.glow()
-  const span = Math.max(0.2, Math.min(2, (m.end - m.start) / 30)), pad = r * 4
+  const span = openSpan(m), pad = r * 4
+  // (pulled back, a crown under three hundred sprays is a crown you can't see: a few dozen stand for them all)
+  const every = Math.max(1, Math.ceil(m.flowers.length / FAR_BLOOMS))
   for (let n = 0; n < m.flowers.length; n++) {
     const fl = m.flowers[n]
     if (t < fl.t || (pick && !pick(n))) continue
+    const shown = n % every === 0 ? 1 : fewNow
+    if (shown < 0.01) continue
     const px = X(fl.x, fl.y), py = Y(fl.y)
     if (px < -pad || px > W + pad || py < -pad || py > H + pad) continue
     // it opens: swelling a little past its size, then settling
     const age = t - fl.t, pop = Math.min(1, age / span)
-    const k = (pop < 1 ? Math.sin(pop * Math.PI * 0.6) / Math.sin(Math.PI * 0.6) : 1) * (r / R0)
+    const grow = pop < 1 ? Math.sin(pop * Math.PI * 0.6) / Math.sin(Math.PI * 0.6) : 1
+    const set = n < setOf.length ? setOf[n] : 0, left = n < goneOf.length ? 1 - goneOf[n] : 1
+    if (left < 0.01) continue
+    const al = shown
+    if (set > 0.01) {
+      // what is left of it: the hips swell a little as the petals go
+      const k = grow * (r / R0) * (0.7 + 0.3 * set) * (0.6 + 0.4 * left)
+      g.globalAlpha = Math.min(1, set * 1.4) * left * al
+      g.drawImage(A, SETX * K, (fl.s % 4) * SH * K, SETW * K, SETH * K, px - SET_BOX.l * R0 * k, py - SET_BOX.u * R0 * k, SETW * k, SETH * k)
+      g.globalAlpha = 1
+    }
+    if (set > 0.99) continue
+    const k = grow * (r / R0) * (1 - 0.5 * set)
     if (k * R0 < 0.5) continue
-    if (age < 1.5 && !still) { const gr = r * 5; g.globalAlpha = 0.7 * (1 - age / 1.5); g.drawImage(glow, px - gr, py - r * 1.2 - gr, gr * 2, gr * 2); g.globalAlpha = 1 }
+    if (age < 1.5 && !still && set < 0.5) { const gr = r * 5; g.globalAlpha = 0.7 * (1 - age / 1.5); g.drawImage(glow, px - gr, py - r * 1.2 - gr, gr * 2, gr * 2); g.globalAlpha = 1 }
+    if (set > 0.01 || al < 1) g.globalAlpha = (1 - set) * al
     g.drawImage(A, (fl.v % 4) * SW * K, (fl.s % 4) * SH * K, SW * K, SH * K, px - SPRAY_BOX.l * R0 * k, py - SPRAY_BOX.u * R0 * k, SW * k, SH * k)
+    g.globalAlpha = 1
   }
 }
 
@@ -113,17 +177,31 @@ function sparkle(g: CanvasRenderingContext2D, x: number, y: number, a: number, r
   g.closePath(); g.fill()
 }
 
+// Up close only the newest few birds stay: as another flies in, the one that has been here longest
+// flies on. (Pulled back, at the end of the year, they are all in the tree again.)
+let gone = new Float32Array(0)
+/** After a frame is drawn: has bird n flown on? (So a tap on its empty perch finds nothing.) */
+export const birdGone = (n: number) => n < gone.length && gone[n] > 0.5
+
 /**
  * Arrivals: each bird flies in, wings beating, and settles with its feet on the wood.
  * `sunLeft`: the sun is on the left of the sky (the first half of the year), so their shaded side is on the right.
+ * `keep`: how many stay at a time (0: all), `k`: 0..1, how far that rule is on.
  */
-export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, time: number, still: boolean, tint: SP.Tint, W: number, H: number, sunLeft = false) {
+export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, time: number, still: boolean, tint: SP.Tint, W: number, H: number, sunLeft = false, keep = 0, k = 1) {
   if (!m.birds.length) return
-  const S = Math.max(11, cr * 0.87), k = S / S0
+  const S = Math.max(11, cr * 0.87), ks = S / S0
   const K = detailFor(g, cr)
+  if (gone.length < m.birds.length) gone = new Float32Array(m.birds.length)
+  if (keep > 0 && k > 0) {
+    let total = 0
+    for (const b of m.birds) total += Math.max(0, Math.min(1, (t - b.t) / 3))
+    let before = 0
+    for (const i of byDay(m.birds)) { before += Math.max(0, Math.min(1, (t - m.birds[i].t) / 3)); gone[i] = smooth(total - before - (keep - 1)) * k }
+  } else gone.fill(0)
   let a: Atlas | null = null, A: SP.Sprite | null = null
   m.birds.forEach((b, n) => {
-    if (t < b.t) return
+    if (t < b.t || gone[n] > 0.995) return
     const fly = Math.min(1, (t - b.t) / 3), dir = b.flip ? -1 : 1
     // drawn mirrored when the sun is on the left: the picture facing the other way, so the bird still faces its own
     const mir = sunLeft ? -1 : 1, face = dir * mir
@@ -131,11 +209,12 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
     // where the branch under it is thick enough to stand on, its feet are on the bark, not in it
     const seat = seatOn(tx, ty, S * 0.1)
     if (seat) { tx = seat.x; ty = seat.y }
-    if (fly < 1) {
-      // on its way in, from up and out to the side
-      const e = 1 - Math.pow(1 - fly, 2)
-      const sx = tx - (1 - e) * dir * W * 0.3, sy = ty - (1 - e) * H * 0.25 - Math.sin(e * Math.PI) * H * 0.05
-      g.save(); g.translate(sx, sy); g.rotate(-dir * 0.18 * (1 - e)); g.scale(mir, 1)
+    if (fly < 1 || gone[n] > 0.005) {
+      // on its way in, from up and out to the side; or off again, up and on the way it faces
+      const e = 1 - Math.pow(1 - fly, 2), o = gone[n] * gone[n]
+      const sx = tx - (1 - e) * dir * W * 0.3 + o * dir * W * 0.5, sy = ty - (1 - e) * H * 0.25 - Math.sin(e * Math.PI) * H * 0.05 - o * H * 0.42 - Math.sin(gone[n] * Math.PI) * H * 0.03
+      if (sx < -S * 2 || sx > W + S * 2 || sy < -S * 2 || sy > H + S * 2) return
+      g.save(); g.translate(sx, sy); g.rotate(-dir * (0.18 * (1 - e) + 0.22 * Math.min(1, gone[n] * 3))); g.scale(mir, 1)
       paintBird(g, S, coatOf(b.color, tint.dim), face, rng(n * 13 + 5), still ? 0.4 : Math.sin(time * 22 + b.t), tint.dim)
       g.restore()
       return
@@ -152,7 +231,7 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
       g.restore()
     }
     if (sunLeft) { g.save(); g.translate(tx, 0); g.scale(-1, 1); g.translate(-tx, 0) }
-    g.drawImage(A, (i % 3) * BW * K, (a.by + Math.floor(i / 3) * BH) * K, BW * K, BH * K, tx - (face > 0 ? BIRD_BOX.l : BIRD_BOX.r) * S0 * k, ty - bob - BIRD_BOX.u * S0 * k, BW * k, BH * k)
+    g.drawImage(A, (i % 3) * BW * K, (a.by + Math.floor(i / 3) * BH) * K, BW * K, BH * K, tx - (face > 0 ? BIRD_BOX.l : BIRD_BOX.r) * S0 * ks, ty - bob - BIRD_BOX.u * S0 * ks, BW * ks, BH * ks)
     if (sunLeft) g.restore()
   })
 }
