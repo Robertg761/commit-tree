@@ -15,6 +15,8 @@ interface P { x: number; y: number; vx: number; vy: number; life: number; max: n
 export class Fx {
   ps: P[] = []
   flash = 0
+  /** where the last burst of sparks was: a flash is light from there, not a white screen */
+  private fx0 = NaN; private fy0 = NaN
   /** The radius of a leaf clump on screen, in px, set by the camera: everything here is sized from it. */
   cr = 34
   /** How far and fast things fly: 1 at the old far view. Capped, so a burst stays a burst when the camera is close. */
@@ -48,6 +50,7 @@ export class Fx {
   }
   sparks(x: number, y: number, count = 36, color = '255,226,122') {
     const k = this.k
+    this.fx0 = x; this.fy0 = y
     for (let i = 0; i < count; i++) {
       const a = this.r() * Math.PI * 2, sp = (80 + this.r() * 260) * k
       this.ps.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0, max: 0.8 + this.r() * 0.9, kind: 'spark', color, rot: 0, vr: 0, size: (1.5 + this.r() * 2.5) * k })
@@ -107,6 +110,13 @@ export class Fx {
         g.restore(); g.globalAlpha = 1
       }
     }
-    if (this.flash > 0) { g.fillStyle = `rgba(255,244,210,${this.flash * 0.5})`; g.fillRect(0, 0, W, H) }
+    if (this.flash > 0) {
+      // a warm bloom of light around what flashed (the golden fruit), never the whole screen
+      const x = Number.isFinite(this.fx0) ? this.fx0 : W / 2, y = Number.isFinite(this.fy0) ? this.fy0 : H / 2
+      const r = Math.min(W, H) * (0.22 + 0.16 * (1 - this.flash)), a = 0.32 * this.flash
+      g.globalCompositeOperation = 'lighter'; g.globalAlpha = Math.min(1, a)
+      g.drawImage(glowSprite(), x - r, y - r, r * 2, r * 2)
+      g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1
+    }
   }
 }

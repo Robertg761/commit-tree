@@ -271,10 +271,11 @@ function paintSingle(g: CanvasRenderingContext2D, ox: number, oy: number, fam: n
   }
   g.strokeStyle = hsl(hue - 14, sat * 0.7, Math.min(95, l * 1.6), 0.5); g.lineWidth = 1.2
   g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(len * 0.5, bend * 0.35, len, bend); g.stroke()
+  // sun on the upper edge: the leaf's own colour, lighter, inside its outline only (a line drawn
+  // round it, on a curve of its own, reads as a sticker's border)
+  g.beginPath(); g.moveTo(len * 0.06, -w * 0.5); g.bezierCurveTo(len * 0.2, -w * 1.08 + bend * 0.25, len * 0.66, -w * 0.9 + bend, len, bend)
+  g.strokeStyle = hsl(hue - 12, sat * 0.85, Math.min(93, l * 1.45 + 10), 0.06 + 0.22 * k); g.lineWidth = 3; g.stroke()
   g.restore()
-  // sun on the upper edge: the leaf's own colour, lighter (a cream line all round reads as a sticker's border)
-  g.beginPath(); g.moveTo(len * 0.1, -w * 0.4); g.bezierCurveTo(len * 0.22, -w * 1.04 + bend * 0.25, len * 0.66, -w * 0.88 + bend, len * 0.94, bend - w * 0.08)
-  g.strokeStyle = hsl(hue - 12, sat * 0.85, Math.min(93, l * 1.5 + 12), 0.1 + 0.34 * k); g.lineWidth = 1.2; g.stroke()
   g.restore()
 }
 /** Atlas of single leaves for a family, painted at k pixels per logical pixel: rows are shades, columns variants. */

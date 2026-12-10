@@ -223,7 +223,10 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
     // nearer the wood it grows from (never hung from a point in the air, leaving its stalk bare)
     const reach = R * REACH
     if (d > reach) d = reach
-    const len = (d + R * 0.55) * grow
+    // (late in autumn the older twigs are letting their leaves go: a few cling on, the rest are bare
+    // twig; and a bare twig is a short one, not a skewer through the air where its leaves were)
+    const shed = shedOf(fall, t, l), most = 0.55 + 0.4 * hash(h0 + 21)
+    const len = (d + R * 0.55) * grow * (1 - 0.4 * shed * most)
     const tx = ax + ux * len, ty = ay + uy * len
     // it bows a little, and sags under its leaves
     const bow = (hash(h0 + 1) - 0.5) * 0.36 * len, sag = (0.06 + 0.1 * droop) * len
@@ -240,8 +243,6 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
     // (a conifer's twig is clothed along its length)
     const n = form === 'needle' ? 13 : 5 + Math.floor(hash(h0 + 2) * 3)
     const u0 = Math.max(0.12, 1 - (R * 1.75) / Math.max(1, len))
-    // (late in autumn the older twigs are letting their leaves go: a few cling on, the rest are bare twig)
-    const shed = shedOf(fall, t, l), most = 0.55 + 0.4 * hash(h0 + 21)
     const stamp = (i: number, back: boolean) => {
       const hi = h0 + i * 9.13
       if ((hash(hi + 4) < 0.42) !== back) return
@@ -271,10 +272,17 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
     for (let i = 0; i <= n; i++) stamp(i, true)
     g.setTransform(tf)
     // the twig itself
+    // (narrowing as it goes, in three lengths: a rod of one width reads as a stick laid on the tree)
     const tw = Math.max(1.2, c.leaf * 0.06) * Math.min(1, grow)
-    g.strokeStyle = c.wood; g.lineWidth = tw
-    g.beginPath(); g.moveTo(ax, ay); g.quadraticCurveTo(mx, my, tx, ty); g.stroke()
-    if (tw > 2) { g.strokeStyle = c.woodLit; g.lineWidth = tw * 0.35; g.beginPath(); g.moveTo(ax + c.lx * tw * 0.25, ay + c.ly * tw * 0.25); g.quadraticCurveTo(mx + c.lx * tw * 0.25, my + c.ly * tw * 0.25, tx, ty); g.stroke() }
+    g.strokeStyle = c.wood
+    let [qx, qy] = at(0)
+    for (let j = 1; j <= 3; j++) {
+      const [px, py] = at(j / 3), [hx, hy] = at((j - 0.5) / 3)
+      g.lineWidth = Math.max(0.8, tw * (1.12 - 0.22 * j))
+      g.beginPath(); g.moveTo(qx, qy); g.quadraticCurveTo(2 * hx - (qx + px) / 2, 2 * hy - (qy + py) / 2, px, py); g.stroke()
+      qx = px; qy = py
+    }
+    if (tw > 2) { g.strokeStyle = c.woodLit; g.lineWidth = tw * 0.32; g.beginPath(); g.moveTo(ax + c.lx * tw * 0.25, ay + c.ly * tw * 0.25); const [hx, hy] = at(0.5), [ex, ey] = at(0.66); g.quadraticCurveTo(hx + c.lx * tw * 0.2, hy + c.ly * tw * 0.2, ex, ey); g.stroke() }
     for (let i = 0; i <= n; i++) stamp(i, false)
     g.setTransform(tf)
   }

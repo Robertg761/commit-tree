@@ -94,21 +94,48 @@ export const bloomGone = (n: number) => n < goneOf.length && goneOf[n] > 0.5
  * Work out, for day t, which blossoms have set (call before drawFlowers). `keep`: how many stay in
  * bloom (0: all of them, as when pulled back); `k`: 0..1, how far that rule is on.
  */
-export function setBlooms(m: TreeModel, t: number, keep: number, k = 1) {
+export function setBlooms(m: TreeModel, t: number, keep: number, k = 1, time = NaN, still = true) {
   const F = m.flowers
   fewNow = keep > 0 ? Math.max(0, Math.min(1, k)) : 0
-  if (setOf.length < F.length) { setOf = new Float32Array(F.length); goneOf = new Float32Array(F.length) }
+  if (setOf.length < F.length) { setOf = new Float32Array(F.length); goneOf = new Float32Array(F.length); setNow = new Float32Array(F.length); goneNow = new Float32Array(F.length); bloomsOf = null }
   if (keep <= 0 || k <= 0) { setOf.fill(0); goneOf.fill(0); return }
+  // A blossom sets, and its hips drop, in its own time (two thirds of a second), not with the
+  // scroll: so it never rests half way, its petals see-through over the leaves.
+  const dt = still || bloomsOf !== m || !(time >= bloomAt) || !(Math.abs(t - bloomT) < 6) ? Infinity : Math.min(0.25, time - bloomAt)
+  bloomsOf = m; bloomAt = time; bloomT = t
   const span = openSpan(m), ord = byDay(F)
   let total = 0
   for (const f of F) total += Math.max(0, Math.min(1, (t - f.t) / span))
   let before = 0
+  const ease = (now: number, want: number) => dt === Infinity ? want : now + Math.max(-dt * 1.5, Math.min(dt * 1.5, want - now))
   for (const i of ord) {
     before += Math.max(0, Math.min(1, (t - F[i].t) / span))
     const newer = total - before
-    setOf[i] = smooth(newer - (keep - 1)) * k
+    // (with a little give either way, so one on the line doesn't go back and forth)
+    const x = newer - (keep - 1) - 0.5, wantSet = x > (setNow[i] > 0.5 ? -0.15 : 0.15) ? 1 : 0
+    setNow[i] = ease(setNow[i], wantSet)
+    setOf[i] = smooth(setNow[i]) * k
     // (and the hips don't stay for ever: a few times as many as the blooms, the oldest dropping as more set)
-    goneOf[i] = smooth((newer - keep * (1 + HIPS_PER)) / 2) * k
+    const y = newer - keep * (1 + HIPS_PER) - 1, wantGone = y > (goneNow[i] > 0.5 ? -0.15 : 0.15) ? 1 : 0
+    goneNow[i] = ease(goneNow[i], wantGone)
+    goneOf[i] = smooth(goneNow[i]) * k
+  }
+}
+let setNow = new Float32Array(0), goneNow = new Float32Array(0), bloomsOf: TreeModel | null = null, bloomAt = NaN, bloomT = NaN
+
+/**
+ * Up close, where each blossom in bloom is on screen, for room.ts: the least of what lives in the
+ * tree, so where a bird or a critter is, the blossom is what gives way. (They never push each other out.)
+ */
+export function flowerSpots(m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, spots: Spot[]) {
+  if (cr <= 28 || !m.flowers.length) return
+  const r = cr / 6
+  for (let n = 0; n < m.flowers.length; n++) {
+    const fl = m.flowers[n]
+    if (t < fl.t || (n < goneOf.length && goneOf[n] > 0.99)) continue
+    // (in bloom, the spray of flowers; set, the smaller hips)
+    const set = n < setOf.length ? setOf[n] : 0, px = X(fl.x, fl.y), py = Y(fl.y)
+    spots.push({ key: fl, x: px, y: py - r * (1.3 - 0.5 * set), r: r * (2.3 - 1.1 * set), rank: 1.5, t: fl.t, soft: true })
   }
 }
 
@@ -137,18 +164,22 @@ export function drawFlowers(g: CanvasRenderingContext2D, m: TreeModel, t: number
     const grow = pop < 1 ? Math.sin(pop * Math.PI * 0.6) / Math.sin(Math.PI * 0.6) : 1
     const set = n < setOf.length ? setOf[n] : 0, left = n < goneOf.length ? 1 - goneOf[n] : 1
     if (left < 0.01) continue
-    const al = shown
+    // (and it gives way where something that lives in the tree is: room.ts)
+    const al = shown * (fewNow > 0.5 ? seen(fl) : 1)
+    if (al < 0.01) continue
     if (set > 0.01) {
-      // what is left of it: the hips swell a little as the petals go
-      const k = grow * (r / R0) * (0.7 + 0.3 * set) * (0.6 + 0.4 * left)
-      g.globalAlpha = Math.min(1, set * 1.4) * left * al
+      // what is left of it: the hips swell a little as the petals go, and when they go they shrink
+      // away whole (see-through, over the leaves, they would read as grey smudges)
+      const k = grow * (r / R0) * (0.7 + 0.3 * set) * (0.25 + 0.75 * left)
+      g.globalAlpha = Math.min(1, set * 2.5) * Math.min(1, left * 4) * al
       g.drawImage(A, SETX * K, (fl.s % 4) * SH * K, SETW * K, SETH * K, px - SET_BOX.l * R0 * k, py - SET_BOX.u * R0 * k, SETW * k, SETH * k)
       g.globalAlpha = 1
     }
     if (set > 0.99) continue
     const k = grow * (r / R0) * (1 - 0.5 * set)
     if (k * R0 < 0.5) continue
-    if (age < 1.5 && !still && set < 0.5) { const gr = r * 5; g.globalAlpha = 0.7 * (1 - age / 1.5); g.drawImage(glow, px - gr, py - r * 1.2 - gr, gr * 2, gr * 2); g.globalAlpha = 1 }
+    // as it opens, a little warm light at its heart (not a disc around it)
+    if (age < 1.2 && !still && set < 0.5) { const gr = r * 2.2; g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.32 * (1 - age / 1.2) * al; g.drawImage(glow, px - gr, py - r * 1.2 - gr, gr * 2, gr * 2); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1 }
     if (set > 0.01 || al < 1) g.globalAlpha = (1 - set) * al
     g.drawImage(A, (fl.v % 4) * SW * K, (fl.s % 4) * SH * K, SW * K, SH * K, px - SPRAY_BOX.l * R0 * k, py - SPRAY_BOX.u * R0 * k, SW * k, SH * k)
     g.globalAlpha = 1
@@ -247,15 +278,23 @@ export function birdsHere(m: TreeModel, t: number, keep = 0, k = 1) {
   if (k < 1) away.reverse().forEach((i, r) => { if (k <= 0.9 - (0.8 * r) / Math.max(1, away.length - 1)) gone[i] = 0 })
 }
 
-/** Where each bird that is here, or landing, sits on screen, for room.ts. */
+/** Up close, birds with no wood near enough to stand on (they are not here today: never on a twig, a blossom or air). */
+const perchless = new Set<object>()
+/** Up close a bird stands only on wood that can hold it: the nearest such, if any is near. */
+function birdSeat(tx: number, ty: number, S: number, cr: number) {
+  return seatOn(tx, ty, S * 0.45) ?? (cr > 28 ? seatOn(tx, ty, S * 0.9) : null)
+}
+/** Where each bird that is here, or landing, sits on screen, for room.ts: its body, and its tail behind it. */
 export function birdSpots(m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, spots: Spot[]) {
   const S = Math.max(11, cr * 0.87)
+  perchless.clear()
   m.birds.forEach((b, n) => {
     if (t < b.t || gone[n] > 0.5 || leaving[n]) return
     let tx = X(b.x, b.y), ty = Y(b.y)
-    const seat = seatOn(tx, ty, S * 0.45)
-    if (seat) { tx = seat.x; ty = seat.y }
-    spots.push({ key: b, x: tx - (b.flip ? -0.12 : 0.12) * S, y: ty - S * 0.5, r: S * 0.6, rank: 3, t: b.t })
+    const seat = birdSeat(tx, ty, S, cr)
+    if (seat) { tx = seat.x; ty = seat.y } else if (cr > 28) { perchless.add(b); return }
+    const dir = b.flip ? -1 : 1
+    spots.push({ key: b, x: tx - 0.12 * dir * S, y: ty - S * 0.5, r: S * 0.6, x2: tx - 0.62 * dir * S, y2: ty - S * 0.28, r2: S * 0.3, rank: 3, t: b.t })
   })
 }
 
@@ -275,7 +314,7 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
   let a: Atlas | null = null, A: SP.Sprite | null = null
   m.birds.forEach((b, n) => {
     // here, unless the rule has sent it on or it would land on top of something (room.ts)
-    const want = t >= b.t && gone[n] <= 0.5 && seen(b) > 0.5 ? 1 : 0
+    const want = t >= b.t && gone[n] <= 0.5 && seen(b) > 0.5 && !perchless.has(b) ? 1 : 0
     if (landed[n] < 0 || dt === Infinity) landed[n] = want
     else if (want > landed[n]) { landed[n] = Math.min(1, landed[n] + dt / FLIGHT); leaving[n] = 0 }
     else if (want < landed[n]) { landed[n] = Math.max(0, landed[n] - dt / FLIGHT); leaving[n] = 1 }
@@ -286,7 +325,7 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
     let tx = X(b.x, b.y), ty = Y(b.y)
     // where the branch under it is thick enough to stand on, its feet are on the bark, not in it
     // (and a bird near such a branch goes to it, rather than stand on a twig among the leaves)
-    const seat = seatOn(tx, ty, S * 0.45)
+    const seat = birdSeat(tx, ty, S, cr)
     if (seat) { tx = seat.x; ty = seat.y }
     if (fly < 1) {
       // on its way in, from up and out to the side; or off again, up and on the way it faces

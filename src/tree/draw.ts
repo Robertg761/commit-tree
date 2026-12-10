@@ -6,7 +6,7 @@ import { FAM } from './model'
 import { drawBack, drawFront, drawGround, clamp01, hash, palette, mixc, rgb, type SceneOpts } from './scene'
 import * as SP from './sprites'
 import { critterSpots, drawCritters, prepCritters } from './critters'
-import { birdSpots, birdsHere, drawBirds, drawFlowers, drawFruit, fruitSpot, setBlooms } from './life'
+import { birdSpots, birdsHere, drawBirds, drawFlowers, drawFruit, flowerSpots, fruitSpot, setBlooms } from './life'
 import { settle, type Spot } from './room'
 import { barkLook, paintBark } from './bark'
 import { KEPT, KS, WR, WX, WY, keepWood, resetWood } from './wood'
@@ -188,7 +188,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   const ratio = nearSet ? (v.s * m.scale(t)) / o.near!.px(t) : 0
   // (the one fades into the other over much of the pull-back: from just below the climbing scale to
   // most of the way to the finale's, which is never more than two thirds of it, camera.ts s1)
-  const lo = Math.min(0.72, Math.pow(Math.min(0.67, o.near?.fin ?? 0.67), 0.8)), hi = 0.96
+  const lo = Math.min(0.66, Math.pow(Math.min(0.67, o.near?.fin ?? 0.67), 0.8)), hi = 0.88
   const farA = nearSet ? 1 - smooth((Math.log(Math.max(1e-3, ratio)) - Math.log(lo)) / (Math.log(hi) - Math.log(lo))) : 1, nearA = 1 - farA
   // (and the close view's leaves shrink with the tree as it goes, rather than stay leaf-sized on a shrinking tree)
   const nearLeaf = nearSet ? o.near!.leaf * Math.min(1, ratio / 0.94) : 0
@@ -228,7 +228,10 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   let visible = 0
   for (const l of m.leaves) if (l.t <= t) visible++
   // (close up a clump is big, and a few hundred stamped every frame is a lot of pixels: cache early)
-  const cache = !still && visible >= 80 && farA > 0.01
+  // (and as soon as the camera starts to pull back for the ending, while the crown is still unseen:
+  // painting it the moment it begins to show would stall the very frame it is meant to fade in on)
+  const pulling = !!nearSet && ratio < 0.993
+  const cache = !still && visible >= 80 && (farA > 0.01 || pulling)
   const deepOn = !still && nearA > 0.01
   const turnQ = m.style.autumn.length ? Math.round(24 * clamp01((st - 258) / 62)) : 0
   const key = `${Math.round(dim / 0.04)}|${Math.round(snow * 3)}|${Math.round(sunR / 0.1)}|${turnQ}|${Math.round(fallOf(m, st) * 10)}|${quality.toFixed(2)}|${detail}`
@@ -251,7 +254,9 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     // (the close view's layers cost more to repaint and show their age less: a twig stamped lime
     // stays lime a little longer, and the blur behind takes its new leaves a few at a time)
     if (t < L.settled - 0.02 || (t - L.t > (i >= 3 ? 14 : 6) && time - L.when > (i >= 2 ? 0.7 : 0.3))) return 1
-    if (Math.abs(S / L.S - 1) > 0.15 || L.overflow) return 1
+    // (pulling back, the crown is repainted every 30% of zoom, not every 15%: it is fading in, and a
+    // repaint every few frames is what makes a pull-back stutter)
+    if (Math.abs(S / L.S - 1) > (pulling && i < 2 ? 0.3 : 0.15) || L.overflow) return 1
     // (pulling back, a layer cut at the screen's edge would show its cut: at once)
     if (L.open && !covers(L, S, v, W, H)) return i < 2 ? 2 : 1
     for (let j = 0; j < m.limbs.length; j++) if (Math.abs(lamNow[j] - L.lam[j]) > 0.03) return 1
@@ -381,7 +386,8 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     // (up close a branch stops where the last thing drawn grows from it: past that it would be a bare stick)
     const n = upto && b.kind >= 1 && b.kind <= 3 ? Math.min(b.xs.length, Math.max(2, upto[bi] + 1)) : b.xs.length
     // (cut short like that, it is the stalk of the twig that grows on from its end: slender, narrowing all the way)
-    const cut = b.kind >= 2 && n < b.xs.length
+    // (a limb cut short so is the same: never a sawn-off stump in the air)
+    const cut = b.kind >= 1 && n < b.xs.length
     if (t < b.ts[0]) continue
     let end = 0
     while (end < n - 1 && b.ts[end + 1] <= t) end++
@@ -432,7 +438,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       // a growing branch is a shoot: it narrows over a long stretch to its tip. A finished one rounds off.
       // (and it is never stout for its length: a young limb is a slender shoot that fills out as it lengthens)
       const slim = Math.min(1, (total * (cut ? 0.06 : 0.085) + 1.5) / Math.max(0.01, PR[0]))
-      const Lp = (cut ? total * 0.9 : b.kind === 1 && n < b.xs.length ? total * 0.5 : growing ? Math.min(total * 0.6, PR[0] * slim * 14) : Math.min(total * 0.3, PR[cnt - 1] * slim * 6)) + 1, low = cut ? 0.2 : growing ? 0.26 : 0.34
+      const Lp = (cut ? total * (b.kind === 1 ? 0.5 : 0.9) : growing ? Math.min(total * 0.6, PR[0] * slim * 14) : Math.min(total * 0.3, PR[cnt - 1] * slim * 6)) + 1, low = cut ? (b.kind === 1 ? 0.3 : 0.2) : growing ? 0.32 : 0.34
       for (let i = 0; i < cnt; i++) PR[i] *= slim * (low + (1 - low) * Math.pow(clamp01(DL[i] / Lp), 0.75))
       // and it swells where it leaves the wood it grows from: a collar, not a stick pushed into a hole
       const pr = girthOf(b.parent === 0 ? TR[b.at] : base[b.parent] * bs[b.parent].taper[b.at])
@@ -443,9 +449,11 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     // (a needle there, with no leaves on it, reads as a thorn)
     if (b.kind !== 4) {
       const dx = PX[cnt - 1] - PX[cnt - 2], dy = PY[cnt - 1] - PY[cnt - 2], l = Math.hypot(dx, dy) || 1, rt = PR[cnt - 1]
-      const sharp = growing || cut
-      PX[cnt] = PX[cnt - 1] + (dx / l) * rt * (sharp ? 1.3 : 0.8); PY[cnt] = PY[cnt - 1] + (dy / l) * rt * (sharp ? 1.3 : 0.8); PR[cnt] = rt * (sharp ? 0.72 : 0.8); cnt++
-      PX[cnt] = PX[cnt - 2] + (dx / l) * rt * (sharp ? 2.3 : 1.35); PY[cnt] = PY[cnt - 2] + (dy / l) * rt * (sharp ? 2.3 : 1.35); PR[cnt] = rt * (sharp ? 0.1 : 0.42); cnt++
+      // (only a shoot thick enough to hold a bud gets the pointed one: on a hair-thin twig, or the
+      // stalk of a twig cut short up close, a point is a thorn)
+      const sharp = growing && rt > 1.6
+      PX[cnt] = PX[cnt - 1] + (dx / l) * rt * (sharp ? 1.2 : 0.8); PY[cnt] = PY[cnt - 1] + (dy / l) * rt * (sharp ? 1.2 : 0.8); PR[cnt] = rt * (sharp ? 0.7 : 0.8); cnt++
+      PX[cnt] = PX[cnt - 2] + (dx / l) * rt * (sharp ? 1.9 : 1.35); PY[cnt] = PY[cnt - 2] + (dy / l) * rt * (sharp ? 1.9 : 1.35); PR[cnt] = rt * (sharp ? 0.16 : 0.42); cnt++
       if (growing && b.kind <= 2 && nearA > 0.5 && rt > 1.2) tips.push(PX[cnt - 1], PY[cnt - 1], Math.atan2(dy, dx), rt, bi)
     }
     // smooth curves: more points where the piece is long on screen
@@ -569,9 +577,13 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
           fg.setTransform(dev, 0, 0, dev, -x0 * dev, -y0 * dev)
           paintBark(fg, m, KEPT[ki], WX, WY, WR, o, to + 1, foot, KEPT[ki + 5], KEPT[ki + 6], 0)
           fg.globalCompositeOperation = 'destination-in'
-          const ex = WX[o + skip], ey = WY[o + skip]
-          const gr = fg.createLinearGradient(fx, fy, ex, ey)
-          gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.35, 'rgba(0,0,0,.09)'); gr.addColorStop(0.72, 'rgba(0,0,0,.7)'); gr.addColorStop(1, 'rgba(0,0,0,1)')
+          // (and past the trunk's edge it fades out again over the limb's own bark, which is there
+          // under it: so neither end of it is an edge, and no seam crosses the limb where it stops)
+          const ex = WX[o + skip], ey = WY[o + skip], tx = WX[o + to], ty = WY[o + to]
+          const gr = fg.createLinearGradient(fx, fy, tx, ty)
+          const L2 = (tx - fx) ** 2 + (ty - fy) ** 2 || 1, sk = Math.max(0.2, Math.min(0.85, ((ex - fx) * (tx - fx) + (ey - fy) * (ty - fy)) / L2))
+          gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(sk * 0.35, 'rgba(0,0,0,.09)'); gr.addColorStop(sk * 0.72, 'rgba(0,0,0,.7)'); gr.addColorStop(sk, 'rgba(0,0,0,1)')
+          gr.addColorStop(sk + (1 - sk) * 0.25, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)')
           fg.fillStyle = gr; fg.fillRect(x0, y0, x1 - x0, y1 - y0)
           fg.globalCompositeOperation = 'source-over'
           g.drawImage(footCv, 0, 0, cw, ch, x0, y0, cw / dev, ch / dev)
@@ -694,20 +706,24 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     // (a sapling has no far side: a few blurred clumps behind its first leaves would be a smudge)
     // (it leaves first as the camera pulls back: stretched to a wider view its blurred clumps read as flat
     // dark shapes in the sky, and the far view's crown already stands in for it)
-    const deepA = smooth((nearA - 0.35) / 0.6) * smooth((visible - 25) / 110)
+    const deepA = smooth((nearA - 0.62) / 0.36) * smooth((visible - 25) / 110)
     // (and the far side of an autumn crown is hazed further, toward that blue: embers in the dusk, not a wall of red)
     const haze = mixc(air, [44, 50, 82], fallK * 0.7).map((c) => Math.round(c / 8) * 8) as [number, number, number]
-    if (L && deepA > 0.01) { dg.globalAlpha = deepA; composite(dg, soften(L, rgb(haze), Math.round((0.36 + 0.26 * fallK) * 25) / 25), sway); dg.globalAlpha = 1 }
+    // (and never with the cut edge of its canvas in view: then it waits for its repaint)
+    if (L && deepA > 0.01 && (!L.open || covers(L, S, v, W, H))) { dg.globalAlpha = deepA; composite(dg, soften(L, rgb(haze), Math.round((0.36 + 0.26 * fallK) * 25) / 25), sway); dg.globalAlpha = 1 }
   }
   if (farA > 0.01) g.globalAlpha = farA
   if (cache) {
     // the limbs behind the trunk, then the back of the crown, then the leaves there still opening
     g.globalAlpha = 1; paintWood(g, back); g.globalAlpha = farA
     const L = layer(0)
-    if (L) composite(g, L, sway)
-    const from = L ? L.settled : -Infinity
-    leavesOf(g, 0, X, Y, leafK, time, from, t, screen)
-    leavesOf(g, 1, X, Y, leafK, time, from, t, screen)
+    // (still unseen, as the pull-back begins: the layer is made ready, not drawn)
+    if (farA > 0.01) {
+      if (L) composite(g, L, sway)
+      const from = L ? L.settled : -Infinity
+      leavesOf(g, 0, X, Y, leafK, time, from, t, screen)
+      leavesOf(g, 1, X, Y, leafK, time, from, t, screen)
+    }
   } else if (farA > 0.01) {
     leavesOf(g, 0, X, Y, leafK, time, -Infinity, t, screen)
     g.globalAlpha = 1; paintWood(g, back); g.globalAlpha = farA
@@ -723,7 +739,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   // up close only the newest few blossoms are in bloom and the newest birds here (life.ts): the rest
   // have set, or flown on. Pulled back they are all there.
   const fewK = nearSet ? smooth((nearA - 0.3) / 0.4) : 0, wideView = W > 700
-  setBlooms(m, t, nearSet ? (wideView ? 3 : 2) : 0, fewK)
+  setBlooms(m, t, nearSet ? (wideView ? 3 : 2) : 0, fewK, time, still)
   // the twigs that hang behind the trunk and the limbs in front
   twigs(3)
   if (bloomAt) drawFlowers(g, m, t, X, Y, cr, still, tint, W, H, (k) => bloomAt[k] === 0)
@@ -742,7 +758,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   // everything that lives on the tree is sized from the radius of a leaf clump on screen
   // (in the close view, of a twig of leaves)
   const tintC = (c: HTMLCanvasElement, key: string) => SP.tinted(c, key, tint)
-  const air = { cold: seasonMix(st).winter, wet: wth.rain }
+  const air = { cold: seasonMix(st).winter, wet: wth.rain, bare: fallOf(m, st) }
   // who is here today, and where: where two would sit on top of each other, one steps out (room.ts)
   prepCritters(m, t, fewK)
   birdsHere(m, t, nearSet ? 1 : 0, fewK)
@@ -750,7 +766,10 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   critterSpots(m, t, X, Y, cr, air.cold, spots)
   birdSpots(m, t, X, Y, cr, spots)
   fruitSpot(m, t, X, Y, cr, spots)
-  settle(spots, time, still)
+  if (fewK > 0.5) flowerSpots(m, t, X, Y, cr, spots)
+  // up close: nothing half off the screen or under the timeline, and only a few at a time
+  // (pulled back, the whole year's company is there)
+  settle(spots, time, still, fewK > 0.5 ? { W, H, side: 14, foot: wideView ? 104 : 92, big: wideView ? 4 : 3, small: 1 } : undefined)
   drawCritters(g, m, t, X, Y, cr, time, still, tintC, 'trunk', air, lx < 0, -1)
   paintWood(g, front, false)
 
@@ -767,8 +786,10 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   if (farA > 0.01) g.globalAlpha = farA
   if (cache) {
     const L = layer(1)
-    if (L) composite(g, L, sway)
-    leavesOf(g, 2, X, Y, leafK, time, L ? L.settled : -Infinity, t, screen)
+    if (farA > 0.01) {
+      if (L) composite(g, L, sway)
+      leavesOf(g, 2, X, Y, leafK, time, L ? L.settled : -Infinity, t, screen)
+    }
   } else if (farA > 0.01) leavesOf(g, 2, X, Y, leafK, time, -Infinity, t, screen)
   g.globalAlpha = 1
   if (bloomAt) drawFlowers(g, m, t, X, Y, cr, still, tint, W, H, (k) => bloomAt[k] === 1)

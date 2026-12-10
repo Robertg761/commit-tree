@@ -391,7 +391,7 @@ export function critterSpots(m: TreeModel, t: number, X: (x: number, y: number) 
 /** How much of the critter being drawn is seen (room.ts): every stamp of it is drawn at that. */
 let fadeNow = 1
 
-export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, time: number, still: boolean, tinted: (c: HTMLCanvasElement, key: string) => CanvasImageSource, layer: 'trunk' | 'front', air: { cold: number; wet: number } = { cold: 0, wet: 0 }, sunLeft = false, few = 0) {
+export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, time: number, still: boolean, tinted: (c: HTMLCanvasElement, key: string) => CanvasImageSource, layer: 'trunk' | 'front', air: { cold: number; wet: number; bare?: number } = { cold: 0, wet: 0 }, sunLeft = false, few = 0) {
   if (!m.critters.length) return
   if (layer === 'trunk' && few >= 0) prepCritters(m, t, few)
   const need = (cr * Math.abs(g.getTransform().a)) / 120, K = need <= 1.2 ? 1 : need <= 2.3 ? 2 : 3
@@ -493,7 +493,8 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
       case 'butterfly': {
         // no butterfly flies in winter: it hangs where it was as a chrysalis, and is out again in spring
         // (one or the other: the change is quick, not a season of ghosts)
-        const tucked = Math.max(0, Math.min(1, (air.cold - 0.44) / 0.08))
+        // (and once the leaves are falling, it is already too cold: nothing flutters over bare November twigs)
+        const tucked = Math.max(0, Math.min(1, Math.max((air.cold - 0.44) / 0.08, ((air.bare ?? 0) - 0.3) / 0.1)))
         if (tucked > 0.02) stamp('chrysalis', on ? on.x : x, on ? on.y : y, e, { alpha: tucked, rot: still ? 0 : Math.sin(tm * 1.1 + c.seed * 12) * 0.1 })
         if (tucked > 0.98) break
         const ph = tm * 0.8 + c.seed * 30

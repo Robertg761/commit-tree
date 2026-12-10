@@ -334,7 +334,8 @@ export function paintBark(g: CanvasRenderingContext2D, m: TreeModel, bi: number,
       const cx = ox, cy = oy
       if (cx < -pad || cx > W + pad || cy < -pad || cy > H + pad) continue
       // squeezed toward the trunk's edge, the way a round thing on a column looks
-      const rw = r * (0.15 + 0.07 * hash(h + 2)) * Math.sqrt(1 - u * u * 0.8), tall = 1.3 + 0.35 * hash(h + 3)
+      // (long along the grain: an almond-shaped scar the bark has grown round, not a target)
+      const rw = r * (0.12 + 0.05 * hash(h + 2)) * Math.sqrt(1 - u * u * 0.8), tall = 2.1 + 0.7 * hash(h + 3)
       const ang = Math.atan2(NY[i], NX[i])
       g.save(); g.translate(cx, cy); g.rotate(ang); g.scale(1, tall)
       // an old scar: a soft patch a little darker than the bark, a small dark heart, and broken rings
@@ -343,9 +344,10 @@ export function paintBark(g: CanvasRenderingContext2D, m: TreeModel, bi: number,
       gr.addColorStop(0, knotH); gr.addColorStop(0.24, knotM); gr.addColorStop(1, knotM0)
       g.fillStyle = gr; g.beginPath(); g.arc(0, 0, rw * 1.35, 0, Math.PI * 2); g.fill()
       g.strokeStyle = knotD; g.lineWidth = Math.max(0.8, rw * 0.07)
-      for (let q = 0; q < 3; q++) {
-        const f = 0.46 + q * 0.3, a0 = hash(h + 5 + q) * 6.3
-        g.beginPath(); g.arc((hash(h + 8 + q) - 0.5) * rw * 0.1, 0, rw * f, a0, a0 + Math.PI * (1.2 + 0.6 * hash(h + 11 + q))); g.stroke()
+      // (one lip of closed bark on either side of it, along the grain: no rings)
+      for (let q = 0; q < 2; q++) {
+        const side = q ? 1 : -1, a0 = side > 0 ? -0.9 : Math.PI - 0.9
+        g.beginPath(); g.arc(0, 0, rw * (0.62 + 0.12 * hash(h + 8 + q)), a0, a0 + 1.8 * (0.7 + 0.3 * hash(h + 11 + q))); g.stroke()
       }
       // the lit lip of the outer ring, away from the sun
       if (K.dim < 0.95) { g.strokeStyle = lip; g.lineWidth = Math.max(0.8, rw * 0.07); g.beginPath(); g.arc(0, 0, rw * 1.2, LAT[i] > 0 ? 0.5 : Math.PI + 0.5, (LAT[i] > 0 ? 0.5 : Math.PI + 0.5) + 1.7); g.stroke() }
