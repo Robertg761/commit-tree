@@ -144,7 +144,7 @@ const LOOKS: Record<string, Pick<Style, 'turns' | 'bark' | 'leaf'> & { alt?: num
   // crimson and scarlet over reddish bark with a sheen, a broad rounded crown
   Cherry: { leaf: 'oval', turns: [FAM.orange, FAM.red, FAM.crimson], alt: [[FAM.gold, FAM.orange, FAM.red], [FAM.red, FAM.crimson, FAM.crimson]], bark: { body: [104, 62, 56], light: [184, 132, 116], shadow: [46, 26, 30] } },
   // butter yellow on white bark marked with black; slender, a narrow upright crown
-  Birch: { leaf: 'small', turns: [FAM.gold, FAM.butter, FAM.butter], alt: [[FAM.butter, FAM.gold, FAM.gold], [FAM.orange, FAM.gold, FAM.butter]], bark: { body: [206, 200, 190], light: [250, 246, 236], shadow: [112, 106, 118], marks: 'birch' }, rx: 0.84, ry: 1.1, cy: 0.03, zA: 0.04 },
+  Birch: { leaf: 'small', turns: [FAM.gold, FAM.butter, FAM.butter], alt: [[FAM.butter, FAM.gold, FAM.gold], [FAM.gold, FAM.orange, FAM.gold]], bark: { body: [206, 200, 190], light: [250, 246, 236], shadow: [112, 106, 118], marks: 'birch' }, rx: 0.84, ry: 1.1, cy: 0.03, zA: 0.04 },
   // clear gold, light and wide, on dark furrowed bark
   'Honey Locust': { leaf: 'fine', turns: [FAM.butter, FAM.gold, FAM.gold], alt: [[FAM.gold, FAM.orange, FAM.gold], [FAM.butter, FAM.butter, FAM.gold]], bark: { body: [86, 74, 70], light: [158, 142, 128], shadow: [36, 30, 32] }, rx: 1.08, ry: 0.9 },
   // russet and bronze, a massive spreading crown on grey bark
@@ -642,7 +642,9 @@ export function buildTree(data: YearData): TreeModel {
       if (w <= 0 || e < 1e-3) continue
       const k = binOf(a), f = e / out[k]
       if (f < 0.55) continue
-      const target = Rm * (1 + 0.06 * Math.sin(3 * a + ph1) + 0.04 * Math.sin(5 * a + ph2) + 0.025 * Math.sin(8 * a + ph3))
+      // (higher in the middle than at its shoulders: a wide crown is a dome, not a loaf)
+      const sa = Math.max(0, Math.sin(a)), dome = 0.09 * sa * sa * sa - 0.05 * Math.pow(Math.sin(2 * a), 2) * sa
+      const target = Rm * (1 + dome + 0.05 * Math.sin(3 * a + ph1) + 0.035 * Math.sin(5 * a + ph2) + 0.02 * Math.sin(8 * a + ph3))
       const ratio = Math.max(0.82, Math.min(1.22, target / out[k]))
       const g = 1 + (ratio - 1) * w * smooth01((f - 0.55) / 0.45)
       const nx = hx + (l.x - hx) * g, ny = hy + (l.y - hy) * g
