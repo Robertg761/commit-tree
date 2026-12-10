@@ -7,7 +7,7 @@ export function Reveal() {
   const data = useGame((s) => s.data)!
   const run = useGame((s) => s.run)
   const startRun = useGame((s) => s.startRun)
-  const goHome = useGame((s) => s.goHome)
+  const toHome = useGame((s) => s.toHome)
   const backToTree = useGame((s) => s.backToTree)
   const [saved, setSaved] = useState(false)
   // (Back, Escape or the button: the finished tree again)
@@ -67,7 +67,7 @@ export function Reveal() {
         <div className="more">
           <button className="pill dark" onClick={copy}>{copied ? 'Link copied' : 'Copy link'}</button>
           <button className="pill dark" onClick={startRun}>Grow it again</button>
-          <button className="pill dark" onClick={goHome}>Plant another</button>
+          <button className="pill dark" onClick={toHome}>Plant another</button>
         </div>
       </div>
     </div>

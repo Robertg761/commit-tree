@@ -217,7 +217,7 @@ function skyShade(t: number) {
 export function Grow() {
   const data = useGame((s) => s.data)!
   const finishRun = useGame((s) => s.finishRun)
-  const goHome = useGame((s) => s.goHome)
+  const toHome = useGame((s) => s.toHome)
   const model = useMemo(() => buildTree(data), [data])
   const span = Math.max(1, model.end - model.start)
   const hs = useMemo(() => buildHighlights(data, model), [data, model])
@@ -885,7 +885,7 @@ export function Grow() {
         </div>
         <div className="topbar" onMouseDown={(e) => e.preventDefault()}>
           <SoundToggle />
-          <button className="glass pill" onClick={() => (history.state?.story ? history.back() : goHome())} aria-label="Another repo">
+          <button className="glass pill" onClick={toHome} aria-label="Another repo">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M4 11.2 12 4.5l8 6.7" /><path d="M6.5 9.6V19h11V9.6" /><path d="M10.2 19v-5h3.6v5" /></svg>
             <span className="label">Another repo</span>
           </button>

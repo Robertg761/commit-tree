@@ -32,6 +32,7 @@ export function Home() {
   const cancelLoad = useGame((s) => s.cancelLoad)
   const setError = useGame((s) => s.setError)
   const target = useGame((s) => s.target)
+  const leaving = useGame((s) => s.leaving)
   const [text, setText] = useState(error?.repo ?? '')
   const [token, setToken] = useState(() => sessionStorage.getItem('commit-tree:token') ?? '')
   const [showToken, setShowToken] = useState(error?.kind === 'ratelimit')
@@ -78,7 +79,7 @@ export function Home() {
   const hint = !busy && (text.trim() ? (!parsed && (paused || nudge) ? hintFor(text) : null) : nudge ? 'Paste a GitHub repo link first, or grow one of the trees below.' : null)
 
   return (
-    <div ref={root} className={`home ${first ? 'first' : 'again'} ${busy ? 'busy' : ''}`}>
+    <div ref={root} className={`home ${first ? 'first' : 'again'} ${busy ? 'busy' : ''} ${leaving ? 'leaving' : ''}`}>
       <div className="topbar"><SoundToggle /></div>
       <p className="kicker">Hackyard Yard #8 · Wrapped</p>
       <h1 aria-label="Commit Tree">{'Commit Tree'.split(' ').map((w, wi) => <span className="word" key={wi}>{[...w].map((ch, ci) => <span key={ci} style={{ animationDelay: `${0.1 + ('Commit Tree'.split(' ').slice(0, wi).join('').length + ci) * 0.045}s` }}>{ch}</span>)}</span>)}</h1>

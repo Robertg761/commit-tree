@@ -443,6 +443,9 @@ button:active, .button:active, .pill:active { transform: scale(.97); }
 .paste-note .err .fix:empty { display: none; }
 .paste-note .err .link { color: #fff; }
 .paste-note .err .pill.again { min-height: 36px; padding: 0 1rem; color: #3a1f05; background: #fff4e4; border: 0; text-shadow: none; font-weight: 700; }
+/* the year is ready: the words go first (a quarter second), then the meadow dissolves into the story */
+.home > * { transition: opacity .24s ease, translate .24s ease; }
+.home.leaving > * { opacity: 0 !important; translate: 0 -6px; pointer-events: none; }
 /* the sound switch scrolls with the page here, so it never sits on the box on a short phone */
 .home .topbar { position: absolute; }
 .tokenbox { background: rgba(28, 20, 52, .55); border-color: rgba(255, 255, 255, .25); color: #fff6ea; text-shadow: none; max-width: 520px; margin-left: auto; margin-right: auto; }
