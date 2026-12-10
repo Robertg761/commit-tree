@@ -543,7 +543,8 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       // (a twig's is its own: a third wider than it, over a few of its widths; one the size of the bough it
       // grows from made every twig a thorn)
       const small = b.kind >= 2 && b.parent !== 0
-      const reach = small ? Math.min(pr * 1.6, PR[0] * 4) : pr * (b.parent === 0 ? 2.7 : 2.2), amt = b.parent === 0 ? 1 : goesOn ? 0 : cut ? 0.25 : small ? 0.3 : 0.5
+      // (a willow's limb going away behind its trunk swells less there: its collar stood out past the trunk's edge as a pale flap)
+      const reach = small ? Math.min(pr * 1.6, PR[0] * 4) : pr * (b.parent === 0 ? 2.7 : 2.2), amt = b.parent === 0 ? (isBack && m.style.kind === 'willow' ? 0.3 : 1) : goesOn ? 0 : cut ? 0.25 : small ? 0.3 : 0.5
       for (let i = 0; i < cnt; i++) { const d = total - DL[i]; if (d > reach) break; const u = 1 - d / reach; PR[i] *= 1 + amt * u * u }
     }
     // it ends in a bud, not a cut: a growing one in a pointed bud, a finished one rounded off
