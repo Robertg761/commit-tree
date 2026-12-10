@@ -2,6 +2,7 @@
 // Each set is painted once into a small atlas; a tinted copy (dusk, snow) is made with one
 // drawImage and one fill, so the tree itself is just a few thousand drawImage stamps per frame.
 import { FAM } from './model'
+import { paintBough, paintBoughSnow } from './conifer'
 
 /** Sprite cell size in pixels, and the radius a clump is painted to inside it, at detail 1. */
 export const CELL = 84, CLUMP_R = 38
@@ -491,6 +492,8 @@ function paintFineClump(g: CanvasRenderingContext2D, cx: number, cy: number, fam
 
 /** A clump of leaves, lit from above, centred on (cx, cy). */
 function paintClump(g: CanvasRenderingContext2D, cx: number, cy: number, fam: number, shade: number, variant: number, form: Form, shape: LeafShape) {
+  // (a conifer's clump is a bough spray: conifer.ts)
+  if ((form as Form) === 'needle') { paintBough(g, cx, cy, fam, shade, SHADES, variant, CLUMP_R, CELL, FAM.deep); return }
   if (form === 'broad') { if (shape === 'fine') paintFineClump(g, cx, cy, fam, shade, variant); else paintSprayClump(g, cx, cy, fam, shade, variant, shape); return }
   const [H, S, L] = FAMS[fam]
   const r = rng(1013 + variant * 7919 + (form === 'needle' ? 31 : form === 'weep' ? 57 : 0))
@@ -560,8 +563,8 @@ function paintSingle(g: CanvasRenderingContext2D, ox: number, oy: number, fam: n
   const x0 = ox + LEAF_STEM, y0 = oy + LEAF_CH / 2
   g.save(); g.translate(x0, y0); g.lineCap = 'round'; g.lineJoin = 'round'
   if (form === 'needle') {
-    // a tuft of needles on a short stalk
-    const n = 11
+    // a tuft of needles on a short stalk (a spruce's blue-green, as the boughs are when pulled back)
+    const n = 11, nh = hue + (H < 140 ? 30 : 14)
     for (let i = 0; i < n; i++) {
       const a = (i / (n - 1) - 0.5) * 1.15 + (r() - 0.5) * 0.12, len = LEAF_L * (0.62 + 0.36 * r()) * (1 - 0.25 * Math.abs(i / (n - 1) - 0.5))
       const bx = LEAF_L * 0.06 * i / n, ex = bx + Math.cos(a) * len, ey = Math.sin(a) * len * 0.5
@@ -571,8 +574,8 @@ function paintSingle(g: CanvasRenderingContext2D, ox: number, oy: number, fam: n
         if (a < 0.15) { g.strokeStyle = 'rgba(246,249,255,.95)'; g.lineWidth = 2.8; g.beginPath(); g.moveTo(bx + (ex - bx) * 0.25, ey * 0.25 - 1.4); g.lineTo(ex, ey - 1.4); g.stroke() }
         continue
       }
-      g.strokeStyle = hsl(hue + 6, sat, l * 0.6); g.lineWidth = 3.4; g.beginPath(); g.moveTo(bx, 0); g.lineTo(ex, ey + 0.8); g.stroke()
-      g.strokeStyle = hsl(hue + (r() - 0.5) * 10, sat, l * (0.9 + 0.3 * (a < 0 ? 1 : 0.4))); g.lineWidth = 2.2; g.beginPath(); g.moveTo(bx, 0); g.lineTo(ex, ey); g.stroke()
+      g.strokeStyle = hsl(nh + 6, sat, l * 0.6); g.lineWidth = 3.4; g.beginPath(); g.moveTo(bx, 0); g.lineTo(ex, ey + 0.8); g.stroke()
+      g.strokeStyle = hsl(nh + (r() - 0.5) * 10, sat, l * (0.9 + 0.3 * (a < 0 ? 1 : 0.4))); g.lineWidth = 2.2; g.beginPath(); g.moveTo(bx, 0); g.lineTo(ex, ey); g.stroke()
       if (a < 0.1) { g.strokeStyle = hsl(60, 70, 84, 0.12 + 0.3 * k); g.lineWidth = 0.9; g.beginPath(); g.moveTo(bx + (ex - bx) * 0.2, ey * 0.2 - 0.9); g.lineTo(ex, ey - 0.9); g.stroke() }
     }
     g.restore(); return
@@ -673,11 +676,13 @@ function leafAtlas(fam: number, form: Form, leaf: LeafShape = 'broad') {
 }
 
 /** Snow resting on the top of a clump. */
-function snowAtlas() {
-  let c = baseAtlas.get(`snow|${K}`)
+function snowAtlas(form?: Form) {
+  let c = baseAtlas.get(`snow|${form === 'needle' ? 'n|' : ''}${K}`)
   if (c) return c
   const [cv, g] = atlasCanvas(CELL, VARIANTS, 1)
   c = cv
+  // (on a conifer it lies along the top of each bough spray: conifer.ts)
+  if (form === 'needle') { for (let v = 0; v < VARIANTS; v++) paintBoughSnow(g, v * CELL + CELL / 2, CELL / 2, v, CLUMP_R, CELL); baseAtlas.set(`snow|n|${K}`, c); return c }
   for (let v = 0; v < VARIANTS; v++) {
     const r = rng(71 + v * 13)
     const cx = v * CELL + CELL / 2, cy = CELL / 2
@@ -759,7 +764,7 @@ export const leaves = (fam: number, form: Form, tint: Tint, leaf: LeafShape = 'b
 export const singles = (fam: number, form: Form, tint: Tint, k: number) => fast(tintOf(singleAtlas(fam, form, k), `one|${fam}|${form}|${k}`, tint))
 /** Snow caps for the single leaves, in step with `singles` (same cells, one row). */
 export const singleCaps = (form: Form, tint: Tint, k: number) => fast(tintOf(capAtlas(form, k), `cap|${form}|${k}`, { dim: tint.dim, snow: 0 }))
-export const snowCaps = (tint: Tint) => fast(tintOf(snowAtlas(), `snow|${K}`, { dim: tint.dim, snow: 0 }))
+export const snowCaps = (tint: Tint, form?: Form) => form === 'needle' ? fast(tintOf(snowAtlas(form), `snow|n|${K}`, { dim: tint.dim, snow: 0 })) : fast(tintOf(snowAtlas(), `snow|${K}`, { dim: tint.dim, snow: 0 }))
 export const glow = () => fast(glowSprite())
 /** Any other atlas, dimmed for dusk like the leaves. */
 export const tinted = (base: HTMLCanvasElement, key: string, tint: Tint) => fast(tintOf(base, key, tint))

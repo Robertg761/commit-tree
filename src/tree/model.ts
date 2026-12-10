@@ -14,6 +14,7 @@ import { addDays, dayOfYear, runsAndGaps } from '../sim'
 import { placeCritters, type Critter } from './critters'
 import { SEASONS, seasonOf } from './weather'
 import { drape } from './willowShape'
+import { coniferBase, coniferFill, coniferLight, coniferOrder, coniferSpire, coniferTier, tiersFor, type TierCtx } from './conifer'
 
 export type Species = 'cherry' | 'oak' | 'willow' | 'evergreen' | 'sapling'
 
@@ -127,7 +128,7 @@ function styleFor(noun: string): Style {
   switch (noun) {
     case 'Cherry': return { ...base, kind: 'cherry', zA: 0.25, zB: 0.5, cy: 0.66, rx: 0.52, ry: 0.31, trunkR: 0.05, shoot: 0.2, droop: 0, gnarl: 0.05, autumn: [FAM.orange, FAM.gold, FAM.red, FAM.orange, FAM.crimson] }
     case 'Willow': return { ...base, kind: 'willow', zA: 0.22, zB: 0.38, cy: 0.6, rx: 0.56, ry: 0.32, trunkR: 0.066, shoot: 0.26, droop: 1, gnarl: 0.07, greens: [FAM.lime, FAM.green, FAM.lime, FAM.green], autumn: [FAM.gold, FAM.butter, FAM.gold, FAM.gold] }
-    case 'Evergreen': return { ...base, kind: 'evergreen', zA: 0.13, zB: 0.66, cy: 0.56, rx: 0.32, ry: 0.46, trunkR: 0.044, shoot: 0.15, droop: 0.35, gnarl: 0.02, greens: [FAM.pine, FAM.deep, FAM.pine, FAM.pine], autumn: [] }
+    case 'Evergreen': return { ...base, kind: 'evergreen', zA: 0.12, zB: 0.66, cy: 0.56, rx: 0.32, ry: 0.46, trunkR: 0.03, shoot: 0.15, droop: 0.35, gnarl: 0.02, greens: [FAM.pine, FAM.deep, FAM.pine, FAM.pine], autumn: [], bark: { body: [94, 72, 64], light: [170, 140, 120], shadow: [38, 28, 32] } }
     case 'Sapling': return { ...base, kind: 'sapling', zA: 0.3, zB: 0.5, cy: 0.68, rx: 0.38, ry: 0.3, trunkR: 0.036, shoot: 0.18, droop: 0, gnarl: 0.04, greens: [FAM.lime, FAM.green, FAM.lime, FAM.green] }
     default: return { ...base, kind: 'oak', zA: 0.24, zB: 0.47, cy: 0.63, rx: 0.54, ry: 0.35, trunkR: 0.06, shoot: 0.22, droop: 0, gnarl: 0.08, autumn: [FAM.gold, FAM.orange, FAM.gold, FAM.red] }
   }
@@ -287,7 +288,7 @@ export function buildTree(data: YearData): TreeModel {
   // (a young repo's limbs are its days: each day's work one limb, the busiest days two, so the crown
   // leans the way the work went: one big day is one big limb, an even few days an even crown)
   const nDays = dayOf.length ? dayOf[dayOf.length - 1] + 1 : 0
-  const L = nDays ? Math.max(3, Math.min(6, nDays)) : units.length <= 2 ? 1 : Math.max(2, Math.min(st.kind === 'evergreen' ? 9 : 6, Math.round(1.05 * Math.sqrt(units.length))))
+  const L = st.kind === 'evergreen' ? tiersFor(nDays, units.length) : nDays ? Math.max(3, Math.min(6, nDays)) : units.length <= 2 ? 1 : Math.max(2, Math.min(6, Math.round(1.05 * Math.sqrt(units.length))))
   const groups: Unit[][] = Array.from({ length: L }, () => [])
   if (nDays && nDays <= L) {
     const dayC = Array.from({ length: nDays }, (_, j) => units.reduce((a, u, i) => a + (dayOf[i] === j ? u.commits : 0), 0))
@@ -330,6 +331,8 @@ export function buildTree(data: YearData): TreeModel {
     lean += sDom * 0.07 * dom
     st.cx += sDom * 0.07 * dom
   }
+  // (a conifer grows straight up: its big stretch is a tier that stands out, not a lean)
+  if (st.kind === 'evergreen') { lean *= 0.15; st.cx = 0; st.zA = coniferBase(st, liveC, domOf(0)) }
 
   // the trunk: it climbs through the year and on up into the crown as its leader; each limb leaves
   // it at the height it had reached when that limb's stretch of the year began
@@ -365,6 +368,8 @@ export function buildTree(data: YearData): TreeModel {
   const KINK = live.length > 2 ? Math.min(0.015, (zJoin - st.zA) / (live.length - 1) * 0.13) : 0
   const sstep = (x: number) => { const u = clamp01(x); return u * u * (3 - 2 * u) }
   const trunkX = (z: number) => {
+    // (a conifer's trunk only wavers a little)
+    if (st.kind === 'evergreen') return lean * z + (0.0035 * Math.sin(z * 6 + bendPh) + 0.0015 * Math.sin(z * 17 + bendPh2)) * Math.min(1, z * 8)
     let x = lean * z + 0.014 * Math.sin(z * 6 + bendPh) * Math.min(1, z * 8) + 0.006 * Math.sin(z * 17 + bendPh2) * Math.min(1, z * 8)
     if (live.length > 1) {
       for (let gi = 0; gi < live.length; gi++) x -= sideOf(gi) * KINK * (sstep((z - zLimb(gi) + 0.02) / 0.1) - 0.5)
@@ -417,7 +422,15 @@ export function buildTree(data: YearData): TreeModel {
   const gMax = Math.max(1, ...live.map((g) => g.reduce((a, u) => a + u.commits, 0)))
   const clumpR = Math.max(0.022, Math.min(0.05, Math.sqrt((Math.PI * st.rx * st.ry * 4.4) / (Math.PI * Math.max(1, nLeaves)))))
   const phiMax = st.kind === 'evergreen' ? 1.8 : 1.5
+  // (an evergreen's limbs are tiers of boughs round a straight trunk: conifer.ts)
+  const E: TierCtx | null = st.kind === 'evergreen' ? {
+    rand, st, branches, leaves, limbs, units, weeks, unitIndex, tipsOf, seatsOf, leafOf, leafAnchor, leafDay, live, gMax, domOf,
+    zLimb, zEnd, zTop, NT, zOf, leadAt, trunkX, clumpR, fill, relOf, leafCount,
+    dayList: (w) => { const out: string[] = []; for (let i = 0; i < unit; i++) { const d = addDays(w.start, i); const v = d <= last ? days[d] || 0 : 0; for (let r = 0; r < Math.ceil(Math.sqrt(v)); r++) out.push(d) } return out },
+    tier: [], top: [], across: [], core: [], dark: [], tierZ: [], tierR: [], tierD: [],
+  } : null
   live.forEach((grp, gi) => {
+    if (E) { coniferTier(E, grp, gi); return }
     const solo = live.length === 1
     const frac = live.length > 1 ? gi / (live.length - 1) : 1
     const gC = grp.reduce((a, u) => a + u.commits, 0)
@@ -590,11 +603,12 @@ export function buildTree(data: YearData): TreeModel {
 
   // (a willow's curtain hangs all round, in front of its trunk too: willow.ts)
   if (st.kind === 'willow' && live.length > 1) drape(leaves, st, branches)
+  if (E) { coniferFill(E); coniferSpire(E) }
 
   // the crown's inner foliage: bigger, darker clumps deeper in the tree, so a crown reads as one
   // mass with depth instead of separate tufts with sky between them
   const inner = new Set<number>()
-  if (live.length > 1 && st.droop < 0.6) {
+  if (live.length > 1 && st.droop < 0.6 && !E) {
     const nOuter = leaves.length
     const addInner = (i: number, x: number, y: number, k: number) => {
       const l = leaves[i]
@@ -633,7 +647,7 @@ export function buildTree(data: YearData): TreeModel {
   // up, leaves on the near side of it, a few to either side, so it disappears into its foliage
   // (they come with the last stretch, as the trunk reaches there).
   const veil = new Set<number>()
-  if (live.length > 2 && st.droop < 0.6) {
+  if (live.length > 2 && st.droop < 0.6 && !E) {
     const zv = zLimb(live.length - 2) + clumpR * 0.6, lastU = units[units.length - 1], src = leafOf[lastU.week]
     let q = 0
     for (let z = zv; z < zEnd + clumpR * 0.4 && src.length; z += clumpR * 0.85, q++) {
@@ -707,9 +721,10 @@ export function buildTree(data: YearData): TreeModel {
       l.h2 = Math.max(0, Math.min(0.999, b * 0.75 + l.h2 * 0.25))
     }
   }
+  if (E) coniferLight(E)
   }
   // back to front: depth first, then shaded before lit
-  const order = [...leaves].sort((a, b) => a.d * 0.9 + (a.sl + a.sr) * 0.35 - (b.d * 0.9 + (b.sl + b.sr) * 0.35))
+  const order = E ? coniferOrder(E) : [...leaves].sort((a, b) => a.d * 0.9 + (a.sl + a.sr) * 0.35 - (b.d * 0.9 + (b.sl + b.sr) * 0.35))
 
   const weekOf = (d: string) => weeks.findIndex((w) => w.start === unitStart(d))
   const nearestWeek = (d: string, list: unknown[][]) => {
@@ -853,7 +868,8 @@ export function buildTree(data: YearData): TreeModel {
     }
     if (fruit) holes.push([fruit.bx, fruit.by, clumpR * 0.9])
     if (holes.length) for (const l of leaves) {
-      if (l.d < -0.3) continue
+      // (a conifer's clearing is only in its near sprays: the dark inside of the cone stays behind the creature)
+      if (l.d < (st.kind === 'evergreen' ? 0 : -0.3)) continue
       for (const [hx, hy, hr] of holes) if ((l.bx - hx) ** 2 + (l.by - hy) ** 2 < hr * hr) { l.t = Infinity; break }
     }
   }
