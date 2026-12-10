@@ -6,6 +6,7 @@ import { FAM } from './model'
 import * as SP from './sprites'
 import { arrive, arriving } from './clock'
 import { nearFans, perched } from './room'
+import { drawNearBoughs, drawSpruceTip } from './coniferNear'
 
 /** What the close view needs to know of the camera (camera.ts nearSpec). */
 export interface NearSpec {
@@ -92,8 +93,9 @@ export function nearOf(m: TreeModel, spec: NearSpec): Near {
     // (a limb is short while it is young, and what grows on it is closer together on screen than
     // these places on the finished tree are: so twigs on a young limb are chosen further apart)
     const young = l.limb >= 0 ? 1 / Math.sqrt(Math.max(0.3, m.lam(l.limb, l.t))) : 1
-    // (a willow's twigs are whips that hang straight down: they hang closer side by side, a curtain from every limb)
-    const D = ((R * (m.style.kind === 'willow' ? GAP * 0.8 : GAP)) / px) * young, D2 = (R * 0.55) / px
+    // (a willow's twigs are whips that hang straight down: they hang closer side by side, a curtain from every limb;
+    // an evergreen's boughs carry their own needles up close, coniferNear.ts: fewer twigs off them)
+    const D = ((R * (m.style.kind === 'willow' ? GAP * 0.8 : GAP)) / px) * young * (m.style.kind === 'evergreen' ? 1.5 : 1), D2 = (R * 0.55) / px
     let ok = l.d > -0.75
     if (ok) for (let j = sx.length - 1; j >= 0; j--) if ((sx[j] - l.bx) ** 2 + (sy[j] - l.by) ** 2 < D * D) { ok = false; break }
     if (ok) { l.nk = 1; sx.push(l.bx); sy.push(l.by); sharp.push(i); continue }
@@ -213,6 +215,8 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
   const from = c.from ?? -Infinity, to = Math.min(t, c.to ?? t)
   const bx0 = c.box ? c.box.x0 : 0, by0 = c.box ? c.box.y0 : 0, bx1 = c.box ? c.box.x1 : c.W, by1 = c.box ? c.box.y1 : c.H
   const fall = fallOf(m, st)
+  // (an evergreen's boughs are clothed in needles all along them: coniferNear.ts)
+  if (form === 'needle') drawNearBoughs(g, c, want, from, to, bx0, by0, bx1, by1)
   for (const l of m.order) {
     if (l.nk !== 1 || l.t > to || l.t <= from || !want(l)) continue
     const age = t - l.t
@@ -282,7 +286,7 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
       let ang = last ? ta + (hash(hi) - 0.5) * 0.5 : ta + side * (0.5 + 0.5 * hash(hi)) * (1.08 - 0.5 * f)
       if (droop > 0.6) ang = ang * 0.35 + (Math.PI / 2) * 0.65
       ang += flut * Math.sin(time * (2 + hash(hi + 1) * 1.4) + hi * 3)
-      const ll = c.leaf * (0.72 + 0.4 * hash(hi + 2)) * (last ? 1.05 : 0.74 + 0.36 * Math.sin(f * 3)) * grow * (form === 'needle' ? 0.95 : 1)
+      const ll = c.leaf * (0.72 + 0.4 * hash(hi + 2)) * (last ? 1.05 : 0.74 + 0.36 * Math.sin(f * 3)) * grow * (form === 'needle' ? 0.62 : 1)
       let fm = young && (age < 4 + 2.5 * hash(hi + 11) || (l.h1 < 0.5 && age < 9 + 3 * hash(hi + 12))) ? FAM.lime : green
       // a turning twig is not all one day's colour: each leaf turns on a day of its own, and a leaf
       // here and there is a step behind the rest
@@ -340,6 +344,8 @@ export function drawTuft(g: CanvasRenderingContext2D, c: SprayCtx, x: number, y:
   // one colour for the tip: the tree's own autumn once the front has reached it (the tips are the top)
   const tfam = turnFam(c.m, turnOf(c.m, c.st), c.m.bounds.maxY * 0.9, 0.5, hash(seed * 1.7 + 2))
   const fam = tfam >= 0 ? tfam : fresh
+  // (an evergreen's leader ends in a little spruce of its own: coniferNear.ts)
+  if (form === 'needle' && lead === 2) { drawSpruceTip(g, c, x, y, ang, size, fam, 3); return }
   const atlas = SP.singles(fam, form, c.tint, k)
   if (c.alpha < 1) g.globalAlpha = c.alpha
   // [angle off the shoot, length, how far back from the tip]: the smallest and newest leads
@@ -481,6 +487,17 @@ function nearSprite(fam: number, form: SP.Form, tint: SP.Tint) {
   tap(d, b, 1.2, 0); tap(b, d, 1, 1)
   out = document.createElement('canvas'); out.width = out.height = NEAR_C
   out.getContext('2d')!.drawImage(b, 0, 0, NEAR_C, NEAR_C)
+  // (a spruce's sprays fan wider than leaves, out past the sprite's edges: there they fade, never a cut line)
+  if (form === 'needle') {
+    const o = out.getContext('2d')!, f = NEAR_C * 0.16
+    o.globalCompositeOperation = 'destination-out'
+    for (const [x0, y0, x1, y1] of [[0, 0, f, 0], [NEAR_C, 0, NEAR_C - f, 0], [0, 0, 0, f], [0, NEAR_C, 0, NEAR_C - f]]) {
+      const gr = o.createLinearGradient(x0, y0, x1, y1)
+      gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)')
+      o.fillStyle = gr; o.fillRect(0, 0, NEAR_C, NEAR_C)
+    }
+    o.globalCompositeOperation = 'source-over'
+  }
   nears.set(key, out)
   return out
 }
