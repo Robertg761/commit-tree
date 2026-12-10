@@ -18,6 +18,7 @@ function hintFor(text: string): string {
   if (/^github\.com\/?$/i.test(s)) return 'Add the owner and repo after it: github.com/owner/repo'
   if (/^(github\.com\/)?[A-Za-z0-9-]{1,39}\/?$/i.test(s)) return `That's a person, not a repo. Add the repo's name: ${s.replace(/^github\.com\//i, '').replace(/\/$/, '')}/repo`
   if (/^[a-z0-9.-]+\.[a-z]{2,}\//i.test(s) && !/^github\.com/i.test(s)) return 'Only GitHub repos for now: github.com/owner/repo'
+  if (/^(github\.com\/)?(orgs|sponsors|topics|marketplace|settings|explore|users|organizations)\//i.test(s)) return 'That\'s a GitHub page, not a repo. Paste a repo: github.com/owner/repo'
   return 'Paste a GitHub repo, like github.com/Robertg761/hermit or Robertg761/hermit'
 }
 
@@ -29,6 +30,8 @@ export function Home() {
   const loadRepo = useGame((s) => s.loadRepo)
   const loadRobert = useGame((s) => s.loadRobert)
   const cancelLoad = useGame((s) => s.cancelLoad)
+  const setError = useGame((s) => s.setError)
+  const target = useGame((s) => s.target)
   const [text, setText] = useState(error?.repo ?? '')
   const [token, setToken] = useState(() => sessionStorage.getItem('commit-tree:token') ?? '')
   const [showToken, setShowToken] = useState(error?.kind === 'ratelimit')
@@ -41,24 +44,29 @@ export function Home() {
   const tokenInput = useRef<HTMLInputElement>(null)
   const busy = phase === 'loading'
   const parsed = parseRepo(text)
-  useEffect(() => { seen = true }, [])
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => { seen = true; root.current?.closest('.overlay')?.scrollTo({ top: 0 }) }, [])
+  // a shared link (?repo=...) says which repo it is planting, in the box
+  useEffect(() => { if (busy && target) setText(target) }, [busy, target])
   // an error from a deep link (?repo=...) brings its repo back into the box, ready to fix
   useEffect(() => { if (error?.repo) setText(error.repo) }, [error])
   useEffect(() => { if (error?.kind === 'ratelimit') setShowToken(true) }, [error])
+  const [secs, setSecs] = useState(0)            // how long this load has run, shown once it's a wait
   useEffect(() => {
-    setSlow(false)
+    setSlow(false); setSecs(0)
     if (!busy) return
     const id = setTimeout(() => setSlow(true), 2500)
-    return () => clearTimeout(id)
+    const t0 = performance.now(), tick = setInterval(() => setSecs(Math.floor((performance.now() - t0) / 1000)), 1000)
+    return () => { clearTimeout(id); clearInterval(tick) }
   }, [busy])
 
   const go = (name: string) => {
-    if (busy) return
+    if (busy && name.toLowerCase() === target.toLowerCase()) return
     sfx.unlock(); sfx.tick(660)
     if (token.trim()) sessionStorage.setItem('commit-tree:token', token.trim()); else sessionStorage.removeItem('commit-tree:token')
     loadRepo(name)
   }
-  const robert = () => { if (busy) return; sfx.unlock(); sfx.tick(660); loadRobert() }
+  const robert = () => { if (busy && !target) return; sfx.unlock(); sfx.tick(660); loadRobert() }
   const submit = () => {
     if (parsed) return go(parsed)
     setNudge((n) => n + 1); setShake(true); sfx.tick(330)
@@ -70,18 +78,21 @@ export function Home() {
   const hint = !busy && (text.trim() ? (!parsed && (paused || nudge) ? hintFor(text) : null) : nudge ? 'Paste a GitHub repo link first, or grow one of the trees below.' : null)
 
   return (
-    <div className={`home ${first ? 'first' : 'again'} ${busy ? 'busy' : ''}`}>
+    <div ref={root} className={`home ${first ? 'first' : 'again'} ${busy ? 'busy' : ''}`}>
       <div className="topbar"><SoundToggle /></div>
       <p className="kicker">Hackyard Yard #8 · Wrapped</p>
-      <h1 aria-label="Commit Tree">{'Commit Tree'.split(' ').map((w, wi) => <span className="word" key={wi}>{[...w].map((ch, ci) => <span key={ci} style={{ animationDelay: `${0.15 + ('Commit Tree'.split(' ').slice(0, wi).join('').length + ci) * 0.07}s` }}>{ch}</span>)}</span>)}</h1>
+      <h1 aria-label="Commit Tree">{'Commit Tree'.split(' ').map((w, wi) => <span className="word" key={wi}>{[...w].map((ch, ci) => <span key={ci} style={{ animationDelay: `${0.1 + ('Commit Tree'.split(' ').slice(0, wi).join('').length + ci) * 0.045}s` }}>{ch}</span>)}</span>)}</h1>
       <p className="tagline">Plant any GitHub repo and scroll through its&nbsp;{year}. <br />Watch a year of real commits grow into a tree.</p>
+      {/* (the wrapper carries the entrance, the form only the shake: ending a shake must not replay the entrance) */}
+      <div className="paste-wrap">
       <form className={`paste glass ${shake ? 'shake' : ''}`} onSubmit={(e) => { e.preventDefault(); submit() }}>
-        <input ref={input} value={text} onChange={(e) => { setText(e.target.value); setNudge(0) }} placeholder="github.com/owner/repo" aria-label="GitHub repo URL or owner/name" aria-describedby="paste-note" autoFocus={finePointer && first} disabled={busy} spellCheck={false} autoCapitalize="off" autoCorrect="off" enterKeyHint="go" />
+        <input ref={input} value={text} onChange={(e) => { setText(e.target.value); setNudge(0); if (error) setError(null) }} placeholder="github.com/owner/repo" aria-label="GitHub repo URL or owner/name" aria-describedby="paste-note" autoFocus={finePointer && first} disabled={busy} spellCheck={false} autoCapitalize="off" autoCorrect="off" enterKeyHint="go" />
         <button className={`primary ${parsed || busy ? '' : 'idle'}`} aria-busy={busy}>{busy ? <><span className="spinner dark" aria-hidden />Planting…</> : 'Plant the seed'}</button>
       </form>
+      </div>
       <div className="paste-note" id="paste-note" aria-live="polite">
         {busy ? (
-          <p className="status" role="status"><span>{step}…</span>{slow && <button type="button" className="link" onClick={() => { sfx.tick(440); cancelLoad() }}>Cancel</button>}</p>
+          <p className="status" role="status"><span>{step}…{secs >= 5 && <i className="secs"> {secs} s</i>}</span>{slow && <button type="button" className="link" onClick={() => { sfx.tick(440); cancelLoad() }}>Cancel</button>}</p>
         ) : error ? (
           <div className="err" role="alert">
             <p><b>That one didn't take root.</b> {error.message}
@@ -99,8 +110,8 @@ export function Home() {
       </div>
       <div className="examples">
         <small>or grow one of these</small>
-        {EXAMPLES.map((e) => <button className="pill dark" key={e} disabled={busy} onClick={() => go(e)}>{e.split('/')[1]}</button>)}
-        <button className="pill dark star" disabled={busy} onClick={robert}>✦ Robert’s whole {year}</button>
+        {EXAMPLES.map((e) => <button className="pill dark" key={e} onClick={() => go(e)}>{e.split('/')[1]}</button>)}
+        <button className="pill dark star" onClick={robert}>✦ Robert’s whole {year}</button>
       </div>
       <p className="fine legend">
         <span><img alt="" src={iconURL('leaf', null)} />leaves are commits</span>

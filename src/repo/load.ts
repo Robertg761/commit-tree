@@ -28,7 +28,11 @@ export async function loadRepoYear(name: string, onStep: (s: string) => void, si
   if (!raw) {
     try {
       raw = await fetchRepo(name, { token, onStep, signal })
-      try { localStorage.setItem(key(name), JSON.stringify(raw)) } catch { /* full: fine */ }
+      try {
+        const json = JSON.stringify(raw)
+        localStorage.setItem(key(name), json)
+        if (raw.repo.fullName.toLowerCase() !== name.toLowerCase()) localStorage.setItem(key(raw.repo.fullName), json)
+      } catch { /* full: fine */ }
     } catch (e) {
       // out of GitHub calls: an example, or this browser's older copy of the repo, still plays
       const fallback = e instanceof RepoError && e.kind === 'ratelimit' ? (await example(name)) || cached(name, 24 * 30) : null

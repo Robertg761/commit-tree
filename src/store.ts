@@ -40,6 +40,8 @@ interface State {
   data: YearData | null
   error: LoadError | null
   step: string
+  /** The repo being planted right now ('' for Robert's year). */
+  target: string
   goHome: () => void
   loadRepo: (name: string, replace?: boolean) => Promise<void>
   loadRobert: (replace?: boolean) => Promise<void>
@@ -68,12 +70,12 @@ let inFlight: AbortController | null = null
 function begin() { inFlight?.abort(); inFlight = new AbortController(); return inFlight.signal }
 
 export const useGame = create<State>((set) => ({
-  data: null, error: null, phase: 'home', lightsOn: false, run: null, attempt: 0, step: '', resume: false, veilT: 24,
+  data: null, error: null, phase: 'home', lightsOn: false, run: null, attempt: 0, step: '', target: '', resume: false, veilT: 24,
   goHome: () => { inFlight?.abort(); inFlight = null; resetLive(); setUrl(''); set({ phase: 'home', data: null, error: null, run: null, lightsOn: false }) },
   loadRepo: async (name, replace = false) => {
     resetLive()
     const signal = begin()
-    set({ phase: 'loading', error: null, data: null, run: null, step: 'Finding the repo', veilT: 24 })
+    set({ phase: 'loading', error: null, data: null, run: null, step: 'Finding the repo', veilT: 24, target: name })
     try {
       const data = await loadRepoYear(name, (step) => { if (!signal.aborted) set({ step }) }, signal)
       if (signal.aborted) return
@@ -93,7 +95,7 @@ export const useGame = create<State>((set) => ({
   loadRobert: async (replace = false) => {
     resetLive()
     const signal = begin()
-    set({ phase: 'loading', error: null, data: null, run: null, step: 'Gathering a whole year', veilT: 24 })
+    set({ phase: 'loading', error: null, data: null, run: null, step: 'Gathering a whole year', veilT: 24, target: '' })
     try {
       const data = await loadYear()
       if (signal.aborted) return
