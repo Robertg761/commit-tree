@@ -301,6 +301,17 @@ export function buildTree(data: YearData): TreeModel {
   let lean = (rand() - 0.5) * 0.05
   // (which side the first limb leaves on: they alternate)
   const side0 = rand() < 0.5 ? -1 : 1
+  // (small repos of one kind would be near twins, with little history to tell them apart: the less
+  // history there is, the more each repo's own seed shapes it: its lean, how its trunk bends, how
+  // high its crown starts, how wide and where it spreads. A big year is shaped by its year alone.)
+  const vs = rng((data.repo?.fullName ?? data.owner) + '#shape')
+  const vw = st.kind === 'evergreen' || st.kind === 'willow' ? 0 : clamp01(1.2 - 0.4 * Math.log10(Math.max(1, total)))
+  const vsr = () => (vs() - 0.5) * vw
+  lean += vsr() * 0.24
+  const bendA = 1 + vsr() * 2.2, bendF = 6 + vsr() * 4
+  { const dz = vsr() * 0.16; st.zA += dz; st.cy += dz * 0.5 }
+  st.rx *= 1 + vsr() * 0.45; st.ry *= 1 + vsr() * 0.36; st.cx += vsr() * 0.14
+  const spread = 1 + vsr() * 0.4
 
   // limbs: the active weeks in a few unbroken stretches of the year, each stretch one limb
   // (a young repo's limbs are its days: each day's work one limb, the busiest days two, so the crown
@@ -388,7 +399,7 @@ export function buildTree(data: YearData): TreeModel {
   const trunkX = (z: number) => {
     // (a conifer's trunk only wavers a little)
     if (st.kind === 'evergreen') return lean * z + (0.0035 * Math.sin(z * 6 + bendPh) + 0.0015 * Math.sin(z * 17 + bendPh2)) * Math.min(1, z * 8)
-    let x = lean * z + 0.014 * Math.sin(z * 6 + bendPh) * Math.min(1, z * 8) + 0.006 * Math.sin(z * 17 + bendPh2) * Math.min(1, z * 8)
+    let x = lean * z + 0.014 * bendA * Math.sin(z * bendF + bendPh) * Math.min(1, z * 8) + 0.006 * Math.sin(z * 17 + bendPh2) * Math.min(1, z * 8)
     if (live.length > 1) {
       for (let gi = 0; gi < live.length; gi++) x -= sideOf(gi) * KINK * (sstep((z - zLimb(gi) + 0.02) / 0.1) - 0.5)
       if (z > zJoin) x -= sideOf(live.length - 1) * (z - zJoin) * 0.42 * sstep((z - zJoin) / 0.03)
@@ -440,7 +451,7 @@ export function buildTree(data: YearData): TreeModel {
   let side = side0
   const gMax = Math.max(1, ...live.map((g) => g.reduce((a, u) => a + u.commits, 0)))
   const clumpR = Math.max(0.022, Math.min(0.05, Math.sqrt((Math.PI * st.rx * st.ry * 4.4) / (Math.PI * Math.max(1, nLeaves)))))
-  const phiMax = st.kind === 'evergreen' ? 1.8 : 1.5
+  const phiMax = st.kind === 'evergreen' ? 1.8 : 1.5 * spread
   // (an evergreen's limbs are tiers of boughs round a straight trunk: conifer.ts)
   const E: TierCtx | null = st.kind === 'evergreen' ? {
     rand, st, branches, leaves, limbs, units, weeks, unitIndex, tipsOf, seatsOf, leafOf, leafAnchor, leafDay, live, gMax, domOf,
