@@ -11,7 +11,13 @@ export function Reveal() {
   const backToTree = useGame((s) => s.backToTree)
   const [saved, setSaved] = useState(false)
   // (Back, Escape or the button: the finished tree again)
-  const back = () => { if (history.state?.card) history.back(); else backToTree() }
+  // (the card and its buttons sink away for a fifth of a second, then the tree comes back up through the meadow)
+  const [leaving, setLeaving] = useState(false)
+  const back = () => {
+    if (leaving) return
+    setLeaving(true)
+    window.setTimeout(() => { if (history.state?.card) history.back(); else backToTree() }, 200)
+  }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') back() }
     window.addEventListener('keydown', onKey)
@@ -29,7 +35,8 @@ export function Reveal() {
     if (!c) return
     let live = true, made = ''
     // wait for the screen to be up (the card is drawn after it, so the tap answers at once), and for the fonts
-    void new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))).then(() => document.fonts.ready).then(() => Promise.all([document.fonts.load('800 80px "Fraunces Variable"'), document.fonts.load('600 24px "Inter Variable"')])).catch(() => {}).then(() => {
+    // (after the tree has dissolved into the meadow: drawing it is heavy, and would freeze that dissolve)
+    void new Promise((r) => window.setTimeout(r, 560)).then(() => document.fonts.ready).then(() => Promise.all([document.fonts.load('800 80px "Fraunces Variable"'), document.fonts.load('600 24px "Inter Variable"')])).catch(() => {}).then(() => {
       if (!live) return
       drawCard(c, data)
       setDrawn(true); sfx.sprout()
@@ -50,7 +57,7 @@ export function Reveal() {
     <button className="pill dark back" onClick={back} aria-label="Back to the tree">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M14.5 5.5 8 12l6.5 6.5" /></svg><span>Back to the tree</span>
     </button>
-    <div className="reveal">
+    <div className={`reveal ${leaving ? 'leaving' : ''}`}>
       <div className={`cardwrap ${drawn ? 'ready' : ''}`}>
         <canvas ref={ref} className="card" role="img" aria-label={`${run?.persona ?? 'Commit Tree'} share card: ${data.totals.commits} commits over ${data.totals.activeDays} days`} />
       </div>

@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useGame } from './store'
 import { parseRepo } from './repo/github'
 import { Home } from './ui/Home'
@@ -9,6 +9,19 @@ import { Backdrop } from './ui/Backdrop'
 export default function App() {
   const phase = useGame((s) => s.phase)
   const attempt = useGame((s) => s.attempt)
+  // (from the tree to the share screen, the tree stays mounted underneath for a moment while the share screen
+  // fades up over it: the finished tree dissolves into the card's meadow, with never an empty frame between)
+  const [was, setWas] = useState({ phase, attempt })
+  const [linger, setLinger] = useState<number | null>(null)
+  if (was.phase !== phase || was.attempt !== attempt) {
+    setLinger(was.phase === 'play' && phase === 'reveal' ? was.attempt : null)
+    setWas({ phase, attempt })
+  }
+  useEffect(() => {
+    if (linger === null) return
+    const id = window.setTimeout(() => setLinger(null), 1000)
+    return () => clearTimeout(id)
+  }, [linger])
   useEffect(() => {
     const q = new URLSearchParams(location.search)
     const repo = q.get('repo') && parseRepo(q.get('repo')!)
@@ -24,8 +37,9 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPop)
   }, [])
   return (
-    <div className={`app ${phase}`}>
-      {phase === 'play' ? <Grow key={attempt} /> : (
+    <div className={`app ${phase} ${linger !== null ? 'over' : ''}`}>
+      {phase === 'play' ? <Grow key={attempt} /> : linger !== null && <Grow key={linger} />}
+      {phase !== 'play' && (
         <>
           <Backdrop t={phase === 'reveal' ? 358 : 24} seed={phase !== 'reveal'} busy={phase === 'loading'} dim={phase === 'reveal' ? 0.5 : 0} />
           <div className={`overlay ph-${phase === 'loading' ? 'home' : phase}`}>

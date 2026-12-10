@@ -18,7 +18,7 @@ import { Governor, Meter, clear, fitCanvas, grainTile } from '../tree/stage'
 import { Fx } from '../tree/fx'
 import { CLEAR, WEATHER, gapAt, kindOf, weatherAt, type Weather, type WeatherKind } from '../tree/weather'
 import { sfx, ambience, stopAmbience } from '../sfx'
-import { handoff, lastMeadow } from './Backdrop'
+import { lastMeadow } from './Backdrop'
 import { SoundToggle } from './SoundToggle'
 
 const dateOf = (year: number, t: number) => addDays(`${year}-01-01`, Math.floor(t))
@@ -32,7 +32,7 @@ const LEAN = 7
 /** The fastest the camera's lean moves (px per second): a subject that appears never whips the view over. */
 const LEAN_MAX = 600
 /** The finale's pull-back from the top of the crown to the whole tree, and the way back in, in seconds. */
-const PULL_BACK = 3.4, PULL_IN = 1.3
+const PULL_BACK = 2.8, PULL_IN = 1.3
 /** How long the scroll is still before it settles onto a highlight it stopped part-way into (ms): a
  *  wheel or trackpad pauses between strokes, a lifted finger has finished. */
 const IDLE = 350, IDLE_TOUCH = 200, IDLE_NOTCH = 110, IDLE_PAD = 320
@@ -244,7 +244,7 @@ export function Grow() {
   const fogbank = useRef<HTMLDivElement>(null)
   const barFill = useRef<HTMLElement>(null)
   const barSeed = useRef<HTMLElement>(null)
-  const st = useRef({ t: model.start, p: 0, target: 0, plant: 0, view: null as View | null, cam: null as View | null, camW: 0, camH: 0, tween: null as { from: View; at: number; dur: number; ease: (u: number) => number } | null, glide: null as Glide | null, dir: 1, hold: 0, lowWait: false, sub: null as { x: number; y: number; r: number } | null, text: null as { x0: number; y0: number; x1: number; y1: number } | null, finAt: 0, lastDay: -1, endAt: 0, quietWas: 0, gust: 0, lastT: model.start, fx: new Fx(), shook: 0, finWas: false, v: 0, twig: 0, act: -1, lean: { x: 0, y: 0 }, halo: 0, keep: { x0: 0, x1: 0, y0: 0, y1: 0 }, leave: null as { i: number; at: number; dir: number } | null, vis: 0, tap: null as { x: number; y: number; at: number } | null, holdQ: 1, holdSky: 1, wideWas: false, resumed: false, pv: 0, catch: null as { p: number; until: number } | null, restAt: 0, lastInput: 0, wxs: { ...CLEAR } as Weather, wxv: { quiet: 0, snow: 0, rain: 0, dry: 0, fog: 0, cold: 0, bow: 0 }, finSky: 0, seedFrom: null as { x: number; y: number } | null, bornAt: 0, baseX: null as number | null, jumped: 0, dissolveAt: 0, touching: false, finOff: 0, going: null as number | null, clampTop: -1, ringA: 0, subWas: null as { x: number; y: number } | null, still: 0, leanV: { x: 0, y: 0 } })
+  const st = useRef({ t: model.start, p: 0, target: 0, plant: 0, view: null as View | null, cam: null as View | null, camW: 0, camH: 0, tween: null as { from: View; at: number; dur: number; ease: (u: number) => number } | null, glide: null as Glide | null, dir: 1, hold: 0, lowWait: false, sub: null as { x: number; y: number; r: number } | null, text: null as { x0: number; y0: number; x1: number; y1: number } | null, finAt: 0, lastDay: -1, endAt: 0, quietWas: 0, gust: 0, lastT: model.start, fx: new Fx(), shook: 0, finWas: false, v: 0, twig: 0, act: -1, lean: { x: 0, y: 0 }, halo: 0, keep: { x0: 0, x1: 0, y0: 0, y1: 0 }, leave: null as { i: number; at: number; dir: number } | null, vis: 0, tap: null as { x: number; y: number; at: number } | null, holdQ: 1, holdSky: 1, wideWas: false, resumed: false, pv: 0, catch: null as { p: number; until: number } | null, restAt: 0, lastInput: 0, wxs: { ...CLEAR } as Weather, wxv: { quiet: 0, snow: 0, rain: 0, dry: 0, fog: 0, cold: 0, bow: 0 }, finSky: 0, seedFrom: null as { x: number; y: number } | null, bornAt: 0, baseX: null as number | null, queued: 0, glideX: null as { from: number; to: number } | null, jumped: 0, dissolveAt: 0, touching: false, finOff: 0, going: null as number | null, clampTop: -1, ringA: 0, subWas: null as { x: number; y: number } | null, still: 0, leanV: { x: 0, y: 0 }, wheelAt: 0, wheelGap: 30 })
   // (where to open: a link with &at=N or &at=end, or back from the share card at the finale)
   const [resume] = useState<number | 'end' | null>(() => {
     if (useGame.getState().resume) { useGame.setState({ resume: false }); return 'end' }
@@ -257,6 +257,9 @@ export function Grow() {
   const [ended, setEnded] = useState(resume === 'end')
   const [quick, setQuick] = useState(resume === 'end')
   const [leaving, setLeaving] = useState(false)
+  // (back from the share card the finale is simply there, words and all, as it was left; once the scroll goes back into the year it plays as usual)
+  const [held, setHeld] = useState(resume === 'end')
+  useEffect(() => { if (!ended) setHeld(false) }, [ended])
   // (the story dissolves in from the sky of the screen before it, never from a flat colour)
   const unveil = useMemo(() => { const p = palette(useGame.getState().veilT), c = (x: number[]) => `rgb(${x.map(Math.round).join(',')})`; return `linear-gradient(180deg, ${c(p.top)} 0%, ${c(p.mid)} 52%, ${c(p.horizon)} 78%, ${c(p.hill)} 100%)` }, [])
   const unveilRef = useRef<HTMLCanvasElement>(null)
@@ -270,18 +273,6 @@ export function Grow() {
     lastMeadow.c = null; lastMeadow.seed = null
   }, [])
   useEffect(() => { counted.clear(); scroller.current?.focus({ preventScroll: true }) }, [])
-  // (the share screen fades up through the tree's last frame, never from an empty sky: taken as the tree
-  // screen goes, before the next screen's first paint)
-  useLayoutEffect(() => {
-    const c = canvas.current, sc = sky.current
-    return () => {
-      if (!c || !sc || !sc.width || !c.width) return
-      const k = document.createElement('canvas'), kg = k.getContext('2d')!
-      k.width = c.width; k.height = c.height
-      kg.drawImage(sc, 0, 0, k.width, k.height); kg.drawImage(c, 0, 0)
-      handoff.c = k; handoff.at = performance.now()
-    }
-  }, [])
   // (the finale's words fade out when the scroll goes back into the year, rather than vanish)
   const [finShown, setFinShown] = useState(resume === 'end')
   useEffect(() => {
@@ -338,10 +329,10 @@ export function Grow() {
       s.leave = s.act >= 0 ? { i: s.act, at: now, dir: Math.sign(to - from) } : null
       el.scrollTop = to; s.target = s.p = to / H; s.v = 0; s.restAt = to / H
       s.cam = null; s.tween = null; s.jumped = 3; s.dissolveAt = now; s.dir = Math.sign(to - from) || 1
-      s.halo = 0; s.ringA = 0; s.lean.x = s.lean.y = 0; s.leanV.x = s.leanV.y = 0
+      s.halo = 0; s.ringA = 0; s.lean.x = s.lean.y = 0; s.leanV.x = s.leanV.y = 0; s.finSky = 0; s.queued = 0
       return
     }
-    const now = performance.now(), g0 = s.glide, T = dur ?? Math.min(2.2, 0.7 + 0.42 * dp)
+    const now = performance.now(), g0 = s.glide, T = dur ?? Math.min(1.9, 0.6 + 0.36 * dp)
     // (a glide started while another runs carries on at that one's speed, so a second key press never
     // stalls it; one that turns back starts from rest, and none sets off faster than it can stop)
     let v0 = g0 ? glideSpeed(g0, now) : vStart
@@ -405,7 +396,7 @@ export function Grow() {
         // (turning back into a highlight that was being left brings it back)
         if (s.leave && s.dir !== s.leave.dir) s.leave = null
         if (now - wheelAt < 400 && s.plant >= 1) {
-          const m = stops.find((x) => x > 0 && x < pc.length && Math.abs(x - s.restAt) > 0.01 && (s.going === null || Math.abs(x - s.going) > 0.01) && ((q0 < x - 0.005 && q1 >= x - 0.005) || (q0 > x + 0.005 && q1 <= x + 0.005)))
+          const m = stops.find((x) => x > 0 && x < pc.length && Math.abs(x - s.restAt) > 0.01 && ((q0 < x - 0.005 && q1 >= x - 0.005) || (q0 > x + 0.005 && q1 <= x + 0.005)))
           if (m !== undefined) { s.catch = { p: m, until: now + 450 }; s.restAt = m; el.scrollTop = m * H(); s.target = m; lastTop = el.scrollTop }
         }
         later()
@@ -413,11 +404,21 @@ export function Grow() {
     }
     // (a mouse wheel's notch has finished at once; a trackpad pauses between strokes)
     const onWheel = (e: WheelEvent) => {
-      const now = performance.now()
+      const now = performance.now(), fresh = now - wheelAt > 160
       // (a busy phone delivers a spin's events further apart: the hold waits a little longer between them there)
       gap = Math.min(600, gap * 0.6 + Math.min(600, now - wheelAt) * 0.4)
-      if (s.glide) { s.going = s.glide.to / H(); goingTouch = false }
-      s.glide = null; wheelAt = now; s.lastInput = now; el.style.overflowY = ''
+      // (during a glide: a fresh notch the same way, after a pause and once the glide is well under way, queues one
+      // more step; earlier ones, a spin's run of notches and a trackpad's tail are all the same gesture and change
+      // nothing; turning the wheel back takes over)
+      const notch = e.deltaMode === 1 || Math.abs(e.deltaY) >= 50, wd = Math.sign(e.deltaY)
+      s.wheelAt = now; s.wheelGap = gap
+      if (s.glide && wd === Math.sign(s.glide.to - s.glide.from)) {
+        const u = (now - s.glide.at) / 1000 / s.glide.dur
+        if (notch && fresh && u > 0.35) s.queued = wd
+        wheelAt = now; s.lastInput = now
+        return
+      }
+      s.glide = null; s.queued = 0; wheelAt = now; s.lastInput = now; el.style.overflowY = ''
       wait = e.deltaMode === 1 || Math.abs(e.deltaY) >= 50 ? IDLE_NOTCH : IDLE_PAD
       if (s.catch) { if (now < s.catch.until) s.catch.until = Math.max(s.catch.until, now + Math.max(220, gap * 2.5)); else s.catch = null }
     }
@@ -536,7 +537,12 @@ export function Grow() {
         el.scrollTop = glideAt(gl, u)
         s.target = el.scrollTop / Math.max(1, el.clientHeight)
         // (only a glide that gets there counts as resting there: one cut short by the wheel leaves its stop still to be caught)
-        if (u >= 1) { s.glide = null; s.restAt = gl.to / Math.max(1, el.clientHeight) }
+        if (u >= 1) {
+          s.glide = null; s.restAt = gl.to / Math.max(1, el.clientHeight)
+          if (s.queued) { const d = s.queued; s.queued = 0; stepRef.current(d) }
+          // (a wheel still spinning as the glide gets there is held there, like a spin that runs past a stop)
+          else if (now - s.wheelAt < 400) s.catch = { p: s.restAt, until: now + Math.max(220, s.wheelGap * 2.5) }
+        }
       }
       // while planting, the scroll waits at the opening (a first scroll hurries the seed along)
       if (s.plant < 1 && el.scrollTop > OPEN * 0.3 * el.clientHeight) { el.scrollTop = OPEN * 0.3 * el.clientHeight; s.target = OPEN * 0.3; s.clampTop = el.scrollTop }
@@ -561,7 +567,7 @@ export function Grow() {
         const p0 = s.plant
         s.p = 0; s.v = 0
         // (a seed handed over from the start screen waits on its spot while the meadow dissolves, then floats down)
-        if (!(s.plant === 0 && s.seedFrom && now - s.bornAt < 450 && s.target <= 0.02)) s.plant = Math.min(1, s.plant + dt / (s.target > 0.02 ? 1 : PLANT_SECONDS))
+        if (!(s.plant === 0 && s.seedFrom && now - s.bornAt < 820 && s.target <= 0.02)) s.plant = Math.min(1, s.plant + dt / (s.target > 0.02 ? 1 : PLANT_SECONDS))
         if (p0 === 0 && s.plant > 0) sfx.plantFall()
         if (p0 < 0.28 && s.plant >= 0.28) sfx.plantLand()
         if (p0 < 0.42 && s.plant >= 0.42) sfx.sprout()
@@ -628,9 +634,10 @@ export function Grow() {
       if (s.leave && !within(s.leave.i, s.p)) s.leave = null
       // (it fades in over a third of a second at least, and out over a fifth, however fast the scroll goes)
       const tu = s.tween ? (now - s.tween.at) / 1000 / s.tween.dur : 1
-      const pulling = s.tween && !s.wideWas ? smooth(0.55, 0.9, tu) : s.tween && s.wideWas && ai === totalAt && !fin ? smooth(0.4, 0.75, tu) : 1
+      const pulling = s.tween && !s.wideWas ? smooth(0.55, 0.9, tu) : ai === totalAt && !fin ? (!s.wideWas ? 0 : s.tween ? smooth(0.45, 0.8, tu) : 1) : 1
+      const settled = ai === leave ? 1 : smooth(0.45, 0.75, (now - s.dissolveAt) / 1000)
       const finGone = s.finOff ? smooth(0.3, 0.55, (now - s.finOff) / 1000) : 1
-      const want = ai >= 0 ? shown(s.p, pc.at[ai]) * (ai === leave ? leaveK : 1) * pulling * finGone : 0
+      const want = ai >= 0 ? shown(s.p, pc.at[ai]) * (ai === leave ? leaveK : 1) * pulling * finGone * settled : 0
       s.vis = want < s.vis ? Math.max(want, s.vis - dt / 0.2) : Math.min(want, s.vis + dt / 0.35)
       const vis = s.vis
       const u = ai >= 0 ? s.p - pc.at[ai] : 0
@@ -657,15 +664,16 @@ export function Grow() {
       setVar('--pv', s.pv.toFixed(3))
       // a gentle hint to keep going, once the scroll has rested a while (longer on a highlight, to read it)
       // (on a phone, while one of the first moments is up, it shows at the top, sooner: that is when a newcomer needs it)
-      const early = !wide && vis > 0.5 && ai >= 0 && ai <= 2
+      const early = !wide && vis > 0.5 && ai >= 0 && ai <= 1
       const nudge = s.plant >= 1 && !fin && !s.glide && open < 0.05 && (wide || vis < 0.05 || early) && now - s.lastInput > (vis > 0.5 ? (early ? 4000 : 6500) : 2400) && now - s.lastInput < 60000
-      const nd = !nudge ? '0' : early ? '2' : '1'
+      const nd = !nudge ? '0' : '1'
       if (stg.dataset.nudge !== nd) stg.dataset.nudge = nd
 
       // the camera is tight on the tree and climbs it with the newest growth through the year
       // (camera.ts); the finale is the one time it pulls back, to show the whole tree
       // (the year's total, its last highlight, is shown on the whole tree too: the pull-back starts there)
-      const whole = fin || (totalAt >= 0 && s.plant >= 1 && s.p >= (s.wideWas ? wholeOut : wholeIn))
+      const totStop = totalAt >= 0 ? pc.at[totalAt] + DWELL / 2 : NaN
+      const whole = fin || (totalAt >= 0 && s.plant >= 1 && (s.p >= (s.wideWas ? wholeOut : wholeIn) || (!!s.glide && Math.abs(s.glide.to / H - totStop) < 0.01)))
       if (fin !== s.finWas) {
         s.finWas = fin; setEnded(fin); if (fin) { s.finAt = now; setQuick(s.wideWas || s.jumped > 0) } else s.finOff = now
         // (from the total to the name, the tree only settles into the finale's place)
@@ -678,11 +686,19 @@ export function Grow() {
       const tc = s.plant < 1 ? model.start : s.t
       const target = fin ? finaleCam(model, W, H) : whole ? totalCam(model, W, H, s.keep) : climbView(model, tc, W, H, wide)
       // (while the seed is planted the ground is in view, where it was on the start screen; the camera rises with the sprout)
-      const lowGy = H * (wide ? 0.86 : 0.8)
+      const lowGy = H * (W < 600 && H < 760 ? 0.885 : 0.84)
       if (!fin && !whole && s.plant < 1 && target.gy > lowGy) target.gy = lowGy + (target.gy - lowGy) * smooth(0.4, 1, s.plant)
       // (and it follows the newest growth across gently: climbView's x hops from branch to branch)
-      if (fin || whole || s.tween || s.plant < 1 || s.baseX === null || s.camW !== W) s.baseX = target.x0
-      else { s.baseX += (target.x0 - s.baseX) * (1 - Math.exp(-dt * (s.glide || Math.abs(s.v) > 0.05 ? 2.2 : 6))); target.x0 = s.baseX }
+      if (fin || whole || s.tween || s.plant < 1 || s.baseX === null || s.camW !== W) { s.baseX = target.x0; s.glideX = null }
+      else if (s.glide && !s.glide.jump) {
+        // (across a glide the camera moves sideways once, on the glide's own curve, to where it will rest: no swaying
+        // as the newest growth hops from branch to branch, and no drift after the words are up)
+        const gl = s.glide, tEnd = pc.tOf(gl.to / H)
+        if (!s.glideX || s.glideX.to !== gl.to) s.glideX = { from: s.baseX, to: gl.to }
+        const xEnd = climbView(model, tEnd, W, H, wide).x0, uu = Math.max(0, Math.min(1, (now - gl.at) / 1000 / gl.dur))
+        const e = uu * uu * (3 - 2 * uu)
+        s.baseX = s.glideX.from + (xEnd - s.glideX.from) * e; target.x0 = s.baseX
+      } else { s.glideX = null; s.baseX += (target.x0 - s.baseX) * (1 - Math.exp(-dt * (Math.abs(s.v) > 0.05 ? 2.2 : 5))); target.x0 = s.baseX }
       // at a highlight the camera leans over so its subject is clear of the words: as the scroll comes
       // up to it, and back as the scroll leaves (by the scroll, so it never drifts while it is read)
       const h = ai >= 0 ? hs[ai] : null
@@ -747,7 +763,9 @@ export function Grow() {
       const skyT = skyOf(model.name.word)
       s.finSky = fin ? Math.max(s.finSky, easeSine(Math.min(1, (now - s.finAt) / 1000 / PULL_BACK))) : Math.max(0, s.finSky - dt / 0.8)
       const sceneT = s.finSky > 0 ? model.end + (skyT - model.end) * s.finSky : undefined
-      const scene: SceneOpts = { t: sceneT ?? s.t, time, W, H, gy: v.gy, cx: v.x0, wx, leaf }
+      // (the sun stays where the start screen had it while the seed goes in, then drifts to the tree's place)
+      const cx = s.seedFrom ? W / 2 + (v.x0 - W / 2) * smooth(0.3, 1, s.plant) : v.x0
+      const scene: SceneOpts = { t: sceneT ?? s.t, time, W, H, gy: v.gy, cx, wx, leaf }
       // the scenery: sky, sun, hills and ground
       meter.lap('logic')
       fitCanvas(sc, sg, W, H, s.hold ? s.holdSky : gov.skyScale)
@@ -765,7 +783,10 @@ export function Grow() {
       if (h?.peak && s.sub && s.halo > 0.01) drawBurst(g, s.sub.x, s.sub.y, s.sub.r, s.halo, time, H)
       const opts: DrawOpts & { quality?: number } = { time, plant: s.plant, seedFrom: s.seedFrom, gust: Math.max(s.gust, s.shook), sceneT: whole ? CROWN_T : undefined, background: false, quality: s.hold ? s.holdQ : gov.quality, near, deep: sg, weather: whole ? false : wx }
       // the highlight's subject is kept in the picture (room.ts), and nothing else sits on its words
-      pin(lh?.anchor && !whole ? keysOf(model, lh.anchor) : [])
+      // (and the one a glide is on its way to, from the start of the glide: a bird takes over a second to fly in and perch)
+      const gi = s.glide ? pc.at.findIndex((a) => { const q = s.glide!.to / H; return q >= a - 0.03 && q <= a + DWELL + 0.03 }) : -1
+      const pins = [...(lh?.anchor && !whole ? keysOf(model, lh.anchor) : []), ...(gi >= 0 && gi !== li && hs[gi].anchor && !whole ? keysOf(model, hs[gi].anchor!) : [])]
+      pin(pins)
       roomKeep(ai >= 0 && vis > 0.02 && s.text ? s.text : null)
       drawTree(g, model, s.t, W, H, v, opts)
       meter.lap('tree')
@@ -824,8 +845,10 @@ export function Grow() {
       sfx.tick(e.clientX < window.innerWidth / 3 ? 520 : 660)
       return
     }
-    // (a mouse: what is under it shows on a click, not as it passes over)
+    // (a mouse: what is under it shows on a click, not as it passes over, and goes once the mouse moves on)
+    if (e.type === 'pointermove') { const tp = s.tap; if (tp && Math.hypot(e.clientX - tp.x, e.clientY - tp.y) > 40) { s.tap = null; hideTip() } return }
     if (e.type !== 'pointerdown') return
+    s.tap = { x: e.clientX, y: e.clientY, at: performance.now() }
     const r = canvas.current!.getBoundingClientRect()
     const [x, y] = toTree(v, e.clientX - r.left, e.clientY - r.top)
     const h = hitTest(model, s.t, x, y, data.year, v.s, s.twig)
@@ -875,9 +898,9 @@ export function Grow() {
           <div className="fogbank" ref={fogbank}><i /><i /></div>
           <div className="grain" style={{ backgroundImage: grainTile() }} />
         </div>
-        {!ended && <Opening data={data} model={model} o={opening} onGo={() => glideTo(pc.at.length ? pc.at[0] + DWELL / 2 : pc.length, true, 2.2)} />}
+        {!ended && <Opening data={data} model={model} o={opening} onGo={() => glideTo(pc.at.length ? pc.at[0] + DWELL / 2 : pc.length, false, 2.2)} />}
         {h && <HighlightView key={h.id} h={h} model={model} onPlace={keepOut} />}
-        {finShown && <Finale model={model} f={fin} onCard={finish} out={!ended} quick={quick} />}
+        {finShown && <Finale model={model} f={fin} onCard={finish} out={!ended} quick={quick} held={held} />}
         <div className="nudge" aria-hidden><span className="w">Scroll, or press Space <i>↓</i></span><span className="n">Tap or swipe up <i>↑</i></span></div>
         <div className="hud3" aria-live="polite">
           <b>{fmtDate(date)}</b>
@@ -952,13 +975,13 @@ const counted = new Set<string>()
 function Count({ n, dec = 0, id = '' }: { n: number; dec?: number; id?: string }) {
   const ref = useRef<HTMLSpanElement>(null)
   const fmt = (x: number) => (dec ? x.toFixed(dec) : fmtNum(Math.round(x)))
-  const from = n * 0.6, done = counted.has(`${id}:${n}`)
+  const from = n * 0.8, done = counted.has(`${id}:${n}`)
   useEffect(() => {
     const el = ref.current!
     if (n <= 12 || done || matchMedia('(prefers-reduced-motion: reduce)').matches) { el.textContent = fmt(n); return }
     const stg = el.closest<HTMLElement>('.stage')
     let raf = 0, t0 = 0
-    const dur = Math.min(1100, 600 + n * 1.5)
+    const dur = Math.min(900, 500 + n)
     const tick = (now: number) => {
       if (!t0) { if (stg && stg.dataset.in !== '1') { raf = requestAnimationFrame(tick); return } t0 = now; counted.add(`${id}:${n}`) }
       const u = Math.max(0, Math.min(1, (now - t0) / dur)), e = 1 - Math.pow(1 - u, 3)
@@ -1101,9 +1124,9 @@ const Opening = memo(function Opening({ data, model, o, onGo }: { data: YearData
 })
 
 /** The finale: the whole tree, its name and why, the three numbers the card carries, and the card. */
-const Finale = memo(function Finale({ model, f, onCard, out, quick }: { model: TreeModel; f: ReturnType<typeof finaleOf>; onCard: () => void; out: boolean; quick: boolean }) {
+const Finale = memo(function Finale({ model, f, onCard, out, quick, held }: { model: TreeModel; f: ReturnType<typeof finaleOf>; onCard: () => void; out: boolean; quick: boolean; held: boolean }) {
   const top = useRef<HTMLDivElement>(null), topFade = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => { topFade.current?.classList.toggle('out', out); topFade.current?.classList.toggle('quick', quick) }, [out, quick])
+  useLayoutEffect(() => { topFade.current?.classList.toggle('out', out); topFade.current?.classList.toggle('quick', quick); topFade.current?.classList.toggle('held', held) }, [out, quick, held])
   const name = useRef<HTMLParagraphElement>(null)
   useFade(top, topFade, 'normal')
   useFit(name, 2)
@@ -1115,13 +1138,13 @@ const Finale = memo(function Finale({ model, f, onCard, out, quick }: { model: T
     <>
       {moon > 0 && <div className={`fin-moon ${out ? 'out' : ''}`} style={{ '--ma': moon } as React.CSSProperties} aria-hidden><i /></div>}
       <div className="hl-fade fv" ref={topFade} aria-hidden />
-      <div className={`hl fin top ${out ? 'out' : ''} ${quick ? 'quick' : ''}`} ref={top}>
+      <div className={`hl fin top ${out ? 'out' : ''} ${quick ? 'quick' : ''} ${held ? 'held' : ''}`} ref={top}>
         <p className="hl-kick"><span>{f.kick.split(f.kickName).map((x, i) => <Fragment key={i}>{i > 0 && <span className="nw">{f.kickName}</span>}{x}</Fragment>)}</span></p>
         <h1 className="hl-hero mid" ref={name}>{f.title}</h1>
         <p className="hl-why">{f.why.map((w) => <span key={w.b}><b>{w.b}</b>{w.rest}</span>)}</p>
         <div className="only-wide">{facts}{cta}</div>
       </div>
-      <div className={`hl fin bot only-narrow ${out ? 'out' : ''} ${quick ? 'quick' : ''}`}>{facts}{cta}</div>
+      <div className={`hl fin bot only-narrow ${out ? 'out' : ''} ${quick ? 'quick' : ''} ${held ? 'held' : ''}`}>{facts}{cta}</div>
     </>
   )
 })

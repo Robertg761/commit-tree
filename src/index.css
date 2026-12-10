@@ -129,7 +129,7 @@ canvas.tree { touch-action: pan-y; cursor: default; }
 .hl.hv { opacity: var(--hv); transform: translateY(calc(var(--hy) * 1px)); will-change: opacity, transform; }
 .hl.ov { opacity: var(--ov); z-index: 5; }
 .stage[data-open="0"] .hl.ov { visibility: hidden; }
-.hl-kick { display: flex; align-items: center; gap: .7rem; min-height: 44px; text-wrap: balance; font: 750 .8rem/1.2 var(--sans); letter-spacing: .17em; text-transform: uppercase; color: var(--pale); text-shadow: 0 1px 3px rgba(12, 10, 30, .6), 0 1px 12px rgba(12, 10, 30, .8); }
+.hl-kick { display: flex; align-items: center; gap: .7rem; min-height: 44px; text-wrap: balance; font: 750 .8rem/1.2 var(--sans); letter-spacing: .17em; text-transform: uppercase; color: var(--pale); text-shadow: 0 1px 3px rgba(12, 10, 30, .6), 0 1px 12px rgba(12, 10, 30, .8), 0 0 28px rgba(12, 10, 30, .6); }
 .hl-kick img { width: 44px; height: 44px; margin-left: -4px; filter: drop-shadow(0 3px 8px rgba(12, 10, 30, .45)); }
 .hl-hero { padding-bottom: .07em; font-family: var(--serif); font-weight: 800; font-variation-settings: "SOFT" 100, "WONK" 1; font-variant-numeric: lining-nums; font-size: clamp(5.4rem, 12.4vw, 11.4rem); line-height: .86; letter-spacing: -.04em; margin: .1em 0 0 -.045em; color: var(--cream); text-shadow: 0 4px 26px rgba(12, 10, 30, .5); white-space: nowrap; }
 .hl-hero small { font-size: .4em; letter-spacing: -.01em; margin-left: .14em; font-weight: 750; }
@@ -179,7 +179,7 @@ canvas.tree { touch-action: pan-y; cursor: default; }
 .hl-cta:hover { box-shadow: 0 10px 28px rgba(255, 170, 60, .6), inset 0 1px 0 rgba(255, 255, 255, .6); }
 /* the finale's totals */
 .hl-tot { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; column-gap: 2.2rem; margin-top: 1.5rem; }
-.hl-tot div { display: grid; align-content: start; gap: .2rem; font: 600 .95rem/1.2 var(--sans); color: var(--pale); text-shadow: 0 1px 8px rgba(12, 10, 30, .7); }
+.hl-tot div { display: grid; align-content: start; gap: .42rem; font: 600 .95rem/1.2 var(--sans); color: var(--pale); text-shadow: 0 1px 8px rgba(12, 10, 30, .7); }
 .hl-tot .short { display: none; }
 .hl-tot b { font: 800 2.7rem/1 var(--serif); font-variation-settings: "SOFT" 100, "WONK" 1; font-variant-numeric: lining-nums; letter-spacing: -.02em; color: var(--cream); }
 .hl-why { font-family: var(--serif); font-weight: 550; font-variation-settings: "SOFT" 100; font-size: 1.32rem; line-height: 1.3; color: var(--soft); margin-top: .7em; text-shadow: 0 2px 12px rgba(12, 10, 30, .6); text-wrap: balance; }
@@ -342,7 +342,7 @@ canvas.tree { touch-action: pan-y; cursor: default; }
   .reveal { padding-top: calc(66px + env(safe-area-inset-top)); padding-bottom: 12px; gap: .7rem; }
   .card { width: min(92vw, calc((100dvh - 250px - env(safe-area-inset-top)) / 1.25)); }
 }
-.actions { position: relative; z-index: 1; animation: rise .7s ease-out 1.2s backwards; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .6rem; width: min(92vw, 720px); }
+.actions { position: relative; z-index: 1; animation: rise .7s ease-out .9s backwards; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .6rem; width: min(92vw, 720px); }
 .actions .lead, .actions .more { display: flex; gap: .6rem; justify-content: center; }
 .actions .button.primary { padding: 0 1.5em; min-height: 48px; }
 .actions .button svg, .actions .pill svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
@@ -411,9 +411,31 @@ button:active, .button:active, .pill:active { transform: scale(.97); }
 /* leaving for the share screen: the words, the bars and the film over the picture go first; the tree stays */
 .grow.leaving .hl, .grow.leaving .hl-fade, .grow.leaving .progress, .grow.leaving .topbar, .grow.leaving .fin-moon, .grow.leaving .post { opacity: 0 !important; transition: opacity .22s ease; animation: none; }
 /* the hint to keep going, on a phone while one of the first moments is up: at the top, clear of the words */
-.stage[data-nudge="2"] .nudge { opacity: 1; top: calc(64px + env(safe-area-inset-top)); bottom: auto; transform: translate(-50%, 0); }
 .grow:focus { outline: none; }
 
+/* back from the share card: the finale as it was left, no entrance */
+.hl.fin.held > *, .hl.fin.held .only-wide > *, .hl-fade.fv.held { animation: none; }
+/* the opening rises once it is showing: the delays at the same weight as the rule that starts it; the wrapper itself stays put */
+.stage[data-open="1"] .hl.open.top > .only-wide { animation: none; }
+.stage[data-open="1"] .hl.open.top > :nth-child(1) { animation-delay: .05s; } .stage[data-open="1"] .hl.open.top > :nth-child(2) { animation-delay: .17s; } .stage[data-open="1"] .hl.open.top > :nth-child(3) { animation-delay: .29s; }
+.stage[data-open="1"] .hl.open .only-wide > :nth-child(1) { animation-delay: .45s; } .stage[data-open="1"] .hl.open .only-wide > :nth-child(2) { animation-delay: .57s; } .stage[data-open="1"] .hl.open .only-wide > :nth-child(3) { animation-delay: .67s; }
+/* the phone's hint to keep going sits at the top, clear of the words, coming and going in place */
+@media (max-width: 900px) { .nudge { top: calc(64px + env(safe-area-inset-top)); bottom: auto; } }
+/* share screen buttons keep their width when their label changes */
+@media (min-width: 561px) { .actions .button.primary { min-width: 12.5em; justify-content: center; } .actions .more > * { min-width: 8.5em; justify-content: center; } }
+/* share screen on a phone: the way back top left, the card in the middle of the room left, the buttons down at the thumb */
+@media (max-width: 560px) {
+  .reveal { min-height: 100dvh; box-sizing: border-box; padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+  .cardwrap { margin: auto 0; }
+  .back { right: auto; left: 14px; }
+}
+/* leaving the share screen for the tree: the card and buttons sink away first */
+.reveal.leaving { opacity: 0; transform: translateY(14px); transition: opacity .2s ease, transform .2s ease; }
+/* the share screen fades up over the finished tree, which stays underneath until it has */
+.app.over > canvas.backdrop { animation: screen-in .8s cubic-bezier(.4, 0, .2, 1) backwards; }
+.app.over > .overlay.ph-reveal { animation: dim-in .6s ease backwards, screen-in .5s ease backwards; }
+.app.over > .grow { pointer-events: none; }
+@keyframes screen-in { from { opacity: 0; } }
 /* ---- the start screen: coming back, planting in place, hints and errors (nav thread) ---- */
 /* coming back to the start screen: one quick fade, not the first visit's letter-by-letter entrance */
 .home.again h1 .word span { animation: fade .4s ease-out backwards; animation-delay: 0s !important; }
