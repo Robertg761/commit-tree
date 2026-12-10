@@ -295,13 +295,15 @@ function signSprite(text: string, K: number) {
   return c
 }
 
+/** Pictures that read the same mirrored: they can turn their lit side to wherever the sun is. */
+const EITHER_WAY = new Set<ArtKind>(['mushroom', 'mushroom2', 'hive', 'owl', 'hole', 'icicle', 'chrysalis', 'egg', 'acorn'])
 /**
  * Draw the critters of one layer: those that go with the trunk (under the limbs in front), or
  * those in front of the leaves. `cr` is the radius of a leaf clump on screen, in CSS pixels:
  * every critter is sized from it (their pictures are life-size when it is 120). `tinted` gives
  * the atlas in the day's light (the key says which atlas it is).
  */
-export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, time: number, still: boolean, tinted: (c: HTMLCanvasElement, key: string) => CanvasImageSource, layer: 'trunk' | 'front', air: { cold: number; wet: number } = { cold: 0, wet: 0 }) {
+export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, time: number, still: boolean, tinted: (c: HTMLCanvasElement, key: string) => CanvasImageSource, layer: 'trunk' | 'front', air: { cold: number; wet: number } = { cold: 0, wet: 0 }, sunLeft = false) {
   if (!m.critters.length) return
   const need = (cr * Math.abs(g.getTransform().a)) / 120, K = need <= 1.2 ? 1 : need <= 2.3 ? 2 : 3
   let atlas = atlases.get(K)
@@ -311,9 +313,11 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
   /** The one place a critter's picture is drawn: its foot (the point that touches the wood) at (x, y). */
   const stamp = (k: ArtKind, x: number, y: number, size = 1, o: { alpha?: number; flip?: boolean; sy?: number; rot?: number } = {}) => {
     const s = SLOTS.get(k)!, z = u * size, sy = o.sy ?? 1
+    // (with the sun on the left, the ones that are the same both ways round are turned, so their lit side faces it)
+    const flip = !!o.flip !== (sunLeft && EITHER_WAY.has(k))
     if (o.alpha !== undefined && o.alpha < 1) g.globalAlpha = Math.max(0, o.alpha)
-    if (o.flip || o.rot) {
-      g.save(); g.translate(x, y); if (o.rot) g.rotate(o.rot); if (o.flip) g.scale(-1, 1)
+    if (flip || o.rot) {
+      g.save(); g.translate(x, y); if (o.rot) g.rotate(o.rot); if (flip) g.scale(-1, 1)
       g.drawImage(A, s.x * K, s.y * K, s.w * K, s.h * K, (-s.w / 2 - s.ax) * z, (-s.h / 2 - s.ay) * z * sy, s.w * z, s.h * z * sy)
       g.restore()
     } else g.drawImage(A, s.x * K, s.y * K, s.w * K, s.h * K, x + (-s.w / 2 - s.ax) * z, y + (-s.h / 2 - s.ay) * z * sy, s.w * z, s.h * z * sy)
@@ -322,7 +326,7 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
   /** The shade of something sitting on the wood, `w` picture units wide. */
   const shade = (x: number, y: number, w: number, alpha = 0.6) => {
     const s = SLOTS.get('shadow')!
-    g.globalAlpha = alpha; g.drawImage(A, s.x * K, s.y * K, s.w * K, s.h * K, x - w * u * 0.62, y - w * u * 0.1, w * u, w * u * 0.3); g.globalAlpha = 1
+    g.globalAlpha = alpha; g.drawImage(A, s.x * K, s.y * K, s.w * K, s.h * K, x - w * u * (sunLeft ? 0.38 : 0.62), y - w * u * 0.1, w * u, w * u * 0.3); g.globalAlpha = 1
   }
   for (const c of m.critters) {
     if (t < c.t) continue
