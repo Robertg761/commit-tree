@@ -134,8 +134,9 @@ export function Home() {
       </div>
       <div className="examples">
         <small>{busy && slow ? 'or grow one of these while you wait' : 'or grow one of these'}</small>
-        {EXAMPLES.map((e) => <button className="pill dark" key={e} onClick={() => go(e)}>{e.split('/')[1]}</button>)}
-        <button className="pill dark star" onClick={robert}>✦ Robert’s whole {year}</button>
+        {/* (the one being planted says so on itself too) */}
+        {EXAMPLES.map((e) => <button className={`pill dark ${busy && target.toLowerCase() === e.toLowerCase() ? 'chosen' : ''}`} key={e} onClick={() => go(e)}>{busy && target.toLowerCase() === e.toLowerCase() && <span className="spinner" aria-hidden />}{e.split('/')[1]}</button>)}
+        <button className={`pill dark star ${busy && !target ? 'chosen' : ''}`} onClick={robert}>{busy && !target ? <span className="spinner" aria-hidden /> : '✦ '}Robert’s whole {year}</button>
       </div>
       <p className="fine legend">
         <span><img alt="" src={iconURL('leaf', null)} />leaves are commits</span>

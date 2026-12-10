@@ -241,7 +241,8 @@ export const useGame = create<State>((set) => ({
   turnOnLights: () => set({ lightsOn: true }),
   startRun: () => {
     // (from the card: back to the story's own page first, so the history holds one story, not a card under it)
-    if (useGame.getState().phase === 'reveal' && history.state?.card) { restartOnPop = true; history.back(); return }
+    // (a second press while it is already on its way back adds nothing: it would step back past the story)
+    if (useGame.getState().phase === 'reveal' && history.state?.card) { if (!restartOnPop) { restartOnPop = true; history.back() } return }
     if (history.state?.story && history.state.at !== undefined) { const { at: _, ...rest } = history.state; void _; history.replaceState(rest, '', location.href) }
     resetLive(); set((s) => ({ phase: 'play', run: null, attempt: s.attempt + 1, lightsOn: true, veilT: s.phase === 'reveal' ? 358 : 24 }))
   },

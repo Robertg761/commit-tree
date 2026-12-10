@@ -547,3 +547,10 @@ button:active, .button:active, .pill:active { transform: scale(.97); }
 .grow.homebound .hl-fade { transition: opacity .45s ease; }
 /* reopening a page left earlier: the start screen's words step aside while it opens, and come back only if it takes a while */
 .home.reopen:not(.slow) > * { opacity: 0 !important; pointer-events: none; }
+/* the example being planted shows it on itself, not only in the box */
+.examples .pill .spinner { display: inline-block; width: 12px; height: 12px; border-width: 2px; margin-right: .45rem; vertical-align: -1px; }
+/* a reopened moment: the meadow wears the story's shade, so the story doesn't come up darker than what was there */
+.overlay.ph-home.reopening { background: rgba(12, 10, 32, .42); }
+/* an error opens under the box rather than shoving everything below it down in one frame */
+.paste-note .err { overflow: hidden; animation: rise .35s cubic-bezier(.2, .8, .2, 1), note-open .45s ease-out; }
+@keyframes note-open { from { max-height: 1.7rem; } to { max-height: 14rem; } }
