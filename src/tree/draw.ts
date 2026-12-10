@@ -438,6 +438,8 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       r = Math.max(RMIN, k * Math.sqrt(fl * b.share))
       // (the highest limb is nearly the equal of the leading shoot beside it: the trunk forks there)
       r = Math.min(r, b.parent === 0 ? TR[b.at] * (0.42 + 0.36 * smooth((trunk.ys[b.at] - zFork + 0.12) / 0.12)) : base[b.parent] * bs[b.parent].taper[b.at] * 0.45)
+      // (up close a spruce's boughs are slender inside their needles: coniferNear.ts)
+      if (m.style.kind === 'evergreen' && b.kind <= 2) r *= 1 - 0.5 * nearA
     }
     base[bi] = r
     // (pulled back, a willow's shoots and twigs are inside its curtains: behind all of them)
@@ -1075,7 +1077,8 @@ function layerFor(i: number, m: TreeModel, t: number, key: string, S: number, v:
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity
   for (const l of m.leaves) {
     if (l.t > t + ahead) continue
-    const px = X(l.x, l.y), py = Y(l.y), r = l.r * leafK * 1.5 + 2
+    // (an evergreen's deep is stamped a twig's size whatever its clump's own: not cut at the canvas's edge)
+    const px = X(l.x, l.y), py = Y(l.y), r = (i === 2 && m.style.kind === 'evergreen' ? Math.max(l.r, clumpR(m)) : l.r) * leafK * 1.5 + 2
     if (px - r < x0) x0 = px - r
     if (px + r > x1) x1 = px + r
     if (py - r < y0) y0 = py - r

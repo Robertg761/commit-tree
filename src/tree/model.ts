@@ -881,7 +881,10 @@ export function buildTree(data: YearData): TreeModel {
       if (l.d < (st.kind === 'evergreen' ? 0 : -0.3)) continue
       // (the trunk's veil opens only right round the creature: a wider hole there is a bare pole)
       const k = l.limb === -1 ? 0.55 : 1
-      for (const [hx, hy, hr] of holes) if ((l.bx - hx) ** 2 + (l.by - hy) ** 2 < hr * hr * k * k) { l.t = Infinity; break }
+      // (and in a conifer only above the bough it sits on: that bough's sprays stay under it, and the
+      // tier isn't cut through to the dark inside of the cone)
+      const ev = st.kind === 'evergreen'
+      for (const [hx, hy, hr] of holes) if ((l.bx - hx) ** 2 + (l.by - hy) ** 2 < hr * hr * k * k * (ev ? 0.72 : 1) && !(ev && l.by < hy - hr * 0.25)) { l.t = Infinity; break }
     }
   }
   return model

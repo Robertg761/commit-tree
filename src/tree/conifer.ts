@@ -122,7 +122,8 @@ export function coniferTier(E: TierCtx, grp: Unit[], gi: number) {
     const rel = E.relOf(u)
     const mine: { b: number; theta: number; reach: number; n: number }[] = []
     // (the first week's needles are on the limb too)
-    if (j === 0) mine.push({ b: limbIdx, theta: th0, reach: R, n: LN })
+    // (reaching no further than the boughs round it: its tip alone past them is a clump floating off the tier)
+    if (j === 0) mine.push({ b: limbIdx, theta: th0, reach: R * 0.92, n: LN })
     for (let q = 0; q < nb; q++, k++) {
       let theta = th0 + (2 * Math.PI * slots[k]) / (NB + 1) + (rand() - 0.5) * 0.3
       // (more of them out to the sides than straight at us or away: those make the tier's breadth,
@@ -139,8 +140,10 @@ export function coniferTier(E: TierCtx, grp: Unit[], gi: number) {
     const seats: Anchor[] = []
     for (const o of mine) {
       for (let i = 1; i < o.n; i++) anchors.push({ b: o.b, i })
-      if (o.b !== limbIdx) seats.push({ b: o.b, i: 3 }, { b: o.b, i: 5 }, { b: o.b, i: K - 1 })
+      // (a bird sits out on a bough to the side: on one coming straight at us it sits on the trunk)
+      if (o.b !== limbIdx && Math.abs(Math.cos(o.theta)) > 0.5) seats.push({ b: o.b, i: 3 }, { b: o.b, i: 5 }, { b: o.b, i: K - 1 })
     }
+    if (!seats.length) for (const o of mine) if (o.b !== limbIdx) seats.push({ b: o.b, i: 5 }, { b: o.b, i: K - 1 })
     E.tipsOf[u.week] = anchors.slice(-4)
     E.seatsOf[u.week] = E.seatsOf[u.week].concat(seats)
 
@@ -173,16 +176,18 @@ export function coniferTier(E: TierCtx, grp: Unit[], gi: number) {
       const X = cx * r - cz * fan, Z = cz * r + cx * fan
       const yb = yAt(o.reach, uu)
       // (tidier toward the tips: the tier's edge is a clean scalloped line, not a shag)
-      const vj = (rand() - 0.42) * step * 0.5 * (1 - 0.45 * uu)
+      // (and out at the tips no spray stands above its bough: a lone one there floats off the tier)
+      const vj = (rand() - 0.42) * step * 0.5 * (1 - 0.62 * uu)
       const x = A[0] + X, y = Math.max(E.clumpR * 0.9, yb + vj - (Math.abs(fan) / R) * D * 0.45)
       const ix = Math.max(1, Math.min(o.n - 1, Math.round((uu / WOOD) * (o.n - 1))))
-      const top = clamp01(0.5 + vj / (step * 0.5 * (1 - 0.45 * uu)) * 0.9 - (Math.abs(fan) / R) * 0.5 + (1 - uu) * 0.1)
+      const top = clamp01(0.5 + vj / (step * 0.5 * (1 - 0.62 * uu)) * 0.9 - (Math.abs(fan) / R) * 0.5 + (1 - uu) * 0.1)
       const rr = E.clumpR * (0.8 + 0.5 * rand()) * (1.18 - 0.3 * uu) * (0.92 + 0.16 * rel)
       put(E, { b: o.b, i: ix }, day, x, y, rr, Math.max(-1, Math.min(1, Z / R)), u.week, li, gi, top, X / R, rand)
       // every few clumps, the shade inside the tier under them: what makes a tier one solid mass of
       // needles rather than sprays with the sky between (painted first in its tier: coniferOrder)
       if (i % 3 === 0) {
-        const cu = uu * 0.62
+        // (out most of the way to the tips: a tier's end is needles over shade too, not sprays with sky between)
+        const cu = uu * 0.8
         const cxp = A[0] + (cx * cu * o.reach - cz * fan * 0.4), cyp = yAt(o.reach, cu) - (Math.abs(fan) / R) * D * 0.25 - step * 0.06
         const idx = E.leaves.length
         put(E, { b: o.b, i: Math.max(1, Math.min(o.n - 1, Math.round((cu / WOOD) * (o.n - 1)))) }, day, cxp, cyp, rr * 0.98, -0.25, u.week, li, gi, 0, (cxp - A[0]) / R, rand)
@@ -219,6 +224,22 @@ export function coniferFill(E: TierCtx) {
   })
   E.fillK = f
   E.leaves.forEach((l, i) => { const t = E.tier[i]; if (t < NL) l.r *= f[t] })
+  // (a spray off on its own, out past the rest of its tier with the sky between, is drawn in to the
+  // nearest of the others: a tier's edge is scalloped, it doesn't break up into floating clumps)
+  const byTier: number[][] = E.live.map(() => [])
+  E.leaves.forEach((_, i) => { const t = E.tier[i]; if (t < NL && !E.core[i] && !E.dark[i] && E.leaves[i].limb >= 0) byTier[t].push(i) })
+  for (const ids of byTier) {
+    for (const i of ids) {
+      const l = E.leaves[i]
+      let best = -1, bd = Infinity
+      for (const j of ids) { if (j === i) continue; const o = E.leaves[j], d = (o.x - l.x) ** 2 + (o.y - l.y) ** 2; if (d < bd) { bd = d; best = j } }
+      if (best < 0) continue
+      const o = E.leaves[best], d = Math.sqrt(bd), want = (l.r + o.r) * 0.62
+      if (d <= want) continue
+      const k = 1 - want / d
+      l.x -= (l.x - o.x) * k; l.y -= (l.y - o.y) * k; l.bx = l.x; l.by = l.y
+    }
+  }
 }
 
 /** The spire: above the last tier the leader is clothed to its tip, the cone narrowing to a point. */
@@ -375,21 +396,23 @@ function sprayOf(variant: number, R: number): Spray {
     }
   }
   const DOWN = Math.PI / 2
+  // (painted big, for the close view (coniferNear.ts), it has more tufts: the same spray, fuller)
+  const M = R > 60 ? 2 : 1
   const wood: number[][] = []
   { const a: number[] = []; for (let i = 0; i <= 10; i++) { const [x, y] = at(i / 10); a.push(x, y) } wood.push(a) }
   // the far flank: tufts just above the axis, leaning back toward the trunk a little, in shade
-  for (let i = 0; i < 11; i++) {
-    const u = 0.04 + 0.92 * (i / 10) + (r() - 0.5) * 0.04, [x, y] = at(u), d = dirAt(u)
+  for (let i = 0; i < 11 * M; i++) {
+    const u = 0.04 + 0.92 * (i / (11 * M - 1)) + (r() - 0.5) * 0.04, [x, y] = at(u), d = dirAt(u)
     tuft(x, y - above(u) * 0.4, d - 0.9 - 0.3 * r(), R * (0.15 + 0.06 * (1 - u)), 4, 0.9, 0)
   }
   // the body: tufts all over the spray, out and down along the bough (its needles, not a fill, are
   // what the spray is made of: the upper ones in the light, part 3, the lower ones in shade, part 2)
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 30 * M; i++) {
     const u = 0.05 + 0.9 * r(), [x, y] = at(u), d = dirAt(u), f = Math.pow(r(), 0.8)
     tuft(x + (r() - 0.5) * R * 0.06, y - above(u) * 0.5 + (below(u) * 0.75 + above(u) * 0.5) * f, d + 0.35 + 0.75 * f + (r() - 0.5) * 0.3, R * (0.14 + 0.05 * r()), 4, 0.8, f < 0.4 ? 3 : 2)
   }
   // the hem: branchlet ends hanging under the bough, in scallops (each a drooping finger of needles)
-  const nh = 11
+  const nh = 11 + 4 * (M - 1)
   for (let i = 0; i < nh; i++) {
     const u = 0.06 + 0.9 * (i / (nh - 1)) + (r() - 0.5) * 0.04, [x, y] = at(u), d = dirAt(u)
     const dep = below(u) * (0.75 + 0.25 * r())
@@ -401,8 +424,8 @@ function sprayOf(variant: number, R: number): Spray {
     tuft(hx, hy, a, R * (0.13 + 0.05 * r()), 5, 0.7, 5)
   }
   // the upper side: needles standing out along the top of the bough, in the light
-  for (let i = 0; i < 8; i++) {
-    const u = 0.08 + 0.84 * (i / 13) + (r() - 0.5) * 0.04, [x, y] = at(u), d = dirAt(u)
+  for (let i = 0; i < 8 * M; i++) {
+    const u = 0.08 + 0.84 * (i / (13 * M)) + (r() - 0.5) * 0.04, [x, y] = at(u), d = dirAt(u)
     tuft(x, y - above(u) * (0.3 + 0.5 * r()), d - 0.25 + (r() - 0.5) * 0.4, R * (0.13 + 0.05 * r()), 3, 0.8, 3)
   }
   // the new growth at the end, and at the ends of the branchlets out toward it
@@ -435,7 +458,7 @@ function tones(fam: number, k: number, deepFam: number) {
  * 1 and 3 (the same two, mirrored) to the left. `fam` is the colour family, `deepFam` the one that
  * reads as a fir's greener needles.
  */
-export function paintBough(g: CanvasRenderingContext2D, cx: number, cy: number, fam: number, shade: number, shades: number, variant: number, R: number, cell: number, deepFam: number) {
+export function paintBough(g: CanvasRenderingContext2D, cx: number, cy: number, fam: number, shade: number, shades: number, variant: number, R: number, cell: number, deepFam: number, lw = 1) {
   if (shade === 0) { paintCore(g, cx, cy, fam, variant, R, cell, deepFam); return }
   const k = (shade - 1) / (shades - 2)
   const sp = sprayOf(variant >> 1, R)
@@ -454,13 +477,13 @@ export function paintBough(g: CanvasRenderingContext2D, cx: number, cy: number, 
     const nd = sp.needles
     g.beginPath()
     for (let i = 0; i < nd.length; i += 5) if (nd[i + 4] === part) { g.moveTo(nd[i] + dx, nd[i + 1] + dy); g.lineTo(nd[i + 2] + dx, nd[i + 3] + dy) }
-    g.strokeStyle = col; g.lineWidth = w; g.stroke()
+    g.strokeStyle = col; g.lineWidth = w * lw; g.stroke()
   }
   stroke(0, T.far, 1.5)
   // the wood, thin and mostly hidden
   g.beginPath()
   for (const p of sp.wood) { g.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]) }
-  g.strokeStyle = hsl(16, 24, 9 + 9 * k); g.lineWidth = 1.2; g.stroke()
+  g.strokeStyle = hsl(16, 24, 9 + 9 * k); g.lineWidth = 1.2 * lw; g.stroke()
   stroke(2, T.near, 1.5)
   stroke(1, T.hem, 1.4)
   stroke(5, T.hemTip, 1.3)

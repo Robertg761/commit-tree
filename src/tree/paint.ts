@@ -6,6 +6,7 @@ import { FAM } from './model'
 import * as SP from './sprites'
 import { arrive, arriving } from './clock'
 import { nearFans, perched } from './room'
+import { drawNearBoughs } from './coniferNear'
 
 /** What the close view needs to know of the camera (camera.ts nearSpec). */
 export interface NearSpec {
@@ -212,6 +213,8 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
   const from = c.from ?? -Infinity, to = Math.min(t, c.to ?? t)
   const bx0 = c.box ? c.box.x0 : 0, by0 = c.box ? c.box.y0 : 0, bx1 = c.box ? c.box.x1 : c.W, by1 = c.box ? c.box.y1 : c.H
   const fall = fallOf(m, st)
+  // (an evergreen's boughs are clothed in needles all along them: coniferNear.ts)
+  if (form === 'needle') drawNearBoughs(g, c, want, from, to, bx0, by0, bx1, by1)
   for (const l of m.order) {
     if (l.nk !== 1 || l.t > to || l.t <= from || !want(l)) continue
     const age = t - l.t
@@ -281,7 +284,7 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
       let ang = last ? ta + (hash(hi) - 0.5) * 0.5 : ta + side * (0.5 + 0.5 * hash(hi)) * (1.08 - 0.5 * f)
       if (droop > 0.6) ang = ang * 0.35 + (Math.PI / 2) * 0.65
       ang += flut * Math.sin(time * (2 + hash(hi + 1) * 1.4) + hi * 3)
-      const ll = c.leaf * (0.72 + 0.4 * hash(hi + 2)) * (last ? 1.05 : 0.74 + 0.36 * Math.sin(f * 3)) * grow * (form === 'needle' ? 0.95 : 1)
+      const ll = c.leaf * (0.72 + 0.4 * hash(hi + 2)) * (last ? 1.05 : 0.74 + 0.36 * Math.sin(f * 3)) * grow * (form === 'needle' ? 0.62 : 1)
       let fm = young && (age < 4 + 2.5 * hash(hi + 11) || (l.h1 < 0.5 && age < 9 + 3 * hash(hi + 12))) ? FAM.lime : green
       // a turning twig is not all one day's colour: each leaf turns on a day of its own, and a leaf
       // here and there is a step behind the rest
