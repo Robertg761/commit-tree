@@ -11,6 +11,7 @@ import { settle, type Spot } from './room'
 import { barkLook, paintBark } from './bark'
 import { KEPT, KS, WR, WX, WY, keepWood, resetWood } from './wood'
 import { CLEAR, seasonMix, weatherAt } from './weather'
+import { crownAt, crownBox, crownOf, drawBody, lastCrown } from './crown'
 import { SPRAY, drawDapples, drawDeep, drawNear, drawShafts, drawSprays, drawTuft, fallOf, fallen, nearOf, poseFlowers, shedOf, turnFam, turnOf, type NearSpec, type SprayCtx } from './paint'
 
 export interface View { s: number; x0: number; gy: number }
@@ -1082,7 +1083,8 @@ function woodSet(snow: number): WoodSet {
 
 /** Stamp the leaf clumps of one layer (0 the far side of the crown, 1 the shaded ones in the
  *  middle, 2 the lit ones in front) that opened after `from` and by `to`. */
-function drawLeaves(g: CanvasRenderingContext2D, m: TreeModel, t: number, st: number, leafK: number, X: (x: number, y: number) => number, Y: (y: number) => number, tint: SP.Tint, sunR: number, time: number, still: boolean, quality: number, snow: number, layer: 0 | 1 | 2, from: number, to: number, box: Box, popDur: number) {
+function drawLeaves(g0: CanvasRenderingContext2D, m: TreeModel, t: number, st: number, leafK: number, X: (x: number, y: number) => number, Y: (y: number) => number, tint: SP.Tint, sunR: number, time: number, still: boolean, quality: number, snow: number, layer: 0 | 1 | 2, from: number, to: number, box: Box, popDur: number) {
+  let g = g0
   const style = m.style
   const form: SP.Form = style.kind === 'evergreen' ? 'needle' : style.kind === 'willow' ? 'weep' : 'broad'
   const turn = turnOf(m, st)
@@ -1094,13 +1096,67 @@ function drawLeaves(g: CanvasRenderingContext2D, m: TreeModel, t: number, st: nu
   const spark = Math.min(0.9, popDur * 0.6)
   // (late in autumn the crown thins: whole clumps of the older growth are gone)
   const fall = fallOf(m, st)
-  for (const l of m.order) {
-    if (l.t > to || l.t <= from) continue
+  /** Is the clump there, opened by day `to`? (Not fallen, and not one the far side does without.) */
+  const shown = (l: Leaf) => {
+    if (l.t > to) return false
     // (as many as up close: the ending shows the tree the climb just left, not a fuller one)
-    if (fallen(shedOf(fall, t, l), l.h1 * 31 + l.h2 * 17, 0.93)) continue
+    if (fallen(shedOf(fall, t, l), l.h1 * 31 + l.h2 * 17, 0.93)) return false
     // (and the newest growth, still in leaf, is as open as up close: there a third of it is sharp and
     // the rest is the blur behind; pulled back, all of it as solid clumps is a dense red ball on top)
-    if (fall > 0 && fallen(fall, l.h2 * 91.7 + l.h1 * 3.1, 0.45)) continue
+    return !(fall > 0 && fallen(fall, l.h2 * 91.7 + l.h1 * 3.1, 0.45))
+  }
+  /** Its colour family today: fresh growth is lime, it darkens as it matures, and turns in autumn. */
+  const famOf = (l: Leaf) => {
+    let fam = style.greens[Math.floor(l.h1 * style.greens.length)]
+    const age = t - l.t
+    if (age < 9 && style.kind !== 'evergreen') fam = age < 4 ? FAM.lime : (l.h1 < 0.5 ? FAM.lime : fam)
+    const tfam = turnFam(m, turn, l.by, l.h1, l.h2)
+    return tfam >= 0 ? tfam : fam
+  }
+  // (a clump much bigger than the tree's own run of them is stretched past its sprite and blurs:
+  // past 1.6 times the typical size it grows only a little more)
+  const big = clumpR(m) * 1.6
+  const radius = (l: Leaf) => (l.r > big ? big + (l.r - big) * 0.3 : l.r)
+  // The crown as one volume (crown.ts): its body under the far side, the clumps that fill out its
+  // outline, and its light on every clump. Worked out once for the crown as it is now, in the
+  // tree's own units, so every layer and every repaint at any zoom shares it.
+  const S = X(1, 0) - X(0, 0), ox = X(0, 0), oy = Y(0)
+  let crown = form === 'broad' ? lastCrown(m) : null
+  let aside: number[] | null = null
+  if (form === 'broad' && from === -Infinity) {
+    const [lx, ly] = (() => { const x = -0.8 + 1.6 * sunR, y = -1, d = Math.hypot(x, y); return [x / d, y / d] })()
+    const ratio = leafK / S
+    const key = `${Math.round(to * 2)}|${Math.round(turn * 24)}|${Math.round(fall * 20)}|${Math.round(sunR * 10)}|${Math.round(tint.dim / 0.03)}|${snow}|${ratio.toPrecision(2)}`
+    crown = crownOf(m, key, { lx, ly, sun: 1 - Math.min(1, tint.dim / 0.3) * 0.55, dim: tint.dim, snow, bare: fall }, (add) => {
+      for (const l of m.order) if (shown(l)) add(l.x, l.y, radius(l) * ratio, famOf(l))
+    })
+    // (the whole layer is painted aside first, so the crown's light can be glazed over its leaves alone)
+    if (crown && glazeCv) {
+      const [bx, by, bw, bh] = crownBox(crown, ox, oy, S)
+      const x0 = Math.max(bx, box.x0), y0 = Math.max(by, box.y0), x1 = Math.min(bx + bw, box.x1), y1 = Math.min(by + bh, box.y1)
+      const k = Math.hypot(g0.getTransform().a, g0.getTransform().b) || 1
+      if (x1 > x0 && y1 > y0) {
+        const cw = Math.ceil((x1 - x0) * k), ch = Math.ceil((y1 - y0) * k)
+        if (glazeCv.width < cw || glazeCv.height < ch) { glazeCv.width = Math.max(glazeCv.width, cw + 32); glazeCv.height = Math.max(glazeCv.height, ch + 32) }
+        g = glazeCv.getContext('2d')!
+        g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'
+        g.clearRect(0, 0, cw + 2, ch + 2)
+        g.setTransform(k, 0, 0, k, -x0 * k, -y0 * k)
+        aside = [x0, y0, cw, ch, k]
+      }
+    }
+    if (crown && layer === 0) {
+      drawBody(g, crown, ox, oy, S)
+      const f = crown.fill
+      for (let i = 0; i < f.length; i += 6) {
+        const fam = f[i + 3], atlas = atlases[fam] ?? (atlases[fam] = SP.leaves(fam, form, tint)), d = f[i + 2] * S * span
+        g.drawImage(atlas, f[i + 5] * C, f[i + 4] * C, C, C, ox + f[i] * S - d / 2, oy - f[i + 1] * S - d / 2, d, d)
+      }
+    }
+  }
+  for (const l of m.order) {
+    if (l.t > to || l.t <= from) continue
+    if (!shown(l)) continue
     const shade = l.sl + (l.sr - l.sl) * sunR
     const row = Math.min(SP.SHADES - 1, Math.floor(shade * SP.SHADES))
     if ((l.d < -0.3 ? 0 : row <= 1 ? 1 : 2) !== layer) continue
@@ -1108,7 +1164,10 @@ function drawLeaves(g: CanvasRenderingContext2D, m: TreeModel, t: number, st: nu
     const age = t - l.t
     const pop = Math.min(1, age / popDur)
     const k = pop < 1 ? 1 + 2.7 * Math.pow(pop - 1, 3) + 1.7 * Math.pow(pop - 1, 2) : 1 // ease out, with a little overshoot
-    const rr = l.r * leafK * Math.max(0, k)
+    // (a clump out on its own past the crown's outline is a little smaller, and so, less, is one on
+    // a corner of it: the outline reads as the crown's, rounded, not as stray sprays sticking out)
+    const [deep, lit] = crown ? crownAt(crown, l.x, l.y) : [1, 0.5]
+    const rr = radius(l) * leafK * Math.max(0, k) * (0.76 + 0.24 * smooth((deep - 0.08) / 0.34))
     if (rr < 0.6) continue
     const flutter = fl * Math.sin(time * 2.3 + l.h1 * 40) * l.y
     const px = X(l.x + flutter, l.y), py = Y(l.y)
@@ -1119,21 +1178,31 @@ function drawLeaves(g: CanvasRenderingContext2D, m: TreeModel, t: number, st: nu
       if ((px - h < box.x0 && !(o & 1)) || (py - h < box.y0 && !(o & 2)) || (px + h > box.x1 && !(o & 4)) || (py + h > box.y1 && !(o & 8))) box.over = true
     }
     if (px + h < box.x0 || px - h > box.x1 || py + h < box.y0 || py - h > box.y1) continue
-    // fresh growth is lime, it darkens as it matures, and turns in autumn
-    let fam = style.greens[Math.floor(l.h1 * style.greens.length)]
-    if (age < 9 && style.kind !== 'evergreen') fam = age < 4 ? FAM.lime : (l.h1 < 0.5 ? FAM.lime : fam)
-    const tfam = turnFam(m, turn, l.by, l.h1, l.h2)
-    if (tfam >= 0) fam = tfam
+    const fam = famOf(l)
     const atlas = atlases[fam] ?? (atlases[fam] = SP.leaves(fam, form, tint))
     // (the darkest shade is for the solid clumps of a needle or weeping crown: a broad crown's shaded
     // side is the same leaves a step darker, not maroon cut-outs against the sky)
     // (and in the last of the autumn, what is left of a crown catches the low light: not dark rust)
-    const rowP = form === 'broad' ? Math.max(1, row) + (fall > 0.5 && row === 1 && l.h2 < 0.6 ? 1 : 0) : row
+    let rowP = form === 'broad' ? Math.max(1, row) + (fall > 0.5 && row === 1 && l.h2 < 0.6 ? 1 : 0) : row
+    // (and the crown's own light is over all of it: each lobe lit on the sun's side and deep under
+    // and inside, so the clumps read as one mass in one light, not each lit on its own)
+    // (at its edge the crown is thin and the sky's light comes through: never the darkest there)
+    if (crown) rowP = Math.max(deep < 0.4 ? 2 : 1, Math.min(SP.SHADES - 1, Math.round(rowP * (1 - CROWN_LIGHT) + (0.9 + lit * 4) * CROWN_LIGHT + (l.h2 - 0.5) * 0.9)))
     g.drawImage(atlas, l.v * C, rowP * C, C, C, px - h, py - h, d, d)
     if (caps && row >= 2) { g.globalAlpha = snow; g.drawImage(caps, l.v * C, 0, C, C, px - h, py - h, d, d); g.globalAlpha = 1 }
     if (!still && age < spark && l.h1 < 0.3) sparkle(g, px, py - rr, (1 - age / spark) * 0.9, rr * 0.8)
   }
+  if (aside && crown) {
+    const [x0, y0, cw, ch, k] = aside
+    drawBody(g, crown, ox, oy, S, true)
+    g0.drawImage(glazeCv!, 0, 0, cw, ch, x0, y0, cw / k, ch / k)
+  }
 }
+/** Where a layer of the crown is painted before its light is glazed over it (drawLeaves). */
+const glazeCv: HTMLCanvasElement | null = typeof document === 'undefined' ? null : document.createElement('canvas')
+
+/** How much the crown's light (crown.ts) decides a clump's shade, over its own. */
+const CROWN_LIGHT = 0.6
 
 /** A single pointed leaf. */
 function babyLeaf(g: CanvasRenderingContext2D, x: number, y: number, r: number, a: number, fill: string) {
