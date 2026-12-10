@@ -193,7 +193,13 @@ export function placeCritters(m: TreeModel, data: YearData): Critter[] {
     // under the limb that's growing on the day of the first one (or a third of the way through the year)
     const firstAi = data.repo?.msgs.filter((c) => c.ai).map((c) => c.date).sort()[0] ?? data.sim.firstAi
     const s = seat(clampT(firstAi ? dayOfYear(firstAi.slice(0, 10)) : m.start + span * 0.35), 0.45)!
-    add({ kind: 'hive', bx: s.x, by: s.y - 0.012, limb: s.limb, ab: s.ab, ai: s.ai, slope: s.slope, t: clampT(s.t), size: 1, n: 3 + Math.min(4, Math.round(Math.log10(1 + T.aiCommits))), kicker: `${Math.round((100 * T.aiCommits) / Math.max(1, T.commits))}% of commits`, title: `${fmtNum(T.aiCommits)} commits made with AI agents: the hive` })
+    add({ kind: 'hive', bx: s.x, by: s.y - 0.012, limb: s.limb, ab: s.ab, ai: s.ai, slope: s.slope, t: clampT(s.t), size: 1, n: 3 + Math.min(4, Math.round(Math.log10(1 + T.aiCommits))), ...(() => {
+      // (a big repo is only sampled: the share is of the commits read, as the highlight says, never of them all)
+      const r = data.repo, of = r && r.sampleSize < T.commits ? r.sampleSize : T.commits, n = r ? r.ai : T.aiCommits
+      return of < T.commits
+        ? { kicker: `${Math.round((100 * n) / Math.max(1, of))}% of the commits read`, title: `${fmtNum(n)} of ${fmtNum(of)} read have an AI author or co-author: the hive` }
+        : { kicker: `${Math.round((100 * n) / Math.max(1, of))}% of commits`, title: `${fmtNum(n)} commits made with AI agents: the hive` }
+    })() })
   }
 
   // a swing on the lowest limb for the longest rest

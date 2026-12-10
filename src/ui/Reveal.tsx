@@ -66,7 +66,7 @@ export function Reveal() {
   return (
     <>
     {/* (outside the card's tilting stage, so it stays in the corner of the screen) */}
-    <button className="pill dark back" onClick={back} aria-label="Back to the tree">
+    <button className={`pill dark back ${leaving ? 'leaving' : ''}`} onClick={back} aria-label="Back to the tree">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M14.5 5.5 8 12l6.5 6.5" /></svg><span>Back to the tree</span>
     </button>
     <div className={`reveal ${leaving ? 'leaving' : ''}`}>
