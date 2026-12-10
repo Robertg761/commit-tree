@@ -16,17 +16,19 @@ const HS = 3, HR = 38 * HS, HC = 84 * HS
 /** A spray's own length, base to tip, in its cell (conifer.ts sprayOf: about 1.52 R). */
 const CHORD = 1.52 * HR
 const bases = new Map<string, HTMLCanvasElement>()
-/** Light rows 1..4 of the crown's atlas (no shade-inside row), four variants; or the snow on them. */
+/** Light rows 1..4 of the crown's atlas (no shade-inside row), its two unmirrored variants (0 and
+ *  2, in columns 0 and 1: a stamp mirrors itself); or the snow on them. */
 function atlas(fam: number, snow: boolean) {
   const key = snow ? 'snow' : String(fam)
   let c = bases.get(key)
   if (c) return c
   c = document.createElement('canvas')
-  c.width = HC * 4; c.height = HC * (snow ? 1 : SP.SHADES - 1)
+  c.width = HC * 2; c.height = HC * (snow ? 1 : SP.SHADES - 1)
   const g = c.getContext('2d')!
-  for (let v = 0; v < 4; v++) {
-    if (snow) paintBoughSnow(g, v * HC + HC / 2, HC / 2, v, HR, HC)
-    else for (let s = 1; s < SP.SHADES; s++) paintBough(g, v * HC + HC / 2, (s - 1) * HC + HC / 2, fam, s, SP.SHADES, v, HR, HC, FAM.deep, 1.9)
+  for (let col = 0; col < 2; col++) {
+    const v = col * 2
+    if (snow) paintBoughSnow(g, col * HC + HC / 2, HC / 2, v, HR, HC)
+    else for (let s = 1; s < SP.SHADES; s++) paintBough(g, col * HC + HC / 2, (s - 1) * HC + HC / 2, fam, s, SP.SHADES, v, HR, HC, FAM.deep, 1.9)
   }
   bases.set(key, c)
   return c
@@ -63,7 +65,7 @@ export function drawNearBoughs(g: CanvasRenderingContext2D, c: SprayCtx, want: (
   const piece = c.leaf * 2.6
   const pad = c.leaf * 3
   const sway = c.still ? 0 : 0.035 * Math.min(1.5, c.gust)
-  /** Stamp spray `v` of family `fam`, row `row`, centred at (cx, cy), `len` long, at angle `ang` (in its own frame, mirrored by `flip`). */
+  /** Stamp spray column `v` (0 or 1) of family `fam`, row `row`, centred at (cx, cy), `len` long, at angle `ang` (in its own frame, mirrored by `flip`). */
   const stamp = (fam: number, cx: number, cy: number, len: number, ang: number, flip: number, row: number, v: number) => {
     const sp = sprites[fam] ?? (sprites[fam] = SP.tinted(atlas(fam, false), `nb|${fam}`, c.tint))
     const sc = len / CHORD, co = Math.cos(ang) * sc, si = Math.sin(ang) * sc
@@ -108,7 +110,7 @@ export function drawNearBoughs(g: CanvasRenderingContext2D, c: SprayCtx, want: (
           if (cx + len < bx0 || cx - len > bx1 || cy + len < by0 || cy - len > by1) continue
           const sun = sd > 0 ? c.sunR * 2 - 1 : 1 - c.sunR * 2
           const row = Math.min(SP.SHADES - 2, Math.floor(clamp01(0.22 + 0.18 * sun + 0.3 * (1 - up) + 0.2 * h) * (SP.SHADES - 1)))
-          stamp(greens[Math.floor(hash(q * 1.3 + sd * 0.7) * greens.length)], cx, cy, len, ang, sd, row, h < 0.5 ? 0 : 2)
+          stamp(greens[Math.floor(hash(q * 1.3 + sd * 0.7) * greens.length)], cx, cy, len, ang, sd, row, h < 0.5 ? 0 : 1)
         }
       }
       acc -= seg
@@ -152,7 +154,7 @@ export function drawNearBoughs(g: CanvasRenderingContext2D, c: SprayCtx, want: (
       const sun = flip > 0 ? c.sunR * 2 - 1 : 1 - c.sunR * 2
       const lit = clamp01(0.38 + 0.32 * b.z + 0.16 * sun + 0.22 * um + (hash(bi * 3.1 + j) - 0.5) * 0.2)
       const row = Math.min(SP.SHADES - 2, Math.floor(lit * (SP.SHADES - 1)))
-      const v = (hash(bi * 5.7 + j * 1.9) < 0.5 ? 0 : 2)
+      const v = hash(bi * 5.7 + j * 1.9) < 0.5 ? 0 : 1
       stamp(fam, cx, cy, len * (0.45 + 0.55 * g2), ang, flip, row, v)
     }
   }
