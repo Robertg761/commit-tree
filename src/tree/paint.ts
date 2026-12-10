@@ -5,6 +5,7 @@ import type { Leaf, TreeModel } from './model'
 import { FAM } from './model'
 import * as SP from './sprites'
 import { arrive, arriving } from './clock'
+import { nearFans, perched } from './room'
 
 /** What the close view needs to know of the camera (camera.ts nearSpec). */
 export interface NearSpec {
@@ -363,9 +364,8 @@ export function drawDeep(g: CanvasRenderingContext2D, m: TreeModel, _t: number, 
   const form: SP.Form = style.kind === 'evergreen' ? 'needle' : style.kind === 'willow' ? 'weep' : 'broad'
   const turn = turnOf(m, st)
   const C = SP.cell(), span = SP.CELL / SP.CLUMP_R
-  // (darker than the leaves in front, as shade is; less so once they turn: the dusk's violet over
-  // red and orange leaves is a bruise, not depth)
-  const deep: SP.Tint = { dim: Math.min(0.8, tint.dim + 0.3 - 0.14 * Math.min(1, turn * 1.4)), snow: tint.snow }
+  // (darker than the leaves in front, as shade is)
+  const deep: SP.Tint = { dim: Math.min(0.8, tint.dim + 0.3 - 0.08 * Math.min(1, turn * 1.4)), snow: tint.snow }
   const atlases: (SP.Sprite | undefined)[] = []
   const fall = fallOf(m, st)
   for (const l of m.order) {
@@ -485,7 +485,11 @@ function nearSprite(fam: number, form: SP.Form, tint: SP.Tint) {
 }
 
 /** Leaves close to the eye, at the edges of the picture. They pass faster than the tree does, so the climb is felt. */
+/** How far each near fan is thinned for a bird under it (by its number), and when that was last eased. */
+const fanA = new Map<number, number>()
+let fanAt = -1
 export function drawNear(g: CanvasRenderingContext2D, c: SprayCtx) {
+  nearFans.length = 0
   if (c.alpha < 0.05) return
   const { W, H, m } = c, style = m.style
   const form: SP.Form = style.kind === 'evergreen' ? 'needle' : style.kind === 'willow' ? 'weep' : 'broad'
@@ -519,12 +523,25 @@ export function drawNear(g: CanvasRenderingContext2D, c: SprayCtx) {
     if (was !== fam) { let lo = turn - D, hi = turn; for (let j = 0; j < 6; j++) { const mid = (lo + hi) / 2; if (famAt(mid) === fam) hi = mid; else lo = mid } wasA = 1 - (turn - hi) / D }
     const sway = Math.sin(c.time * 0.7 + h) * 0.035 * (0.6 + c.gust)
     g.save()
-    g.translate(left ? -s * 0.3 : W + s * 0.3, y)
+    const ox = left ? -s * 0.3 : W + s * 0.3, th = (left ? 0 : Math.PI) + (hash(h + 5) - 0.5) * 0.9 + sway + 0.5
+    g.translate(ox, y)
     // the sprite's leaves reach up and to the right from its lower left corner
-    g.rotate((left ? 0 : Math.PI) + (hash(h + 5) - 0.5) * 0.9 + sway + (left ? 0.5 : 0.5))
+    g.rotate(th)
+    // (where the thick of it is, for what perches in the tree: room.ts)
+    const fx = ox + (Math.cos(th) + Math.sin(th)) * s * 0.35, fy = y + (Math.sin(th) - Math.cos(th)) * s * 0.35, fr = s * 0.38
+    if (A0 > 0.2) nearFans.push({ x: fx, y: fy, r: fr })
+    // (where a bird perches under it, it thins, as leaves nearer the eye part: a robin seen through a
+    // blur of leaf is a ghost of itself)
+    const want = perched.some((p) => (p.x - fx) ** 2 + (p.y - fy) ** 2 < (fr + p.r) ** 2) ? 0.28 : 1
+    const was0 = fanA.get(k) ?? want, step = c.time >= fanAt && c.time - fanAt < 0.25 ? (c.time - fanAt) * 2.2 : 1
+    const fa = was0 + Math.max(-step, Math.min(step, want - was0))
+    fanA.set(k, fa)
+    g.globalAlpha = A0 * fa
     g.drawImage(sp, -s * 0.1, -s * 0.9, s, s)
-    if (wasA > 0.01) { g.globalAlpha = A0 * Math.min(1, wasA); g.drawImage(nearSprite(was, form, c.tint), -s * 0.1, -s * 0.9, s, s); g.globalAlpha = A0 }
+    if (wasA > 0.01) { g.globalAlpha = A0 * fa * Math.min(1, wasA); g.drawImage(nearSprite(was, form, c.tint), -s * 0.1, -s * 0.9, s, s) }
+    g.globalAlpha = A0
     g.restore()
   }
+  fanAt = c.time
   g.globalAlpha = 1
 }

@@ -19,6 +19,10 @@ export interface Spot {
   /** birds: they can fly off and come back elsewhere, so where one would clash with something that
    *  can't, the bird gives way; and between two birds, the one already perched keeps its place */
   fly?: boolean
+  /** a bird on its way off: not in the picture any more, but nothing new grows in where it is yet */
+  away?: boolean
+  /** not where it can be up close this frame (nothing to sit on): it steps out, as at the screen's edge */
+  out?: boolean
 }
 
 /**
@@ -30,6 +34,12 @@ export interface Spot {
 export interface Frame { W: number; H: number; side: number; foot: number; big: number; small: number }
 /** A box on screen (CSS px). */
 export interface Box { x0: number; y0: number; x1: number; y1: number }
+
+/** The blurred leaves nearest the eye at the screen's sides, as last drawn (paint.ts drawNear): circles on screen.
+ * What perches in the tree is not put under them, where it would be a ghost of itself. */
+export const nearFans: { x: number; y: number; r: number }[] = []
+/** The birds in the picture as of the last frame settled (CSS px, their middle and radius): the nearest leaves thin where one is under them. */
+export const perched: { x: number; y: number; r: number }[] = []
 
 const alpha = new WeakMap<object, number>()
 /** when each last changed its mind (in or out), so that nothing flickers: it stays a while either way */
@@ -88,13 +98,16 @@ export function settle(spots: Spot[], time: number, still: boolean, frame?: Fram
   const jump = still || !(time >= last)
   const dt = jump ? Infinity : Math.min(0.25, time - last)
   last = time
-  out.clear(); placed.clear()
+  out.clear(); placed.clear(); perched.length = 0
   const rankOf = (s: Spot) => (pins.has(s.key) ? 99 : s.rank)
   const settled = (s: Spot) => ((alpha.get(s.key) ?? 0) > 0.5 ? 1 : 0)
   // (a bird gives way to what can't fly off and is already there; one that has just landed, or is
   // landing, has its place for a few seconds against what arrives after it: a nest or a hive turning
   // up doesn't send it off the moment it lands, and it doesn't send them off either)
   const cls = (s: Spot) => !s.fly ? (wasIn.get(s.key) ? 0 : 2) : settled(s) && wasIn.get(s.key) && time - (since.get(s.key) ?? -Infinity) < LANDED ? 1 : 3
+  // (the birds on their way off only hold their places, below)
+  const gone: Spot[] = []
+  for (let i = spots.length - 1; i >= 0; i--) if (spots[i].away) { gone.push(spots[i]); spots.splice(i, 1) }
   spots.sort((a, b) => rankOf(b) - rankOf(a) || cls(a) - cls(b) || (a.fly && b.fly ? settled(b) - settled(a) : 0) || b.t - a.t)
   const kept: Spot[] = []
   let big = 0, small = 0, keeps = 0
@@ -123,7 +136,7 @@ export function settle(spots: Spot[], time: number, still: boolean, frame?: Fram
       // line, one that is out comes back only once it is clear by a tenth; the other way round, one
       // swaying on the line went out and came back every second and a half)
       const m = k < 1 ? 0.8 : 1.1, off = (x: number, y: number, r: number) => x - r * m < frame.side || x + r * m > frame.W - frame.side || y + r * m > frame.H - frame.foot
-      hide = edge = off(s.x, s.y, s.r) || (!!s.r2 && off(s.x2!, s.y2!, s.r2))
+      hide = edge = !!s.out || off(s.x, s.y, s.r) || (!!s.r2 && off(s.x2!, s.y2!, s.r2))
       // and clear of the words the story is showing
       if (!hide && keep) hide = inBox(s.x, s.y, s.r * m, keep) || (!!s.r2 && inBox(s.x2!, s.y2!, s.r2 * m, keep))
       // (the golden fruit is never one too many; the rest take their turn, the most important and newest first)
@@ -141,8 +154,12 @@ export function settle(spots: Spot[], time: number, still: boolean, frame?: Fram
     if (was !== undefined && !jump && !pinnedNow && !forPin && !(edge && was) && hide === was && time - (since.get(s.key) ?? -Infinity) < DWELL) hide = !was
     if (was === undefined || hide === was) { wasIn.set(s.key, !hide); since.set(s.key, time) }
     if (!hide) { if (s.rank >= 2.5) big++; else if (s.rank >= 2) small++; else if (!s.soft) keeps++ }
-    if (hide) out.add(s.key); else { kept.push(s); placed.set(s.key, { x: s.x, y: s.y, r: s.r }) }
-    const want = hide ? 0 : 1
+    if (hide) out.add(s.key); else { kept.push(s); placed.set(s.key, { x: s.x, y: s.y, r: s.r }); if (s.fly) perched.push({ x: s.x, y: s.y, r: s.r }) }
+    let want = hide ? 0 : 1
+    // (one coming into the picture waits while a bird is still where it is going: in, or on its way off; an
+    // owl or the fruit swelling up over a robin as it leaves is two things in one place)
+    if (want && !s.fly && !pinnedNow && (a0 ?? 0) < 1 && dt !== Infinity &&
+      (gone.some((o) => clash(o, s, 1)) || spots.some((o) => o.fly && o !== s && (alpha.get(o.key) ?? 0) > 0.02 && clash(o, s, 1)))) want = a0 ?? 0
     alpha.set(s.key, a0 === undefined || dt === Infinity ? want : a0 + Math.max(-dt * 3, Math.min(dt * 3, want - a0)))
   }
 }
