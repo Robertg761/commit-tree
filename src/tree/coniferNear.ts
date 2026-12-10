@@ -117,7 +117,12 @@ export function drawNearBoughs(g: CanvasRenderingContext2D, c: SprayCtx, want: (
       acc -= seg
     }
   }
-  for (const bi of boughsOf(m)) {
+  // which pass this is: the twigs in front of the wood, or those behind it (paint.ts drawSprays's
+  // `want`, asked about a twig on a week's bough well clear of the trunk)
+  const list = boughsOf(m), k2 = list.find((i) => bs[i].kind === 2) ?? 0
+  probe.d = 1; probe.ab = k2; probe.ai = 1; probe.x = 1e4; probe.y = 0.5
+  const frontPass = k2 > 0 && want(probe)
+  for (const bi of list) {
     const b = bs[bi]
     if (b.ts[0] > to) continue
     const n = b.xs.length, lb = m.limbs[b.limb], q = c.lam[b.limb]
@@ -146,8 +151,12 @@ export function drawNearBoughs(g: CanvasRenderingContext2D, c: SprayCtx, want: (
       const len = Math.max(Math.hypot(bx - ax, by - ay) * 1.38, c.leaf * 1.5)
       if (cx + len < bx0 || cx - len > bx1 || cy + len < by0 || cy - len > by1) continue
       // the test for in front of the trunk or behind it, as for a twig there
-      probe.d = b.z; probe.ab = bi; probe.ai = Math.round(fm); probe.x = lb.ax + (b.xs[im] - lb.ax) * q; probe.y = lb.ay + (b.ys[im] - lb.ay) * q
-      if (!want(probe)) continue
+      // (a bough's needles hide its own wood: any piece of it not behind the trunk, or hanging across
+      // it, is painted with the twigs in front of the wood; a bough's bare wood standing out of its
+      // needles is a horn)
+      probe.d = 1; probe.ab = k2; probe.ai = Math.round(fm); probe.x = lb.ax + (b.xs[im] - lb.ax) * q; probe.y = lb.ay + (b.ys[im] - lb.ay) * q
+      const clear = frontPass ? want(probe) : !want(probe)
+      if ((b.z > -0.25 && clear) !== frontPass) continue
       const dx = (bx - ax) * flip, dy = by - ay
       let ang = Math.hypot(dx, dy) > 2 ? Math.atan2(dy, dx) - 0.2 : 0.15
       ang = Math.max(-0.55, Math.min(0.85, ang)) + sway * Math.sin(c.time * 1.7 + bi * 1.3 + j * 2.1)
