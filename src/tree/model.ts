@@ -13,6 +13,7 @@ import { MONTHS, fmtDate, fmtHour, fmtNum } from '../data'
 import { addDays, dayOfYear, runsAndGaps } from '../sim'
 import { placeCritters, type Critter } from './critters'
 import { SEASONS, seasonOf } from './weather'
+import { drape } from './willowShape'
 
 export type Species = 'cherry' | 'oak' | 'willow' | 'evergreen' | 'sapling'
 
@@ -125,7 +126,7 @@ function styleFor(noun: string): Style {
   const base = { cx: 0, greens: [FAM.green, FAM.deep, FAM.green, FAM.olive], autumn: [FAM.gold, FAM.orange, FAM.red, FAM.orange] }
   switch (noun) {
     case 'Cherry': return { ...base, kind: 'cherry', zA: 0.25, zB: 0.5, cy: 0.66, rx: 0.52, ry: 0.31, trunkR: 0.05, shoot: 0.2, droop: 0, gnarl: 0.05, autumn: [FAM.orange, FAM.gold, FAM.red, FAM.orange, FAM.crimson] }
-    case 'Willow': return { ...base, kind: 'willow', zA: 0.27, zB: 0.48, cy: 0.66, rx: 0.48, ry: 0.32, trunkR: 0.054, shoot: 0.24, droop: 1, gnarl: 0.06, greens: [FAM.lime, FAM.green, FAM.olive, FAM.lime], autumn: [FAM.gold, FAM.olive, FAM.gold, FAM.orange] }
+    case 'Willow': return { ...base, kind: 'willow', zA: 0.22, zB: 0.38, cy: 0.6, rx: 0.56, ry: 0.32, trunkR: 0.066, shoot: 0.26, droop: 1, gnarl: 0.07, greens: [FAM.lime, FAM.green, FAM.lime, FAM.green], autumn: [FAM.gold, FAM.butter, FAM.gold, FAM.gold] }
     case 'Evergreen': return { ...base, kind: 'evergreen', zA: 0.13, zB: 0.66, cy: 0.56, rx: 0.32, ry: 0.46, trunkR: 0.044, shoot: 0.15, droop: 0.35, gnarl: 0.02, greens: [FAM.pine, FAM.deep, FAM.pine, FAM.pine], autumn: [] }
     case 'Sapling': return { ...base, kind: 'sapling', zA: 0.3, zB: 0.5, cy: 0.68, rx: 0.38, ry: 0.3, trunkR: 0.036, shoot: 0.18, droop: 0, gnarl: 0.04, greens: [FAM.lime, FAM.green, FAM.lime, FAM.green] }
     default: return { ...base, kind: 'oak', zA: 0.24, zB: 0.47, cy: 0.63, rx: 0.54, ry: 0.35, trunkR: 0.06, shoot: 0.22, droop: 0, gnarl: 0.08, autumn: [FAM.gold, FAM.orange, FAM.gold, FAM.red] }
@@ -145,6 +146,8 @@ const LOOKS: Record<string, Pick<Style, 'turns' | 'bark' | 'leaf'> & { rx?: numb
   // russet and bronze, a massive spreading crown on grey bark
   'Thunder Oak': { turns: [FAM.orange, FAM.russet, FAM.russet], bark: { body: [100, 92, 84], light: [172, 160, 142], shadow: [42, 36, 36] }, rx: 1.06, cy: -0.02 },
   Oak: { turns: [FAM.gold, FAM.orange, FAM.russet] },
+  // lemon to gold, falling in curtains; furrowed grey-brown bark
+  Willow: { turns: [FAM.butter, FAM.gold, FAM.gold], bark: { body: [104, 90, 76], light: [176, 160, 136], shadow: [44, 36, 38] } },
 }
 
 /** Sample a cubic Bezier into n points. */
@@ -330,7 +333,7 @@ export function buildTree(data: YearData): TreeModel {
 
   // the trunk: it climbs through the year and on up into the crown as its leader; each limb leaves
   // it at the height it had reached when that limb's stretch of the year began
-  const zEnd = live.length > 1 ? st.cy + st.ry * 0.95 : st.zA
+  const zEnd = live.length > 1 ? (st.kind === 'willow' ? st.zB : st.cy + st.ry * 0.95) : st.zA
   // The limbs go on leaving the trunk nearly to its top (the highest are short, as on a real tree:
   // the trunk gives itself away into its limbs, it doesn't end in a bare pole). Above the last one
   // there is only the leading shoot. While the tree is still climbing that shoot runs far ahead of
@@ -439,14 +442,19 @@ export function buildTree(data: YearData): TreeModel {
     // crown rises to a rounded top over the leader instead of ending in a flat shelf)
     const sx = Math.sin(phi) * px
     const T: [number, number] = [st.cx + st.rx * sx * reach, st.cy + st.ry * Math.sqrt(Math.max(0, 1 - sx * sx)) * reach * (1 - 0.12 * Math.abs(z3))]
+    // (a willow's dome is round: the early limbs end low on its shoulders, the last near its crown)
+    // (and its shoulders are round: a limb that reaches far out ends lower)
+    if (st.kind === 'willow' && !solo) T[1] = st.cy + st.ry * Math.min(Math.cos(phi), Math.sqrt(Math.max(0, 1 - (sx * reach) ** 2))) * (0.86 + 0.14 * Math.min(1, reach))
     if (st.kind === 'evergreen') T[1] = Math.max(A[1] + 0.02, A[1] + (T[1] - A[1]) * 0.35)
     if (T[1] < A[1] + 0.03) T[1] = A[1] + 0.03
     const D = Math.hypot(T[0] - A[0], T[1] - A[1])
     // they sweep out of the trunk at a wide angle (wider low down), then curve up toward the crown's edge
-    const a0 = solo ? s * 0.4 : s * lerp(1.22, 0.86, frac) * Math.max(0.72, Math.abs(px)) * (st.kind === 'evergreen' ? 1.1 : 1)
+    const willow = st.kind === 'willow'
+    const a0 = solo ? s * 0.4 : s * lerp(1.22, 0.86, frac) * Math.max(0.72, Math.abs(px)) * (st.kind === 'evergreen' ? 1.1 : willow ? 0.5 : 1)
     const d0 = rot(up[0], up[1], -a0)
     const out = norm(T[0] - st.cx, T[1] - st.cy * 0.8)
-    const d1 = norm(out[0] * 0.45 + up[0] * 0.55, out[1] * 0.45 + up[1] * 0.55)
+    // (a willow's go up steeply and arch over at the top, a fountain: they reach their end heading out and down)
+    const d1 = willow ? norm(T[0] >= A[0] ? 1 : -1, -0.3) : norm(out[0] * 0.45 + up[0] * 0.55, out[1] * 0.45 + up[1] * 0.55)
     const NL = 18
     const { xs, ys } = bezier(A, [A[0] + d0[0] * D * 0.5, A[1] + d0[1] * D * 0.5], [T[0] - d1[0] * D * 0.34, T[1] - d1[1] * D * 0.34], T, NL)
     // a little wander, so no limb is a clean curve
@@ -497,7 +505,9 @@ export function buildTree(data: YearData): TreeModel {
       if (st.droop > 0.6) {
         // a willow's branches arch up and out, then fall
         const E: [number, number] = [B[0] + dx * len * 0.9, B[1] + dy * len * 0.2 - len * 0.55]
-        ;({ xs: bx, ys: by } = bezier(B, [B[0] + dx * len * 0.35, B[1] + Math.max(0.2, dy) * len * 0.5], [B[0] + dx * len * 0.85, B[1] + len * 0.12], E, K))
+        // (a willow's own arch is flatter: what rises above its curtains is the limb's, not every shoot's)
+        const lift = st.kind === 'willow' ? 0.45 : 1
+        ;({ xs: bx, ys: by } = bezier(B, [B[0] + dx * len * 0.35, B[1] + Math.max(0.2, dy) * len * 0.5 * lift], [B[0] + dx * len * 0.85, B[1] + len * 0.12 * lift], E, K))
       } else {
         const E: [number, number] = [B[0] + dx * len, B[1] + dy * len]
         // (it starts out along the limb and arcs away from it, lifting a little toward its end)
@@ -513,10 +523,10 @@ export function buildTree(data: YearData): TreeModel {
       const anchors: Anchor[] = []
       for (let k = 1; k < K; k++) anchors.push({ b: shootIdx, i: k })
       // the limb carries leaves too, near where this week's branch leaves it, which fills the crown's middle
-      for (let k = Math.max(3, a - 3); k <= Math.min(NL - 1, a + 1); k++) anchors.push({ b: limbIdx, i: k })
+      for (let k = Math.max(willow ? Math.round(NL * 0.45) : 3, a - 3); k <= Math.min(NL - 1, a + 1); k++) anchors.push({ b: limbIdx, i: k })
       if (j === m - 1) for (let k = NL - 3; k < NL; k++) anchors.push({ b: limbIdx, i: k })
       // the last stretch of the year also leafs out the top of the trunk
-      if (gi === live.length - 1 && !solo && j >= m - 2) for (let k = NT - 4; k < NT; k++) anchors.push({ b: 0, i: k })
+      if (gi === live.length - 1 && !solo && j >= m - 2 && !willow) for (let k = NT - 4; k < NT; k++) anchors.push({ b: 0, i: k })
       // twigs on busier weeks
       const nt = 1 + Math.round(rel * 2.2)
       let tside = rand() < 0.5 ? -1 : 1
@@ -553,14 +563,15 @@ export function buildTree(data: YearData): TreeModel {
       for (let i = 0; i < n; i++) {
         // some of every week's leaves grow on the leader, wherever its tip was that week
         const zl = zOf(u.t0 + u.grow) + leadAt(u.t0 + u.grow) * (0.3 + 0.62 * rand())
-        const onLeader = live.length > 1 && i % 6 === 5 && zl > st.cy - st.ry * 0.65
+        const onLeader = live.length > 1 && i % 6 === 5 && zl > st.cy - st.ry * 0.65 && !willow
         const an = onLeader ? { b: 0, i: Math.max(1, Math.min(NT - 1, Math.floor(Math.min(zEnd - 0.01, zl) / zTop * (NT - 1)))) } : anchors[Math.floor(rand() * anchors.length)]
         const ab = branches[an.b]
         // leaves on the leader near the top round off the crown
         const sp = onLeader ? spread * (an.i >= NT - 3 ? 1.5 : 1.3) : spread
         const ang = rand() * Math.PI * 2, d = Math.sqrt(rand()) * sp
         let lx = ab.xs[an.i] + Math.cos(ang) * d, ly = ab.ys[an.i] + Math.sin(ang) * d * 0.8 + sp * 0.25
-        if (st.droop > 0.6) ly -= rand() * spread * 1.6 // hanging curtains
+        // (a willow's strands hang from here: willow.ts paints them)
+        if (willow) { lx = ab.xs[an.i] + Math.cos(ang) * d * 0.6; ly = ab.ys[an.i] + Math.sin(ang) * d * 0.35 }
         // keep the crown's outline soft but never far past it
         const ex = (lx - st.cx) / (st.rx * 1.12), ey = (ly - st.cy) / (st.ry * 1.18)
         const e = Math.hypot(ex, ey)
@@ -576,6 +587,9 @@ export function buildTree(data: YearData): TreeModel {
       }
     })
   })
+
+  // (a willow's curtain hangs all round, in front of its trunk too: willow.ts)
+  if (st.kind === 'willow' && live.length > 1) drape(leaves, st, branches)
 
   // the crown's inner foliage: bigger, darker clumps deeper in the tree, so a crown reads as one
   // mass with depth instead of separate tufts with sky between them

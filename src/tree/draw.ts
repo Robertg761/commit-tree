@@ -12,6 +12,7 @@ import { settle, type Spot } from './room'
 import { barkLook, paintBark } from './bark'
 import { KEPT, KS, WR, WX, WY, keepWood, resetWood } from './wood'
 import { CLEAR, seasonMix, weatherAt, weatherNow } from './weather'
+import { drawWillow } from './willow'
 import { SPRAY, drawDapples, drawDeep, drawNear, drawShafts, drawSprays, drawTuft, fallOf, fallen, nearOf, poseFlowers, shedOf, turnFam, turnOf, type NearSpec, type SprayCtx } from './paint'
 
 export interface View { s: number; x0: number; gy: number }
@@ -404,7 +405,8 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       r = Math.min(r, b.parent === 0 ? TR[b.at] * (0.42 + 0.36 * smooth((trunk.ys[b.at] - zFork + 0.12) / 0.12)) : base[b.parent] * bs[b.parent].taper[b.at] * 0.45)
     }
     base[bi] = r
-    const isBack = b.z < -0.2
+    // (pulled back, a willow's shoots and twigs are inside its curtains: behind all of them)
+    const isBack = b.z < -0.2 || (b.kind >= 2 && farA > 0.5 && m.style.kind === 'willow')
     // how far it has grown
     // (up close a branch stops where the last thing drawn grows from it: past that it would be a bare stick;
     // and a week's branch with nothing drawn on it isn't drawn at all)
@@ -1030,6 +1032,8 @@ function layerFor(i: number, m: TreeModel, t: number, key: string, S: number, v:
     if (py - r < y0) y0 = py - r
     if (py + r > y1) y1 = py + r
   }
+  // (a willow's curtains hang from its leaves nearly to the ground: willow.ts)
+  if (m.style.kind === 'willow') y1 = Math.max(y1, Y(0))
   // close up, only what's on screen or near it
   const mx = wide ? 0.32 : MARGIN_X, mu = wide ? 0.32 : MARGIN_UP, md = wide ? 0.32 : MARGIN_DOWN
   const cx0 = -W * mx, cy0 = -H * mu, cx1 = W * (1 + mx), cy1 = H * (1 + md)
@@ -1198,6 +1202,8 @@ function drawLeaves(g0: CanvasRenderingContext2D, m: TreeModel, t: number, st: n
   let g = g0
   const style = m.style
   const form: SP.Form = style.kind === 'evergreen' ? 'needle' : style.kind === 'willow' ? 'weep' : 'broad'
+  // (a willow's far crown is curtains of hanging strands: willow.ts)
+  if (form === 'weep') { drawWillow(g0, m, t, st, leafK, X, Y, tint, sunR, time, quality, layer, from, to, box, popDur, still ? 0 : 0.0028 * Math.min(1, FLUTTER_REF / leafK)); return }
   const turn = turnOf(m, st)
   // C is a cell in the atlas (bigger at higher detail); a clump of radius rr is drawn rr * span wide
   const C = SP.cell(), span = SP.CELL / SP.CLUMP_R
