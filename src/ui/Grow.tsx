@@ -6,7 +6,8 @@ import { buildStory, type Scene } from '../story'
 import { buildRepoStory } from '../repo/story'
 import { buildTree, type TreeModel } from '../tree/model'
 import { drawTree, toPx, toTree, treeView, type DrawOpts, type View } from '../tree/draw'
-import { climbView, finaleView, leafPx, zoomBetween } from '../tree/camera'
+import { climbView, finaleView, leafPx, nearSpec, zoomBetween } from '../tree/camera'
+import { SPRAY } from '../tree/paint'
 import { hitCritter } from '../tree/critters'
 import { drawBack, drawFront, drawGround, palette, type SceneOpts } from '../tree/scene'
 import { Governor, Meter, clear, fitCanvas, grainTile } from '../tree/stage'
@@ -34,15 +35,18 @@ const SEASON = { winter: ['❄', 'Winter'], spring: ['🌱', 'Spring'], summer: 
 const VEIL: Record<WeatherKind, number> = { snow: 0.6, rain: 0.85, dry: 0.9, fog: 0.9 }
 
 /** What's under the pointer: a bird, flower, the fruit, or a leaf, and the real thing behind it. */
-function hitTest(m: TreeModel, t: number, x: number, y: number, year: number, pxPerUnit: number): Omit<Tip, 'x' | 'y'> | null {
+/** What is under the pointer, in tree space. `twig`: in the close view, the radius on screen of a twig of leaves (0 when pulled back). */
+function hitTest(m: TreeModel, t: number, x: number, y: number, year: number, pxPerUnit: number, twig = 0): Omit<Tip, 'x' | 'y'> | null {
+  // (close up, things are the size they are drawn: by the twig, not by the tree)
+  const R = twig / Math.max(1, pxPerUnit)
   const near = (px: number, py: number, r: number) => (px - x) ** 2 + (py - y) ** 2 < r * r
   const critter = hitCritter(m, t, x, y, pxPerUnit)
   if (critter) return critter
-  for (const b of m.birds) if (t >= b.t + 3 && near(b.x, b.y + 0.012, 0.035)) return { kicker: fmtDate(b.date), title: `${b.name} arrives` }
-  if (m.fruit && t >= m.fruit.t && near(m.fruit.x, m.fruit.y, 0.04)) return { kicker: fmtDate(m.fruit.date), title: `The golden day: ${fmtNum(m.fruit.n)} commits` }
-  for (const f of m.flowers) if (t >= f.t && near(f.x, f.y, 0.022)) return { kicker: fmtDate(f.date), title: `Released ${f.label}`, petal: f.s }
-  let best = -1, bd = 0.03 * 0.03
-  m.leaves.forEach((l, i) => { if (t >= l.t) { const d = (l.x - x) ** 2 + (l.y - y) ** 2; if (d < bd) { bd = d; best = i } } })
+  for (const b of m.birds) if (t >= b.t + 3 && near(b.x, b.y + (R ? R * 0.3 : 0.012), R ? R * 0.5 : 0.035)) return { kicker: fmtDate(b.date), title: `${b.name} arrives` }
+  if (m.fruit && t >= m.fruit.t && near(m.fruit.x, m.fruit.y, R ? R * 0.36 : 0.04)) return { kicker: fmtDate(m.fruit.date), title: `The golden day: ${fmtNum(m.fruit.n)} commits` }
+  for (const f of m.flowers) if (t >= f.t && near(f.x, f.y + R * 0.2, R ? R * 0.42 : 0.022)) return { kicker: fmtDate(f.date), title: `Released ${f.label}`, petal: f.s }
+  let best = -1, bd = R ? R * R * 0.9 : 0.03 * 0.03
+  m.leaves.forEach((l, i) => { if (t >= l.t && (!R || l.nk === 1)) { const d = (l.x - x) ** 2 + (l.y - y) ** 2; if (d < bd) { bd = d; best = i } } })
   if (best < 0) {
     const g = m.gaps.find((gp) => t >= gp.t0 && Math.abs(y - m.trunkAt(gp.t0)) < 0.04 && Math.abs(x) < 0.08)
     return g ? { kicker: `${fmtDate(dateOf(year, g.t0))} to ${fmtDate(dateOf(year, g.t1 - 1))}`, title: `${g.len} quiet days: ${WEATHER[kindOf(g.t0)].phrase}` } : null
@@ -83,7 +87,7 @@ export function Grow() {
   const fogbank = useRef<HTMLDivElement>(null)
   const barFill = useRef<HTMLElement>(null)
   const barSeed = useRef<HTMLElement>(null)
-  const st = useRef({ t: model.start, target: model.start, plant: 0, view: null as View | null, cam: null as View | null, camW: 0, camH: 0, tween: null as { from: View; at: number; dur: number } | null, lastDay: -1, endAt: 0, quietWas: 0, gust: 0, lastTarget: model.start, fx: new Fx(), shook: 0, finWas: false, v: 0 })
+  const st = useRef({ t: model.start, target: model.start, plant: 0, view: null as View | null, cam: null as View | null, camW: 0, camH: 0, tween: null as { from: View; at: number; dur: number } | null, lastDay: -1, endAt: 0, quietWas: 0, gust: 0, lastTarget: model.start, fx: new Fx(), shook: 0, finWas: false, v: 0, twig: 0 })
   const [ended, setEnded] = useState(false)
   const [t, setT] = useState(model.start)
   const [planted, setPlanted] = useState(false)
@@ -190,8 +194,10 @@ export function Grow() {
       const v = s.cam
       s.view = treeView(model, s.t, v)
       // petals, sparks and whatever falls past the camera are sized to go with the leaves on screen
-      const leaf = leafPx(model, s.t, v)
+      const near = nearSpec(model, W, H, wide)
+      const leaf = leafPx(model, s.t, v, near)
       s.fx.cr = leaf
+      s.twig = s.view.s > near.px(s.t) * 0.7 ? near.leaf * SPRAY : 0
       s.fx.step(dt)
       if (s.shook > 0) s.shook = Math.max(0, s.shook - dt * 1.2)
       const time = now / 1000
@@ -208,7 +214,7 @@ export function Grow() {
       // the tree, then the grass and weather in front of it, then the effects
       fitCanvas(c, g, W, H, gov.dpr)
       clear(g)
-      const opts: DrawOpts & { quality?: number } = { time, plant: s.plant, gust: Math.max(s.gust, s.shook), sceneT, background: false, quality: gov.quality }
+      const opts: DrawOpts & { quality?: number } = { time, plant: s.plant, gust: Math.max(s.gust, s.shook), sceneT, background: false, quality: gov.quality, near, deep: sg }
       drawTree(g, model, s.t, W, H, v, opts)
       meter.lap('tree')
       drawFront(g, scene)
@@ -239,7 +245,7 @@ export function Grow() {
     if (!v) return
     const r = canvas.current!.getBoundingClientRect()
     const [x, y] = toTree(v, e.clientX - r.left, e.clientY - r.top)
-    const h = hitTest(model, st.current.t, x, y, data.year, v.s)
+    const h = hitTest(model, st.current.t, x, y, data.year, v.s, st.current.twig)
     setTip(h ? { ...h, x: e.clientX - r.left, y: e.clientY - r.top } : null)
     // a tap on the tree shakes it, and a few leaves come loose
     if (e.type === 'pointerdown' && x > model.bounds.minX - 0.05 && x < model.bounds.maxX + 0.05 && y > 0 && y < model.bounds.maxY + 0.05) {

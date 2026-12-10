@@ -46,6 +46,10 @@ export interface Leaf {
   h1: number; h2: number; v: number
   /** Where it sits on the finished tree, and on which limb (x, y are where it is on the day last posed). */
   bx: number; by: number; limb: number
+  /** The wood it grows from: the branch and the point along it. */
+  ab: number; ai: number
+  /** In the close view (paint.ts): 1 drawn as a twig of single leaves, 2 part of the blurred deep of the crown, 0 not drawn. */
+  nk?: number
 }
 export interface Posed { x: number; y: number; bx: number; by: number; limb: number }
 export interface Flower extends Posed {
@@ -435,7 +439,7 @@ export function buildTree(data: YearData): TreeModel {
         leaves.push({
           x: lx, y: ly, r: clumpR * (0.8 + rand() * 0.45) * (0.9 + 0.25 * rel), a: rand() * Math.PI * 2,
           t: 0, hue: 98 + rand() * 30, light: 30 + rand() * 16, week: u.week,
-          sl: 0, sr: 0, d: Math.max(-1, Math.min(1, branches[an.b].z * 0.85 + (rand() - 0.5) * 0.5)), h1: rand(), h2: rand(), v: Math.floor(rand() * 4), bx: lx, by: ly, limb: branches[an.b].limb,
+          sl: 0, sr: 0, d: Math.max(-1, Math.min(1, branches[an.b].z * 0.85 + (rand() - 0.5) * 0.5)), h1: rand(), h2: rand(), v: Math.floor(rand() * 4), bx: lx, by: ly, limb: branches[an.b].limb, ab: an.b, ai: an.i,
         })
       }
     })
