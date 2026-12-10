@@ -6,7 +6,7 @@ import { FAM } from './model'
 import { drawBack, drawFront, drawGround, clamp01, hash, palette, mixc, rgb, sunDrawn, sunOf, type SceneOpts } from './scene'
 import * as SP from './sprites'
 import { critterSpots, drawCritters, prepCritters } from './critters'
-import { birdSpots, birdsHere, drawBirds, drawBirdsInAir, drawFlowers, drawFruit, flowerSpots, fruitSpot, setBlooms } from './life'
+import { birdSpots, birdsHere, drawBirds, drawBirdsInAir, drawFlowers, drawFruit, flowerFade, flowerSpots, fruitSpot, setBlooms } from './life'
 import { nearFans, settle, type Spot } from './room'
 import { barkLook, paintBark } from './bark'
 import { KEPT, KS, WR, WX, WY, keepWood, resetWood } from './wood'
@@ -833,7 +833,13 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     const haze = mixc(air, [52, 72, 86], fallK * 0.35).map((c) => Math.round(c / 8) * 8) as [number, number, number]
     // (always drawn: its cut edges are feathered, and a repaint fades in over the last picture)
     // (and while racing through the year it thins away: above)
-    const dA = deepA * deepVis * deepVis * (3 - 2 * deepVis)
+    // (how much of it there is eases over wall-clock time: setting off on a glide, the leaves counted shoot up
+    // with the days while the picture it has is still the last stop's, and that picture flashed in at three
+    // times its strength behind the sapling before it thinned away; it still goes quickly, pulling back)
+    const ddt = still || !(time > deepAt) || time - deepAt > 0.5 ? Infinity : time - deepAt
+    deepAE = ddt === Infinity ? deepA : deepAE + Math.max(-ddt * 6, Math.min(ddt * 0.8, deepA - deepAE))
+    deepAt = time
+    const dA = deepAE * deepVis * deepVis * (3 - 2 * deepVis)
     if (L && dA > 0.01) { dg.globalAlpha = dA; composite(dg, soften(L, rgb(haze), Math.round((0.2 + 0.04 * fallK) * 25) / 25, time, deepVis < 0.1), sway); dg.globalAlpha = 1 }
     // the sun shines through the blur of the crown: where it is behind it, a bloom of its light (not a
     // dark blot with rays round it)
@@ -873,9 +879,15 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   // A blossom is painted at the depth of the twig it grows on: with the twigs behind the thick
   // wood (0), or in front; and of those in front, every third opens under the front leaves (1),
   // so the crown has blossoms in it, not on it. Pulled back, they are all on top (2).
-  const hosts = sprays && nearA > 0.5 ? nearSet!.host : null
+  const hostsAll = sprays ? nearSet!.host : null, hosts = hostsAll && nearA > 0.5 ? hostsAll : null
   // (and one with no twig drawn to grow on is not painted up close: it would hang in the air)
   const bloomAt = hosts ? Uint8Array.from(hosts, (h, k) => (h < 0 ? 3 : !inFront(m.leaves[h]) ? 0 : k % 3 === 0 ? 1 : 2)) : null
+  // (pulling back, those come in with the far crown's leaves round them: switched on at once half way through
+  // the pull-back, a score of blossoms popped up across the crown in one frame)
+  const hostW = hostsAll ? 1 - smooth((nearA - 0.3) / 0.4) : 1, hdt = still || !(time > hostAt) || time - hostAt > 0.5 ? Infinity : time - hostAt
+  hostEase = hdt === Infinity ? hostW : hostEase + Math.max(-hdt * 2.5, Math.min(hdt * 2.5, hostW - hostEase))
+  hostAt = time
+  const hostA = hostEase
   const cr = clumpR(m) * lifeK
   // up close only the newest few blossoms are in bloom and the newest birds here (life.ts): the rest
   // have set, or flown on. Pulled back they are all there.
@@ -945,7 +957,8 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
 
   // the blossoms of releases and the golden fruit of the busiest day (life.ts), then whoever
   // lives here in front of them: no blossom opens across an owl's face
-  drawFlowers(g, m, t, X, Y, cr, still, tint, W, H, bloomAt ? (k) => bloomAt[k] === 2 : undefined)
+  drawFlowers(g, m, t, X, Y, cr, still, tint, W, H, bloomAt ? (k) => bloomAt[k] === 2 : hostsAll ? (k) => hostsAll[k] >= 0 : undefined)
+  if (hostsAll && hostA > 0.01) { flowerFade(hostA); drawFlowers(g, m, t, X, Y, cr, still, tint, W, H, (k) => hostsAll[k] < 0); flowerFade(1) }
   drawFruit(g, m, t, X, Y, cr, time, still, tint)
   drawCritters(g, m, t, X, Y, cr, time, still, tintC, 'front', air, lx < 0)
   drawBirds(g, m, t, X, Y, cr, time, still, tint, W, H, lx < 0, !!sprays)
@@ -1073,6 +1086,10 @@ const layers: (Layer | null)[] = [null, null, null, null, null]
 let frameNo = 0, lastFull = -99
 /** How fast the year went by at the last frames (days a second), and how much of the deep crown shows. */
 let dayRate = 0, rateT = 0, rateAt = -1, deepVis = 1
+/** How far the blossoms with no twig drawn up close have come in (eased over wall-clock time), and when. */
+let hostEase = 0, hostAt = NaN
+/** The deep crown's strength, eased (see drawTree), and when. */
+let deepAE = 0, deepAt = NaN
 
 /** A leaf takes a day and a half to open, less in a year of only a few days. */
 const popDurOf = (m: TreeModel) => Math.max(0.15, Math.min(1.5, (m.end - m.start) / 40))
