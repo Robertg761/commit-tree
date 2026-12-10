@@ -26,7 +26,7 @@ HSL[FAM.red] = [8, 70, 44]
 HSL[FAM.crimson] = [350, 56, 36]
 HSL[FAM.pine] = [152, 34, 23]
 HSL[FAM.butter] = [49, 86, 58]
-HSL[FAM.russet] = [19, 58, 40]
+HSL[FAM.russet] = [22, 54, 34]
 function hslRgb(h: number, s: number, l: number): [number, number, number] {
   s /= 100; l /= 100
   const k = (n: number) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l)

@@ -32,7 +32,7 @@ FAMS[FAM.red] = [8, 70, 44]
 FAMS[FAM.crimson] = [350, 56, 36]
 FAMS[FAM.pine] = [152, 34, 23]
 FAMS[FAM.butter] = [49, 86, 58]
-FAMS[FAM.russet] = [19, 58, 40]
+FAMS[FAM.russet] = [22, 54, 34]
 export const FAMILY_COUNT = FAMS.length
 
 /** Small seeded random, so every sprite of a variant has the same arrangement whatever its colour. */
@@ -97,7 +97,7 @@ const DOWN = Math.PI / 2
 // The warm families: a yellow darkened is olive, and greyed toward the violet shade it is khaki. In
 // shade they deepen toward amber and keep their colour; only the deepest rows take the violet.
 const WARM_FAM: boolean[] = []
-WARM_FAM[FAM.gold] = WARM_FAM[FAM.butter] = WARM_FAM[FAM.orange] = true
+WARM_FAM[FAM.gold] = WARM_FAM[FAM.butter] = WARM_FAM[FAM.orange] = WARM_FAM[FAM.russet] = true
 /** A family's colour in one shade row of a clump (k 0 the deepest, 1 the sunniest): its hue,
  *  saturation, a multiplier on its lightness, and how much of the violet shade its shadows take. */
 function toneOf(fam: number, k: number) {

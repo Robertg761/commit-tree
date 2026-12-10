@@ -116,6 +116,7 @@ function rng(seed: string) {
   return () => { h = Math.imul(h ^ (h >>> 16), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296 }
 }
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x))
+const smooth01 = (x: number) => { const u = clamp01(x); return u * u * (3 - 2 * u) }
 const lerp = (a: number, b: number, f: number) => a + (b - a) * f
 
 const BIRD_COLORS = ['#e8553e', '#3d7fd9', '#f2b632', '#8a4fd8', '#2fa37a', '#e27bb1', '#5b6b7a', '#ff8a3d']
@@ -139,7 +140,7 @@ function styleFor(noun: string): Style {
 // What makes each kind of tree look like itself when it's finished, over its shape (styleFor): the
 // colours it turns in autumn, its bark, and how its crown sits. Every repo's tree is a whole tree,
 // so these (and its own limbs) are what tell one from another at a glance.
-const LOOKS: Record<string, Pick<Style, 'turns' | 'bark' | 'leaf'> & { alt?: number[][]; rx?: number; ry?: number; cy?: number; zA?: number }> = {
+const LOOKS: Record<string, Pick<Style, 'turns' | 'bark' | 'leaf'> & { alt?: number[][]; rx?: number; ry?: number; cy?: number; zA?: number; trunk?: number }> = {
   // crimson and scarlet over reddish bark with a sheen, a broad rounded crown
   Cherry: { leaf: 'oval', turns: [FAM.orange, FAM.red, FAM.crimson], alt: [[FAM.gold, FAM.orange, FAM.red], [FAM.red, FAM.crimson, FAM.crimson]], bark: { body: [104, 62, 56], light: [184, 132, 116], shadow: [46, 26, 30] } },
   // butter yellow on white bark marked with black; slender, a narrow upright crown
@@ -147,9 +148,11 @@ const LOOKS: Record<string, Pick<Style, 'turns' | 'bark' | 'leaf'> & { alt?: num
   // clear gold, light and wide, on dark furrowed bark
   'Honey Locust': { leaf: 'fine', turns: [FAM.butter, FAM.gold, FAM.gold], alt: [[FAM.gold, FAM.orange, FAM.gold], [FAM.butter, FAM.butter, FAM.gold]], bark: { body: [86, 74, 70], light: [158, 142, 128], shadow: [36, 30, 32] }, rx: 1.08, ry: 0.9 },
   // russet and bronze, a massive spreading crown on grey bark
-  'Thunder Oak': { turns: [FAM.orange, FAM.russet, FAM.russet], alt: [[FAM.gold, FAM.orange, FAM.russet], [FAM.orange, FAM.red, FAM.russet]], bark: { body: [100, 92, 84], light: [172, 160, 142], shadow: [42, 36, 36] }, rx: 1.06, cy: -0.02 },
-  Oak: { turns: [FAM.gold, FAM.orange, FAM.russet], alt: [[FAM.orange, FAM.red, FAM.russet], [FAM.gold, FAM.gold, FAM.orange]] },
-  Sapling: { turns: [FAM.gold, FAM.orange, FAM.red], alt: [[FAM.gold, FAM.gold, FAM.orange], [FAM.orange, FAM.red, FAM.crimson]] },
+  'Thunder Oak': { turns: [FAM.orange, FAM.russet, FAM.russet], alt: [[FAM.gold, FAM.russet, FAM.russet], [FAM.russet, FAM.orange, FAM.russet]], bark: { body: [100, 92, 84], light: [172, 160, 142], shadow: [42, 36, 36] }, rx: 1.06, cy: -0.02 },
+  // (crimson and scarlet are the cherry's alone: an oak turns ochre and orange, a thunder oak bronze)
+  Oak: { turns: [FAM.gold, FAM.gold, FAM.orange], alt: [[FAM.gold, FAM.orange, FAM.gold], [FAM.gold, FAM.russet, FAM.orange]] },
+  // a young tree: slim, an upright egg of a crown, gold to orange
+  Sapling: { turns: [FAM.butter, FAM.gold, FAM.gold], alt: [[FAM.butter, FAM.butter, FAM.gold], [FAM.gold, FAM.orange, FAM.gold]], rx: 0.84, ry: 1.14, cy: 0.02, trunk: 0.82 },
   // lemon to gold, falling in curtains; furrowed grey-brown bark
   Willow: { turns: [FAM.butter, FAM.gold, FAM.gold], alt: [[FAM.gold, FAM.butter, FAM.gold]], bark: { body: [104, 90, 76], light: [176, 160, 136], shadow: [44, 36, 38] } },
 }
@@ -281,7 +284,7 @@ export function buildTree(data: YearData): TreeModel {
       if (st.kind !== 'evergreen') { st.rx *= 0.93 + 0.14 * vr(); st.ry *= 0.94 + 0.12 * vr() }
       if (look.bark) st.bark = look.bark
       if (look.leaf) st.leaf = look.leaf
-      st.rx *= look.rx ?? 1; st.ry *= look.ry ?? 1; st.cy += look.cy ?? 0; st.zA += look.zA ?? 0
+      st.rx *= look.rx ?? 1; st.ry *= look.ry ?? 1; st.trunkR *= look.trunk ?? 1; st.cy += look.cy ?? 0; st.zA += look.zA ?? 0
     }
   }
   const fill = clamp01(Math.log(Math.max(2, nLeaves)) / Math.log(900))
@@ -613,6 +616,39 @@ export function buildTree(data: YearData): TreeModel {
   // (a willow's curtain hangs all round, in front of its trunk too: willow.ts)
   if (st.kind === 'willow' && live.length > 1) drape(leaves, st, branches)
   if (E) { coniferFill(E); coniferSpire(E) }
+  // A broadleaf crown's outline is a dome of lobes, not the box its limbs happened to fill: over its
+  // top and sides the outermost leaves move in from corners and out into notches, toward a rounded
+  // outline with a few lumps of its own (the leaves inside stay where they grew).
+  if (live.length > 1 && st.droop < 0.6 && !E && leaves.length > 40) {
+    let mnX = Infinity, mxX = -Infinity, mnY = Infinity, mxY = -Infinity
+    for (const l of leaves) { mnX = Math.min(mnX, l.x); mxX = Math.max(mxX, l.x); mnY = Math.min(mnY, l.y); mxY = Math.max(mxY, l.y) }
+    const hx = (mnX + mxX) / 2, hy = (mnY + mxY) / 2, hrx = Math.max(1e-3, (mxX - mnX) / 2), hry = Math.max(1e-3, (mxY - mnY) / 2)
+    const NB = 40, bmax = new Float32Array(NB)
+    const polar = (l: Leaf) => { const ex = (l.x - hx) / hrx, ey = (l.y - hy) / hry; return [Math.hypot(ex, ey), Math.atan2(ey, ex)] }
+    const binOf = (a: number) => ((Math.floor(((a + Math.PI) / (Math.PI * 2)) * NB) % NB) + NB) % NB
+    for (const l of leaves) { const [e, a] = polar(l), k = binOf(a); if (e > bmax[k]) bmax[k] = e }
+    // (the outline as it is, smoothed over its neighbours so a lone stray doesn't set it)
+    const out = new Float32Array(NB)
+    for (let k = 0; k < NB; k++) out[k] = Math.max(0.3, (bmax[(k + NB - 1) % NB] + 2 * bmax[k] + bmax[(k + 1) % NB]) / 4)
+    const up: number[] = []
+    for (let k = 0; k < NB; k++) { const a = -Math.PI + ((k + 0.5) / NB) * Math.PI * 2; if (Math.sin(a) > -0.3) up.push(out[k]) }
+    up.sort((p, q) => p - q)
+    const Rm = Math.max(1, Math.min(1.12, up[Math.floor(up.length / 2)] ?? 1))
+    const ph1 = rand() * 6.28, ph2 = rand() * 6.28, ph3 = rand() * 6.28
+    for (const l of leaves) {
+      const [e, a] = polar(l)
+      // (the underside rests on its limbs: only the top and the sides are shaped)
+      const w = smooth01((Math.sin(a) + 0.3) / 0.5)
+      if (w <= 0 || e < 1e-3) continue
+      const k = binOf(a), f = e / out[k]
+      if (f < 0.55) continue
+      const target = Rm * (1 + 0.06 * Math.sin(3 * a + ph1) + 0.04 * Math.sin(5 * a + ph2) + 0.025 * Math.sin(8 * a + ph3))
+      const ratio = Math.max(0.82, Math.min(1.22, target / out[k]))
+      const g = 1 + (ratio - 1) * w * smooth01((f - 0.55) / 0.45)
+      const nx = hx + (l.x - hx) * g, ny = hy + (l.y - hy) * g
+      l.x = l.bx = nx; l.y = l.by = ny
+    }
+  }
 
   // the crown's inner foliage: bigger, darker clumps deeper in the tree, so a crown reads as one
   // mass with depth instead of separate tufts with sky between them
@@ -659,12 +695,13 @@ export function buildTree(data: YearData): TreeModel {
   if (live.length > 2 && st.droop < 0.6 && !E) {
     const zv = Math.min(zLimb(live.length - 2) + clumpR * 0.6, st.cy - st.ry * 0.1), lastU = units[units.length - 1], src = leafOf[lastU.week]
     let q = 0
-    for (let z = zv; z < zEnd + clumpR * 0.4 && src.length; z += clumpR * 0.85, q++) {
+    for (let z = zv; z < zEnd + clumpR * 0.4 && src.length; z += clumpR * 0.7, q++) {
       const ai = Math.max(1, Math.min(NT - 1, Math.round((Math.min(z, zEnd) / zTop) * (NT - 1))))
       const tl = leaves[src[q % src.length]]
       for (const sd of [-1, 1]) {
-        if (rand() < 0.25) continue
-        const x = trunkX(Math.min(z, zEnd)) + sd * clumpR * (0.25 + 0.55 * rand()), y = z + (rand() - 0.5) * clumpR * 0.6
+        if (rand() < 0.15) continue
+        // (close over the trunk itself: a clump either side of it with the bark showing between is a pole still)
+        const x = trunkX(Math.min(z, zEnd)) + sd * clumpR * (0.08 + 0.4 * rand()), y = z + (rand() - 0.5) * clumpR * 0.6
         veil.add(leaves.length)
         leafAnchor.push({ b: 0, i: ai }); leafDay.push(Math.max(branches[0].ts[ai], leafDay[src[q % src.length]]) + 0.4)
         leaves.push({ ...tl, x, y, bx: x, by: y, r: clumpR * (0.85 + 0.3 * rand()), a: rand() * Math.PI * 2, d: 0.35 + 0.4 * rand(), h1: rand(), h2: rand(), v: Math.floor(rand() * 4), limb: -1, ab: 0, ai })
@@ -913,7 +950,7 @@ export function treeName(data: YearData) {
   const noun: [string, string, string] = releases >= 10 ? ['Cherry', `${fmtNum(releases)} releases in bloom`, `for ${fmtNum(releases)} releases in bloom`]
     : born && grown <= 7 && grown > 0 ? ['Birch', `grown from seed in ${grown} ${grown === 1 ? 'day' : 'days'}`, `for growing from a seed in ${grown} ${grown === 1 ? 'day' : 'days'}`]
     : aiShare >= 0.6 && (r ? r.sampleSize : t.commits) >= 20 ? ['Honey Locust', `${Math.round(aiShare * 100)}% of ${its} commits made with AI`, `for the hive: ${Math.round(aiShare * 100)}% of ${its} commits made with AI`]
-    : bigShare >= 0.2 ? ['Thunder Oak', `${fmtNum(t.biggestDayCount)} of ${fmtNum(t.commits)} commits in one day`, `for ${fmtNum(t.biggestDayCount)} of ${its} ${fmtNum(t.commits)} commits in one storm, on ${fmtDate(t.biggestDay)}`]
+    : bigShare >= 0.2 && t.biggestDayCount >= 15 ? ['Thunder Oak', `${fmtNum(t.biggestDayCount)} of ${fmtNum(t.commits)} commits in one day`, `for ${fmtNum(t.biggestDayCount)} of ${its} ${fmtNum(t.commits)} commits in one storm, on ${fmtDate(t.biggestDay)}`]
     : longGap >= 30 ? ['Willow', `a ${longGap}-day rest`, `for a ${longGap}-day rest`]
     : t.longestStreak >= 14 ? ['Evergreen', `${t.longestStreak} days in a row`, `for ${t.longestStreak} days in a row`]
     : t.activeDays >= 100 ? ['Oak', `${t.activeDays} days of growth`, `for ${t.activeDays} days of growth`]

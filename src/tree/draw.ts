@@ -366,6 +366,9 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     // smooth the steps where limbs leave
     for (let pass = 0; pass < 3; pass++) for (let i = 1; i < NT - 1; i++) TR[i] = Math.max(TR[i + 1], (TR[i - 1] + TR[i] * 2 + TR[i + 1]) / 4)
     for (let i = 0; i < NT; i++) TR[i] *= trunk.taper[i]
+    // (above the last limb the leader is a shoot thinning to a fine tip, not a pipe with a cut end)
+    const zTip = trunk.ys[NT - 1]
+    if (m.limbs.length > 1 && m.style.droop < 0.6 && m.style.kind !== 'evergreen' && zTip > zFork + 0.01) for (let i = 0; i < NT; i++) TR[i] *= 1 - 0.72 * smooth((trunk.ys[i] - zFork) / (zTip - zFork))
     // (and a sapling tapers all the way up, from a foot that holds it to the shoot at its tip: below its
     // leading shoot it was as stout at the top as at the foot, a pole with a tuft on it)
     if (sap > 0.001) {
