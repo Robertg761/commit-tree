@@ -8,12 +8,12 @@ import * as SP from './sprites'
 import { crownAt, crownBox, crownOf, drawBody, lastCrown } from './crown'
 import { coniferGlaze } from './conifer'
 import { critterSpots, drawCritters, prepCritters } from './critters'
-import { birdSpots, birdsHere, drawBirds, drawBirdsInAir, drawFlowers, drawFruit, flowerFade, flowerSpots, fruitSpot, setBlooms } from './life'
+import { birdSpots, birdsHere, drawBirds, drawBirdsInAir, drawFlowers, drawFruit, flowerFade, flowerSpots, fruitSpot, setBlooms, setUnderBird } from './life'
 import { nearFans, settle, type Spot } from './room'
 import { barkLook, paintBark } from './bark'
 import { KEPT, KS, WR, WX, WY, keepWood, resetWood } from './wood'
 import { CLEAR, seasonMix, weatherAt, weatherNow, type Weather } from './weather'
-import { drawWillow, drawWillowDeep, willowFar, willowReach } from './willow'
+import { drawWillow, drawWillowDeep, drawWillowPerches, willowFar, willowPerch, willowReach } from './willow'
 import { SPRAY, drawDapples, drawDeep, drawNear, drawShafts, drawSprays, drawTuft, fallOf, fallen, nearOf, poseFlowers, shedOf, turnFam, turnOf, type NearSpec, type SprayCtx } from './paint'
 
 export interface View { s: number; x0: number; gy: number }
@@ -547,7 +547,8 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       // grows from made every twig a thorn)
       const small = b.kind >= 2 && b.parent !== 0
       // (a willow's limb going away behind its trunk swells less there: its collar stood out past the trunk's edge as a pale flap)
-      const reach = small ? Math.min(pr * 1.6, PR[0] * 4) : pr * (b.parent === 0 ? 2.7 : 2.2), amt = b.parent === 0 ? (isBack && m.style.kind === 'willow' ? 0.3 : 1) : goesOn ? 0 : cut ? 0.25 : small ? 0.3 : 0.5
+      // (and a willow's limbs not at all: up close on a phone their collars at the fork still stood out as pale flaps)
+      const reach = small ? Math.min(pr * 1.6, PR[0] * 4) : pr * (b.parent === 0 ? 2.7 : 2.2), amt = m.style.kind === 'willow' && b.kind === 1 ? 0 : b.parent === 0 ? (isBack && m.style.kind === 'willow' ? 0.3 : 1) : goesOn ? 0 : cut ? 0.25 : small ? 0.3 : 0.5
       for (let i = 0; i < cnt; i++) { const d = total - DL[i]; if (d > reach) break; const u = 1 - d / reach; PR[i] *= 1 + amt * u * u }
     }
     // it ends in a bud, not a cut: a growing one in a pointed bud, a finished one rounded off
@@ -904,8 +905,12 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       leavesOf(g, 1, X, Y, leafK, time, from, t, screen)
     }
   } else if (farA > 0.01) {
+    // (a willow's limbs pulled back are inside all of its curtains, on the card as in the finale: in front
+    // of its far side, thin limbs over the strands read as cracks)
+    const wIn = m.style.kind === 'willow' && farA > 0.5
+    if (wIn) { g.globalAlpha = 1; paintWood(g, back); g.globalAlpha = farC }
     leavesOf(g, 0, X, Y, leafK, time, -Infinity, t, screen)
-    g.globalAlpha = 1; paintWood(g, back); g.globalAlpha = farC
+    if (!wIn) { g.globalAlpha = 1; paintWood(g, back); g.globalAlpha = farC }
     leavesOf(g, 1, X, Y, leafK, time, -Infinity, t, screen)
   } else paintWood(g, back)
   g.globalAlpha = 1
@@ -987,6 +992,9 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   g.globalAlpha = 1
   if (bloomAt) drawFlowers(g, m, t, X, Y, cr, still, tint, W, H, (k) => bloomAt[k] === 1)
   twigs(4)
+  // (pulled back, what perches in a willow sits on a short stretch of its limb in front of the curtain: willow.ts)
+  const perchA = m.style.kind === 'willow' && farA > 0.35 ? smooth((farA - 0.35) / 0.3) : 0
+  if (perchA > 0) drawWillowPerches(g, m, t, X, Y, lamNow, (b, i) => girthOf(base[b] * bs[b].taper[i]), cr, [shadow, body, light], perchA)
 
   // the blossoms of releases and the golden fruit of the busiest day (life.ts), then whoever
   // lives here in front of them: no blossom opens across an owl's face
@@ -994,7 +1002,9 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   if (hostsAll && hostA > 0.01) { flowerFade(hostA); drawFlowers(g, m, t, X, Y, cr, still, tint, W, H, (k) => hostsAll[k] < 0); flowerFade(1) }
   drawFruit(g, m, t, X, Y, cr, time, still, tint)
   drawCritters(g, m, t, X, Y, cr, time, still, tintC, 'front', air, lx < 0)
+  if (perchA > 0) setUnderBird((bg, x, y, a) => willowPerch(bg, x, y, a, 0, cr, 1, X(0, 0.5), [shadow, body, light], perchA))
   drawBirds(g, m, t, X, Y, cr, time, still, tint, W, H, lx < 0, !!sprays)
+  setUnderBird(null)
   // the close view's air: shafts of sun, and the leaves nearest the eye (and over them, birds in the air)
   if (sprays) { drawShafts(g, sprays); drawNear(g, sprays); drawBirdsInAir(g) } else nearFans.length = 0
   // (the golden fruit's light comes through whatever hangs in front of it)

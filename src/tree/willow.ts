@@ -12,6 +12,8 @@ import type { TreeModel } from './model'
 import { FAM } from './model'
 import * as SP from './sprites'
 import { fallOf, fallen, shedOf, turnFam, turnOf } from './paint'
+import { seen } from './room'
+import { critterAt } from './critters'
 
 interface Box { x0: number; y0: number; x1: number; y1: number; mark: boolean; over: boolean; open?: number }
 type RGB = [number, number, number]
@@ -221,7 +223,7 @@ function cellOf(sp: CanvasImageSource, key: string, sx: number, sy: number, w: n
 
 /** What the painter needs of a tree, worked out once: per leaf of m.order, how far its strands
  *  hang on the finished tree (tree units) and which layer of the crown it is in. */
-interface Curtain { deep: number; hang: Float32Array; layer: Uint8Array; lit: Uint8Array; part: Float32Array; rMed: number; lo: number; hi: number; x0: number; x1: number; holes: [number, number, number, number][]; pal: number }
+interface Curtain { deep: number; hang: Float32Array; layer: Uint8Array; lit: Uint8Array; part: Float32Array; rMed: number; lo: number; hi: number; x0: number; x1: number; pal: number }
 const curtains = new WeakMap<TreeModel, Curtain>()
 function curtainOf(m: TreeModel): Curtain {
   let c = curtains.get(m)
@@ -238,19 +240,6 @@ function curtainOf(m: TreeModel): Curtain {
   const tr = m.branches[0], tx = tr.xs[0]
   // (the trunk's half-width near the ground, roughly, and how far either side of it the front curtain parts)
   const parts = Math.max(0.07, m.style.trunkR * 2.6)
-  // Where something lives on the wood (critters.ts) or the golden fruit hangs, the curtain in front
-  // of it parts: the strands from above stop short of it, so it sits on its branch in a hollow of
-  // the willow, not stuck on the face of the curtain.
-  // (the ones that live there, as model.ts clears room for them in a broad crown; the passing ones
-  // and the weather's marks can sit on the curtain)
-  const holes: [number, number, number, number][] = []
-  for (const c of m.critters) {
-    // (not a swing's: its window showed the limb it hangs from as a blurred smudge through the strands)
-    if (c.kind !== 'owl' && c.kind !== 'nest' && c.kind !== 'hive' && c.kind !== 'squirrel') continue
-    if (c.limb < 0 && c.kind !== 'owl' && c.kind !== 'squirrel') continue
-    holes.push([c.bx, c.by + (c.kind === 'hive' ? -0.03 : 0.004), Math.min(0.04, rMed) * 0.95, c.limb])
-  }
-  if (m.fruit) holes.push([m.fruit.bx, m.fruit.by, Math.min(0.04, rMed) * 0.8, m.fruit.limb])
   let lo = Infinity, hi = -Infinity, x0 = Infinity, x1 = -Infinity
   for (const l of m.leaves) { lo = Math.min(lo, l.by); hi = Math.max(hi, l.by); x0 = Math.min(x0, l.bx - l.r); x1 = Math.max(x1, l.bx + l.r) }
   for (let i = 0; i < n; i++) {
@@ -280,7 +269,7 @@ function curtainOf(m: TreeModel): Curtain {
     if (ly > 0 && hash(l.h1 * 7.3 + l.h2 * 29.1) < pv * (0.6 + 0.35 * (1 - 1 / dens))) h = 0
     hang[i] = h
   }
-  c = { deep: 1 + 0.5 * (1 - 1 / dens), hang, layer, lit, part, rMed, lo, hi, x0, x1, holes, pal }
+  c = { deep: 1 + 0.5 * (1 - 1 / dens), hang, layer, lit, part, rMed, lo, hi, x0, x1, pal }
   curtains.set(m, c)
   // (the colours it will have pulled back, at the end of its year, are made ready while the page is idle)
   const turn = turnOf(m, m.end)
@@ -433,21 +422,8 @@ export function drawWillow(g0: CanvasRenderingContext2D, m: TreeModel, t: number
   }
   if (aside) {
     const [x0, y0, cw, ch, k] = aside
-    // (the front curtain parts in a small round window right round each, soft-edged: the strands
-    // behind and the wood it sits on show there, never a slot down through the curtain)
-    if (layer === 2 && cur.holes.length) {
-      g.save(); g.globalCompositeOperation = 'destination-out'
-      for (const [hx, hy, hr, li] of cur.holes) {
-        const L = li >= 0 ? m.limbs[li] : null, q = L ? lam[li] : 1
-        const sx = X(L ? L.ax + (hx - L.ax) * q : hx, hy), sy = Y(L ? L.ay + (hy - L.ay) * q : hy), R = hr * S * 1.25
-        if (R < 3) continue
-        // (a swing's is only a thinning, round its ropes: a full window that size reads as a dark blot)
-        const gr = g.createRadialGradient(sx, sy, R * 0.35, sx, sy, R), a = hr > Math.min(0.04, cur.rMed) * 1.2 ? 0.45 : 0.85
-        gr.addColorStop(0, `rgba(0,0,0,${a})`); gr.addColorStop(1, 'rgba(0,0,0,0)')
-        g.fillStyle = gr; g.fillRect(sx - R, sy - R, R * 2, R * 2)
-      }
-      g.restore()
-    }
+    // (no window parted in the front curtain round what lives there: the deeper strands showing
+    // through read as a dark smudge round each; it sits on a stretch of its limb instead, drawWillowPerches)
     glaze(g, X(cur.x0, 0), X(cur.x1, 0), Y(cur.hi), Y(0), sunR, tint.dim, cur.pal, turn)
     // (the dusk and the snow's light, as sprites.ts tints them)
     const snow = Math.round(tint.snow / 0.1) * 0.1, dim = Math.round(tint.dim / 0.02) * 0.02
@@ -459,6 +435,81 @@ export function drawWillow(g0: CanvasRenderingContext2D, m: TreeModel, t: number
     }
     g0.drawImage(asideCv!, 0, 0, cw, ch, x0, y0, cw / k, ch / k)
   }
+}
+
+/**
+ * Pulled back, what perches in a willow (a bird, the owl, the nest) is on a limb inside its curtain:
+ * so a short stretch of that limb shows in front of the strands right under it, coming out of them
+ * and going back in, and it sits on wood, not on the face of the curtain (draw.ts, over the front
+ * curtain, under what sits there). `girth(b, i)` is the wood's radius on screen at point i of branch
+ * b; `cr` a leaf clump's radius on screen (what lives there is sized by it); `a` how far the willow
+ * is pulled back. The birds' are painted under each as it is drawn (life.ts), with willowPerch.
+ */
+export function drawWillowPerches(g: CanvasRenderingContext2D, m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, lam: Float32Array, girth: (b: number, i: number) => number, cr: number, wood: [RGB, RGB, RGB], a: number) {
+  if (a < 0.01) return
+  for (const c of m.critters) {
+    if ((c.kind !== 'owl' && c.kind !== 'nest' && c.kind !== 'squirrel') || c.limb < 0 || t < c.t) continue
+    const al = seen(c)
+    if (al * a < 0.01) continue
+    // (the way its limb runs there on screen, and how thick it is)
+    let ang = 0, r = 0
+    if (c.ab !== undefined && c.ab > 0 && c.ai !== undefined) {
+      const b = m.branches[c.ab], n = b.xs.length
+      if (n >= 2) {
+        const i = Math.max(0, Math.min(n - 2, Math.floor(c.ai)))
+        const L = b.limb >= 0 ? m.limbs[b.limb] : null, lk = L ? lam[b.limb] : 1, ax = L ? L.ax : 0, ay = L ? L.ay : 0
+        const x0 = ax + (b.xs[i] - ax) * lk, y0 = ay + (b.ys[i] - ay) * lk, x1 = ax + (b.xs[i + 1] - ax) * lk, y1 = ay + (b.ys[i + 1] - ay) * lk
+        ang = Math.atan2(Y(y1) - Y(y0), X(x1, y1) - X(x0, y0))
+        r = girth(c.ab, Math.min(n - 1, Math.round(c.ai)))
+      }
+    }
+    const [x, y] = critterAt(m, c, t)
+    willowPerch(g, X(x, y), Y(y), ang, r, cr, c.kind === 'owl' ? 1.2 : 1.1, X(0, 0.5), wood, a * al)
+  }
+}
+
+/** One perch (drawWillowPerches): under feet at (fx, fy) on screen, on wood running at `ang` (radians)
+ *  `r0` thick (px; 0 unknown), `sz` times as long as a bird's; `tx` the trunk's x. */
+export function willowPerch(g: CanvasRenderingContext2D, fx: number, fy: number, ang: number, r0: number, cr: number, sz: number, tx: number, wood: [RGB, RGB, RGB], alpha: number) {
+  if (alpha < 0.01) return
+  const [shadow, body, light] = wood
+  // (a willow's limbs arch: where one climbs steeply, what sits on it is on the crook of a side
+  // branch, near level; a stretch of upright wood under it read as a stake)
+  if (Math.cos(ang) < 0) ang += Math.PI
+  ang = Math.atan2(Math.sin(ang), Math.cos(ang))
+  const th = Math.max(-0.3, Math.min(0.3, ang * 0.45))
+  const R = Math.max(cr * 0.06, Math.min(cr * 0.1, r0 || cr * 0.08)), half = cr * 1.2 * sz
+  const ux = Math.cos(th), uy = Math.sin(th), nx = uy, ny = -ux
+  // (its top is where the feet are: the wood is under them)
+  const ox = fx - nx * R * 0.7, oy = fy - ny * R * 0.7
+  const N = 12, cx: number[] = [], cy: number[] = [], cw: number[] = []
+  for (let k = 0; k <= N; k++) {
+    // (arching, as a willow's limbs do: its ends bow down into the strands)
+    const u = (k / N) * 2 - 1, drop = u * u * R * 1.6
+    cx.push(ox + ux * u * half - nx * drop); cy.push(oy + uy * u * half - ny * drop)
+    // (thicker toward the side it grows from: the trunk's)
+    cw.push(R * (1 - 0.25 * u * (fx < tx ? -1 : 1)))
+  }
+  /** The band between offsets lo and hi (in widths, + up), as a path. */
+  const band = (lo: number, hi: number) => {
+    const p = new Path2D()
+    for (let k = 0; k <= N; k++) { const x = cx[k] + nx * cw[k] * hi, y = cy[k] + ny * cw[k] * hi; if (k) p.lineTo(x, y); else p.moveTo(x, y) }
+    for (let k = N; k >= 0; k--) p.lineTo(cx[k] + nx * cw[k] * lo, cy[k] + ny * cw[k] * lo)
+    p.closePath()
+    return p
+  }
+  // (it comes out of the strands and goes back into them: faded at both ends, never a cut stick)
+  const fade = (c: RGB, k: number) => {
+    const gr = g.createLinearGradient(cx[0], cy[0], cx[N], cy[N])
+    gr.addColorStop(0, rgba(c, 0)); gr.addColorStop(0.3, rgba(c, k)); gr.addColorStop(0.7, rgba(c, k)); gr.addColorStop(1, rgba(c, 0))
+    return gr
+  }
+  g.save()
+  g.globalAlpha *= alpha
+  g.fillStyle = fade(shadow, 0.85); g.fill(band(-1.15, 1))
+  g.fillStyle = fade(body, 1); g.fill(band(-0.55, 0.85))
+  g.fillStyle = fade(light, 0.7); g.fill(band(0.35, 0.8))
+  g.restore()
 }
 
 /** Where a layer is painted before its light is laid over it. */

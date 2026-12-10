@@ -95,7 +95,8 @@ export function nearOf(m: TreeModel, spec: NearSpec): Near {
     const young = l.limb >= 0 ? 1 / Math.sqrt(Math.max(0.3, m.lam(l.limb, l.t))) : 1
     // (a willow's twigs are whips that hang straight down: they hang closer side by side, a curtain from every limb;
     // an evergreen's boughs carry their own needles up close, coniferNear.ts: fewer twigs off them)
-    const D = ((R * (m.style.kind === 'willow' ? GAP * 0.66 : GAP)) / px) * young * (m.style.kind === 'evergreen' ? 1.5 : 1), D2 = (R * 0.55) / px
+    // (on a phone a willow's limbs fill more of the picture: its curtains closer still, or it was all grey wood)
+    const D = ((R * (m.style.kind === 'willow' ? GAP * (spec.leaf < 50 ? 0.58 : 0.66) : GAP)) / px) * young * (m.style.kind === 'evergreen' ? 1.5 : 1), D2 = (R * 0.55) / px
     let ok = l.d > -0.75
     if (ok) for (let j = sx.length - 1; j >= 0; j--) if ((sx[j] - l.bx) ** 2 + (sy[j] - l.by) ** 2 < D * D) { ok = false; break }
     if (ok) { l.nk = 1; sx.push(l.bx); sy.push(l.by); sharp.push(i); continue }
