@@ -78,3 +78,23 @@ export function weatherAt(m: TreeModel, t: number): Weather {
 
 /** Weather in a few even steps, for things that are repainted or re-tinted when it changes. */
 export const stepped = (amt: number) => Math.round(amt * 4) / 4
+
+/**
+ * The weather on day t, eased on the clock as well (call with the frame's time in seconds): flung
+ * through a rainy week, the screen doesn't go dark and wet and clear again in a tenth of a second.
+ * Each part moves no faster than from none to all in about half a second.
+ */
+let easeM: TreeModel | null = null, easeT = NaN, eased: Weather = { ...CLEAR }
+const PARTS = ['quiet', 'snow', 'rain', 'dry', 'fog', 'cold', 'bow'] as const
+export function weatherNow(m: TreeModel, t: number, time: number): Weather {
+  const w = weatherAt(m, t)
+  if (easeM !== m || !(time >= easeT) || time - easeT > 0.5) { easeM = m; easeT = time; eased = w; return w }
+  const k = (time - easeT) / 0.45
+  if (k <= 0) return eased
+  easeT = time
+  const e: Weather = { ...w, amt: 0 }
+  for (const f of PARTS) e[f] = eased[f] + Math.max(-k, Math.min(k, w[f] - eased[f]))
+  for (const f of ['snow', 'rain', 'dry', 'fog'] as const) if (e[f] > e.amt) { e.kind = f; e.amt = e[f] }
+  eased = e
+  return e
+}

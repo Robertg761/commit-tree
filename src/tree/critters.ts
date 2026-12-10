@@ -6,6 +6,7 @@
 // its weather: icicles in snow, mushrooms after rain or fog, a cobweb in a dry spell. And they keep
 // to the seasons: butterflies are cocoons in winter, bees stay in from the cold and the rain, and
 // the busiest week's nest holds eggs in spring and summer but a stash of acorns in autumn and winter. They're pre-painted sprites, stamped like the leaves.
+import { arrive } from './clock'
 import type { YearData } from '../data'
 import { fmtDate, fmtHour, fmtNum } from '../data'
 import { dayOfYear } from '../sim'
@@ -405,10 +406,13 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
   const u = cr / 120 // pixels on screen for each unit of a picture
   /** The one place a critter's picture is drawn: its foot (the point that touches the wood) at (x, y). */
   const stamp = (k: ArtKind, x: number, y: number, size = 1, o: { alpha?: number; flip?: boolean; sy?: number; rot?: number } = {}) => {
-    const s = SLOTS.get(k)!, z = u * size, sy = o.sy ?? 1
+    // (stepping out of the picture, or back in, it shrinks into its place on the wood and is mostly
+    // solid while it does: half see-through over the leaves, a creature is a pale ghost)
+    const fz = fadeNow >= 1 ? 1 : 0.5 + 0.5 * fadeNow * fadeNow * (3 - 2 * fadeNow)
+    const s = SLOTS.get(k)!, z = u * size * fz, sy = o.sy ?? 1
     // (with the sun on the left, the ones that are the same both ways round are turned, so their lit side faces it)
     const flip = !!o.flip !== (sunLeft && EITHER_WAY.has(k))
-    const al = (o.alpha ?? 1) * fadeNow
+    const al = (o.alpha ?? 1) * Math.min(1, fadeNow * 2.2)
     if (al < 1) g.globalAlpha = Math.max(0, al)
     if (flip || o.rot) {
       g.save(); g.translate(x, y); if (o.rot) g.rotate(o.rot); if (flip) g.scale(-1, 1)
@@ -437,7 +441,8 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
     // (where it would sit on something else, it steps out of the picture for now: room.ts)
     fadeNow = c.kind === 'sign' ? 1 : seen(c)
     if (fadeNow < 0.01) continue
-    const age = t - c.t, pop = Math.min(1, age / 1.2), e = 1 - Math.pow(1 - pop, 3)
+    // (it settles in over a day of the year, and over at least half a second: scrolled past fast, not in one frame)
+    const age = t - c.t, pop = arrive(c, age / 1.2, time, 0.55, still), e = 1 - Math.pow(1 - pop, 3)
     const [tx, ty] = critterAt(m, c, t)
     let x = X(tx, ty), y = Y(ty)
     // On a limb thick enough to be painted, it sits on the bark's upper side (or hangs from its

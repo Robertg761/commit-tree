@@ -13,7 +13,7 @@ import { birdGone, bloomGone } from '../tree/life'
 import { drawBack, drawFront, drawGround, palette, type SceneOpts } from '../tree/scene'
 import { Governor, Meter, clear, fitCanvas, grainTile } from '../tree/stage'
 import { Fx } from '../tree/fx'
-import { WEATHER, gapAt, kindOf, seasonOf, weatherAt, type WeatherKind } from '../tree/weather'
+import { WEATHER, gapAt, kindOf, seasonOf, weatherNow, type WeatherKind } from '../tree/weather'
 import { sfx, ambience, stopAmbience } from '../sfx'
 import { SoundToggle } from './SoundToggle'
 
@@ -127,6 +127,7 @@ export function Grow() {
     const c = canvas.current!, g = c.getContext('2d')!
     const sc = sky.current!, sg = sc.getContext('2d', { alpha: false })!
     const gov = new Governor(), meter = new Meter(c.parentElement)
+    let camG = 0
     let raf = 0, frame = 0, prev = 0, shownDay = NaN, shownAt = 0, shownBar = NaN, shownVeil = NaN, shownKind = '', shownFog = NaN
     const loop = (now: number) => {
       if (!gov.due(now)) { raf = requestAnimationFrame(loop); return }
@@ -167,7 +168,7 @@ export function Grow() {
         if (!s.endAt && s.t >= model.end - 0.5) { s.endAt = now; sfx.finale(); s.fx.lanterns(c.clientWidth, c.clientHeight) }
       }
       // a quiet stretch turns on the weather of its season (weather.ts)
-      const wx = weatherAt(model, s.t)
+      const wx = weatherNow(model, s.t, now / 1000)
       if (wx.quiet > 0.5 && s.quietWas <= 0.5) sfx.weather(wx.kind)
       s.quietWas = wx.quiet
       if (frame % 10 === 0) ambience(wx, palette(s.t).dusk)
@@ -190,8 +191,12 @@ export function Grow() {
         else s.cam = zoomBetween(s.tween.from, target, easeInOut(u), W, H)
       } else {
         const k = 1 - Math.exp(-dt * FOLLOW)
-        s.cam = { s: s.cam.s + (target.s - s.cam.s) * k, x0: s.cam.x0 + (target.x0 - s.cam.x0) * k, gy: s.cam.gy + (target.gy - s.cam.gy) * k }
+        // (the zoom eases toward the tree's size on screen, not the camera's own number: the tree grows
+        // with the day at once, and a camera easing behind it made a busy day swell and settle back)
+        const g1 = model.scale(tc), g0 = camG || g1, now0 = s.cam.s * g0
+        s.cam = { s: (now0 + (target.s * g1 - now0) * k) / g1, x0: s.cam.x0 + (target.x0 - s.cam.x0) * k, gy: s.cam.gy + (target.gy - s.cam.gy) * k }
       }
+      camG = model.scale(tc)
       const v = s.cam
       s.view = treeView(model, s.t, v)
       // petals, sparks and whatever falls past the camera are sized to go with the leaves on screen

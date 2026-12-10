@@ -10,7 +10,7 @@ import { birdSpots, birdsHere, drawBirds, drawFlowers, drawFruit, flowerSpots, f
 import { settle, type Spot } from './room'
 import { barkLook, paintBark } from './bark'
 import { KEPT, KS, WR, WX, WY, keepWood, resetWood } from './wood'
-import { CLEAR, seasonMix, weatherAt } from './weather'
+import { CLEAR, seasonMix, weatherAt, weatherNow } from './weather'
 import { SPRAY, drawDapples, drawDeep, drawNear, drawShafts, drawSprays, drawTuft, fallOf, fallen, nearOf, poseFlowers, shedOf, turnFam, turnOf, type NearSpec, type SprayCtx } from './paint'
 
 export interface View { s: number; x0: number; gy: number }
@@ -132,7 +132,8 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   // The weather of a quiet stretch (weather.ts). Only snow lies on the tree itself: rain, fog and a
   // dry spell are in the air, the light and the bark. Snow comes on in three steps, so the leaf
   // sprites and the cached crown are re-tinted three times and not on every frame of the fade.
-  const wth = o.weather === false ? CLEAR : weatherAt(m, t)
+  // (eased on the clock, up close: a fling through a rainy week doesn't strobe)
+  const wth = o.weather === false ? CLEAR : still ? weatherAt(m, t) : weatherNow(m, t, time)
   const snow = Math.round(wth.snow * 3) / 3
   const pal = palette(st)
   const scene: SceneOpts = { t: o.skyT ?? st, time, W, H, gy: v.gy, cx: v.x0, wx: wth, still }
@@ -192,6 +193,9 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   // most of the way to the finale's, which is never more than two thirds of it, camera.ts s1)
   const lo = Math.min(0.66, Math.pow(Math.min(0.67, o.near?.fin ?? 0.67), 0.8)), hi = 0.88
   const farA = nearSet ? 1 - smooth((Math.log(Math.max(1e-3, ratio)) - Math.log(lo)) / (Math.log(hi) - Math.log(lo))) : 1, nearA = 1 - farA
+  // (the crown's clumps come in ahead of the twigs going: the twigs are drawn over them and fade on
+  // top, so the crown is never two half-there pictures of itself, a pale lace, mid-zoom)
+  const farC = Math.min(1, farA * 1.75)
   // (and the close view's leaves shrink with the tree as it goes, rather than stay leaf-sized on a shrinking tree)
   const nearLeaf = nearSet ? o.near!.leaf * Math.min(1, ratio / 0.94) : 0
   // (in the close view the only clumps left are the blurred ones behind: the small sprites do)
@@ -235,8 +239,10 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   const pulling = !!nearSet && ratio < 0.993
   const cache = !still && visible >= 80 && (farA > 0.01 || pulling)
   const deepOn = !still && nearA > 0.01
-  const turnQ = m.style.autumn.length ? Math.round(24 * clamp01((st - 258) / 62)) : 0
-  const key = `${Math.round(dim / 0.04)}|${Math.round(snow * 3)}|${Math.round(sunR / 0.1)}|${turnQ}|${Math.round(fallOf(m, st) * 10)}|${quality.toFixed(2)}|${detail}`
+  // (the autumn's colour in twelve steps and the fall in five: each step repaints the cached crown,
+  // and the deep of it fades from one to the next)
+  const turnQ = m.style.autumn.length ? Math.round(12 * clamp01((st - 258) / 62)) : 0
+  const key = `${Math.round(dim / 0.04)}|${Math.round(snow * 3)}|${Math.round(sunR / 0.1)}|${turnQ}|${Math.round(fallOf(m, st) * 5)}|${quality.toFixed(2)}|${detail}`
   // the back of the crown is cached at half the screen's resolution on a dense screen, and at no
   // more than three quarters once the governor has stepped down (it is shade behind the lit leaves)
   // (the deep of the crown, in the close view, is painted small on purpose: stretched to the screen it is out of focus)
@@ -244,12 +250,15 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   // its own. On one that doesn't, the twigs that have finished opening are kept in two more layers
   // (behind the wood, in front of it), as the crown's clumps are.
   const sprayCache = !still && !!nearSet && nearA > 0.99 && quality < 0.99
-  const kWant = [dev > 1.3 ? dev * 0.5 : quality < 0.99 ? Math.min(dev, 0.75) : dev, dev, 0.3, dev, dev]
+  // (pulling back, the front of the crown is painted a little softer: it is fading in and moving, and
+  // its canvas reaches further past the screen then)
+  const kWant = [dev > 1.3 ? dev * 0.5 : quality < 0.99 ? Math.min(dev, 0.75) : dev, pulling ? Math.min(dev, 1.5) : dev, 0.3, dev, dev]
   const on = [cache, cache, deepOn, sprayCache, sprayCache]
   const need = [0, 1, 2, 3, 4].map((i) => {
     const L = layers[i]
     if (!on[i]) return 0
-    if (!L || L.m !== m || L.k !== kWant[i]) return 2
+    if (!L || L.m !== m) return 2
+    if (L.k !== kWant[i]) return 1
     if (L.key !== key && time - L.when > 0.5) return 1
     // scrolled back: at once. Leaves ageing: within a few days of the year, but a fast scroll
     // doesn't repaint for that more than three times a second
@@ -259,14 +268,16 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     // (pulling back, the crown is repainted every 30% of zoom, not every 15%: it is fading in, and a
     // repaint every few frames is what makes a pull-back stutter)
     if (Math.abs(S / L.S - 1) > (pulling && i < 2 ? 0.3 : 0.15) || L.overflow) return 1
-    // (pulling back, a layer cut at the screen's edge would show its cut: at once)
-    if (L.open && !covers(L, S, v, W, H)) return i < 2 ? 2 : 1
+    // (a layer cut at the screen's edge would show its cut: next. Pulling back, the crown's layers
+    // reach a third of a screen past every edge, so that is no sooner than the 30% of zoom above)
+    if (L.open && !covers(L, S, v, W, H)) return 1
     for (let j = 0; j < m.limbs.length; j++) if (Math.abs(lamNow[j] - L.lam[j]) > 0.03) return 1
     return 0
   })
   const full = need.map((n) => n === 2)
-  // one repaint at a time, and no more often than every third frame (every sixth when frames run long)
-  if (!full.includes(true) && frameNo - lastFull >= (quality >= 0.99 ? 3 : 6)) {
+  // one repaint at a time, and no more often than every third frame (every sixth when frames run
+  // long; pulling back, one a frame, still one at a time: the zoom outruns a slower pace)
+  if (!full.includes(true) && frameNo - lastFull >= (pulling ? 1 : quality >= 0.99 ? 3 : 6)) {
     let pick = -1
     for (let i = 0; i < 5; i++) if (need[i] && (pick < 0 || layers[i]!.frame < layers[pick]!.frame)) pick = i
     if (pick >= 0) full[pick] = true
@@ -576,6 +587,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
    */
   const feet = () => {
     const sh = 1 - dim * 0.4
+    const footLook = `${shadow.map(Math.round)}|${body.map(Math.round)}|${light.map(Math.round)}|${(pal.dusk * 0.5).toFixed(2)}|${lx.toFixed(2)}|${ly.toFixed(2)}|${refPx.toFixed(1)}|${quality}|${dev}`
     for (let i = 0; i < crotches.length; i += CS) {
       const foot = crotches[i + 5]
       if (foot < 0) continue
@@ -591,14 +603,34 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       g.fillStyle = cs; g.beginPath(); g.arc(cx, cy, cr0, 0, Math.PI * 2); g.fill()
       g.restore()
       // the foot, painted aside and faded in along the limb (bark, furrows and all), then laid over the trunk
+      // (kept from frame to frame while the limb's shape on screen and the light hold: the camera only moves it)
       const to = Math.min(n - 1, skip + 3)
-      if (to > foot && footCv) {
+      if (to > foot && typeof document !== 'undefined') {
         let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity
         for (let j = foot; j <= to; j++) { const q = o + j, pr = WR[q] + 3; x0 = Math.min(x0, WX[q] - pr); x1 = Math.max(x1, WX[q] + pr); y0 = Math.min(y0, WY[q] - pr); y1 = Math.max(y1, WY[q] + pr) }
-        x0 = Math.floor(Math.max(-8, x0)); y0 = Math.floor(Math.max(-8, y0)); x1 = Math.ceil(Math.min(W + 8, x1)); y1 = Math.ceil(Math.min(H + 8, y1))
-        if (x1 > x0 && y1 > y0) {
+        x0 = Math.floor(x0); y0 = Math.floor(y0); x1 = Math.ceil(x1); y1 = Math.ceil(y1)
+        const bi = KEPT[ki], len = (to - foot + 1) * 3
+        let F = FEET.get(bi)
+        let same = !!F && F.m === m && F.look === footLook && F.geo.length === len + 1 && F.geo[len] === skip - foot && F.whole
+        if (same) for (let j = foot, q = 0; j <= to; j++, q += 3) {
+          const p = o + j
+          if (Math.abs(WX[p] - fx - F!.geo[q]) > 0.45 || Math.abs(WY[p] - fy - F!.geo[q + 1]) > 0.45 || Math.abs(WR[p] - F!.geo[q + 2]) > 0.3) { same = false; break }
+        }
+        if (same) { F!.used = frameNo; g.drawImage(F!.cv, 0, 0, F!.cw, F!.ch, fx + F!.ox, fy + F!.oy, F!.cw / dev, F!.ch / dev) }
+        else if (x1 > x0 && y1 > y0 && x1 > -8 && x0 < W + 8 && y1 > -8 && y0 < H + 8 && (x1 - x0) * (y1 - y0) < W * H) {
+          if (!F) {
+            // (a few at a time: the least lately used goes)
+            if (FEET.size >= 10) { let old = -1, at = Infinity; for (const [k2, f2] of FEET) if (f2.used < at) { at = f2.used; old = k2 } FEET.delete(old) }
+            F = { cv: document.createElement('canvas'), m, look: '', geo: new Float32Array(0), ox: 0, oy: 0, cw: 0, ch: 0, used: 0, whole: false }
+            FEET.set(bi, F)
+          }
+          const footCv = F.cv
           const cw = Math.ceil((x1 - x0) * dev), ch = Math.ceil((y1 - y0) * dev)
           if (footCv.width < cw || footCv.height < ch) { footCv.width = Math.max(footCv.width, cw + 32); footCv.height = Math.max(footCv.height, ch + 32) }
+          if (F.geo.length !== len + 1) F.geo = new Float32Array(len + 1)
+          for (let j = foot, q = 0; j <= to; j++, q += 3) { const p = o + j; F.geo[q] = WX[p] - fx; F.geo[q + 1] = WY[p] - fy; F.geo[q + 2] = WR[p] }
+          F.geo[len] = skip - foot
+          Object.assign(F, { m, look: footLook, ox: x0 - fx, oy: y0 - fy, cw, ch, used: frameNo, whole: x0 >= 0 && y0 >= 0 && x1 <= W && y1 <= H })
           const fg = footCv.getContext('2d')!
           fg.setTransform(1, 0, 0, 1, 0, 0); fg.globalCompositeOperation = 'source-over'; fg.globalAlpha = 1
           fg.clearRect(0, 0, cw + 2, ch + 2)
@@ -651,11 +683,11 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     const lk = i === 2 ? sprayR * 1.3 : leafK
     const into = (lg: CanvasRenderingContext2D, XX: typeof X, YY: typeof Y, k: number, from: number, box: Box) => {
       if (i === 2) drawDeep(lg, m, t, st, k, XX, YY, tint, sunR, from, settle, box)
-      else if (i >= 3) drawSprays(lg, { ...sprays!, X: XX, Y: YY, time: 0, gust: 0, alpha: 1, from, to: settle, box }, i === 3 ? notFront : inFront)
+      else if (i >= 3) drawSprays(lg, { ...sprays!, X: XX, Y: YY, time: 0, still: true, gust: 0, alpha: 1, from, to: settle, box }, i === 3 ? notFront : inFront)
       else for (const kd of kinds) leavesOf(lg, kd, XX, YY, k, 0, from, settle, box)
     }
     if (full[i]) {
-      const L = layerFor(i, m, t, key, S, v, kWant[i], X0, Y, i === 2 ? (lk / clumpR(m)) * 1.2 : i >= 3 ? (sprayR * 2.2) / (clumpR(m) * 1.5) : leafK, W, H, Math.max(2, (m.end - m.start) * 0.05))
+      const L = layerFor(i, m, t, key, S, v, kWant[i], X0, Y, i === 2 ? (lk / clumpR(m)) * 1.2 : i >= 3 ? (sprayR * 2.2) / (clumpR(m) * 1.5) : leafK, W, H, Math.max(2, (m.end - m.start) * 0.05), pulling && i < 2)
       if (!L) return null
       Object.assign(L, { settled: settle, when: time, frame: frameNo, leafK: lk, overflow: false })
       if (L.lam.length < lamNow.length) L.lam = new Float32Array(lamNow.length)
@@ -735,11 +767,11 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     // (a sapling has no far side: a few blurred clumps behind its first leaves would be a smudge)
     // (it leaves first as the camera pulls back: stretched to a wider view its blurred clumps read as flat
     // dark shapes in the sky, and the far view's crown already stands in for it)
-    const deepA = smooth((nearA - 0.62) / 0.36) * smooth((visible - 25) / 110)
+    const deepA = smooth((nearA - 0.45) / 0.5) * smooth((visible - 25) / 110)
     // (and the far side of an autumn crown is hazed further, toward that blue: embers in the dusk, not a wall of red)
     const haze = mixc(air, [44, 50, 82], fallK * 0.7).map((c) => Math.round(c / 8) * 8) as [number, number, number]
-    // (and never with the cut edge of its canvas in view: then it waits for its repaint)
-    if (L && deepA > 0.01 && (!L.open || covers(L, S, v, W, H))) { dg.globalAlpha = deepA; composite(dg, soften(L, rgb(haze), Math.round((0.2 + 0.4 * fallK) * 25) / 25), sway); dg.globalAlpha = 1 }
+    // (always drawn: its cut edges are feathered, and a repaint fades in over the last picture)
+    if (L && deepA > 0.01) { dg.globalAlpha = deepA; composite(dg, soften(L, rgb(haze), Math.round((0.2 + 0.4 * fallK) * 25) / 25, time), sway); dg.globalAlpha = 1 }
     // the sun shines through the blur of the crown: where it is behind it, a bloom of its light (not a
     // dark blot with rays round it)
     const sun = sunOf(scene), sa = 0.34 * sun.a * leafy * nearA
@@ -749,10 +781,10 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       dg.globalCompositeOperation = 'lighter'; dg.fillStyle = bl; dg.fillRect(sun.x - r, sun.y - r, r * 2, r * 2); dg.globalCompositeOperation = 'source-over'
     }
   }
-  if (farA > 0.01) g.globalAlpha = farA
+  if (farA > 0.01) g.globalAlpha = farC
   if (cache) {
     // the limbs behind the trunk, then the back of the crown, then the leaves there still opening
-    g.globalAlpha = 1; paintWood(g, back); g.globalAlpha = farA
+    g.globalAlpha = 1; paintWood(g, back); g.globalAlpha = farC
     const L = layer(0)
     // (still unseen, as the pull-back begins: the layer is made ready, not drawn)
     if (farA > 0.01) {
@@ -763,7 +795,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     }
   } else if (farA > 0.01) {
     leavesOf(g, 0, X, Y, leafK, time, -Infinity, t, screen)
-    g.globalAlpha = 1; paintWood(g, back); g.globalAlpha = farA
+    g.globalAlpha = 1; paintWood(g, back); g.globalAlpha = farC
     leavesOf(g, 1, X, Y, leafK, time, -Infinity, t, screen)
   } else paintWood(g, back)
   g.globalAlpha = 1
@@ -803,8 +835,9 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   const spots: Spot[] = []
   critterSpots(m, t, X, Y, cr, air.cold, spots, air.bare)
   const foot = wideView ? 104 : 92
-  birdSpots(m, t, X, Y, cr, spots, W, H, foot)
+  // (the fruit first: a bird looking for wood keeps clear of it)
   fruitSpot(m, t, X, Y, cr, spots)
+  birdSpots(m, t, X, Y, cr, spots, W, H, foot)
   if (fewK > 0.5) flowerSpots(m, t, X, Y, cr, spots)
   // up close: nothing half off the screen or under the timeline, and only a few at a time
   // (pulled back, the whole year's company is there)
@@ -824,7 +857,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     babyLeaf(g, trunkTopX + r * 0.85, trunkTopY - r * 0.4, r, Math.PI + 0.55 + (1 - ease) * 0.8, c)
     g.globalAlpha = 1
   }
-  if (farA > 0.01) g.globalAlpha = farA
+  if (farA > 0.01) g.globalAlpha = farC
   if (cache) {
     const L = layer(1)
     if (farA > 0.01) {
@@ -969,7 +1002,7 @@ let frameNo = 0, lastFull = -99
 const popDurOf = (m: TreeModel) => Math.max(0.15, Math.min(1.5, (m.end - m.start) / 40))
 
 /** Get layer i ready to repaint over the crown's extent now and a little ahead, at k device pixels per CSS pixel. */
-function layerFor(i: number, m: TreeModel, t: number, key: string, S: number, v: View, k: number, X: (x: number, y: number) => number, Y: (y: number) => number, leafK: number, W: number, H: number, ahead: number) {
+function layerFor(i: number, m: TreeModel, t: number, key: string, S: number, v: View, k: number, X: (x: number, y: number) => number, Y: (y: number) => number, leafK: number, W: number, H: number, ahead: number, wide = false) {
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity
   for (const l of m.leaves) {
     if (l.t > t + ahead) continue
@@ -980,7 +1013,8 @@ function layerFor(i: number, m: TreeModel, t: number, key: string, S: number, v:
     if (py + r > y1) y1 = py + r
   }
   // close up, only what's on screen or near it
-  const cx0 = -W * MARGIN_X, cy0 = -H * MARGIN_UP, cx1 = W * (1 + MARGIN_X), cy1 = H * (1 + MARGIN_DOWN)
+  const mx = wide ? 0.32 : MARGIN_X, mu = wide ? 0.32 : MARGIN_UP, md = wide ? 0.32 : MARGIN_DOWN
+  const cx0 = -W * mx, cy0 = -H * mu, cx1 = W * (1 + mx), cy1 = H * (1 + md)
   const open = (x0 < cx0 ? 1 : 0) | (y0 < cy0 ? 2 : 0) | (x1 > cx1 ? 4 : 0) | (y1 > cy1 ? 8 : 0)
   x0 = Math.max(cx0, Math.floor(x0)); y0 = Math.max(cy0, Math.floor(y0)); x1 = Math.min(cx1, Math.ceil(x1)); y1 = Math.min(cy1, Math.ceil(y1))
   if (!(x1 > x0 && y1 > y0)) return null
@@ -1037,21 +1071,35 @@ function composite(g: CanvasRenderingContext2D, L: Layer, now: { S: number; x0: 
 
 // The deep of the crown is painted small; this puts it properly out of focus, once whenever it
 // changes: down to a quarter, blurred there (stretching a small picture alone shows its pixels),
-// and back up.
-const soft: { c: HTMLCanvasElement[]; stamp: string } | null = typeof document === 'undefined' ? null : { c: [0, 1, 2, 3].map(() => document.createElement('canvas')), stamp: '' }
-function soften(L: Layer, haze = '', hazeA = 0): Layer {
+// and back up. Where its canvas was cut short of the crown, the cut is feathered away, so an edge
+// that comes into view (scrolling back, pulling back) is a soft fade, never a line. And each new
+// picture fades in over the last one (a repaint that took in a few new clumps, or the autumn's
+// next colour, would otherwise swap the whole back of the crown in one frame).
+const FADE = 0.55
+interface Soft { c: HTMLCanvasElement[]; stamp: string; prev: Layer | null; now: Layer | null; t0: number; mixed: boolean }
+const soft: Soft | null = typeof document === 'undefined' ? null : { c: [0, 1, 2, 3, 4, 5].map(() => document.createElement('canvas')), stamp: '', prev: null, now: null, t0: -99, mixed: false }
+function soften(L: Layer, haze = '', hazeA = 0, time = 0): Layer {
   if (!soft) return L
   const w = L.cw, h = L.ch, aw = Math.ceil(w / 2), ah = Math.ceil(h / 2), bw = Math.ceil(w / 4), bh = Math.ceil(h / 4)
-  const [A, B, C, O] = soft.c
+  const fit = (c: HTMLCanvasElement, cw: number, ch: number) => {
+    if (c.width < cw || c.height < ch) { c.width = Math.max(c.width, cw + 16); c.height = Math.max(c.height, ch + 16) }
+    const x = c.getContext('2d')!
+    x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1; x.clearRect(0, 0, c.width, c.height)
+    return x
+  }
+  const [A, B, C] = soft.c
   const stamp = `${L.frame}|${L.settled}|${w}|${h}|${haze}|${hazeA}`
   if (soft.stamp !== stamp) {
+    // the last picture is kept to fade out from (its canvas swaps with the new one's)
+    // (mid-fade, what is on screen is the mix: that is what the next fade starts from)
+    const was = soft.now, c = soft.c
+    if (was && was.m === L.m) {
+      if (soft.prev && soft.mixed && time - soft.t0 < FADE) { soft.prev = { ...was, cv: c[5] }; [c[4], c[5]] = [c[5], c[4]] }
+      else { soft.prev = was; [c[3], c[4]] = [c[4], c[3]] }
+      soft.t0 = time; soft.mixed = false
+    } else { soft.prev = null; soft.t0 = -99 }
     soft.stamp = stamp
-    const fit = (c: HTMLCanvasElement, cw: number, ch: number) => {
-      if (c.width < cw || c.height < ch) { c.width = Math.max(c.width, cw + 16); c.height = Math.max(c.height, ch + 16) }
-      const x = c.getContext('2d')!
-      x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1; x.clearRect(0, 0, c.width, c.height)
-      return x
-    }
+    const O = soft.c[3]
     fit(A, aw, ah).drawImage(L.cv, 0, 0, w, h, 0, 0, aw, ah)
     fit(B, bw, bh).drawImage(A, 0, 0, aw, ah, 0, 0, bw, bh)
     // two passes of five taps, added up
@@ -1067,13 +1115,45 @@ function soften(L: Layer, haze = '', hazeA = 0): Layer {
     const out = fit(O, w, h)
     out.drawImage(A, 0, 0, aw, ah, 0, 0, w, h)
     // (far things take on the colour of the air)
-    if (haze) { out.globalCompositeOperation = 'source-atop'; out.globalAlpha = hazeA; out.fillStyle = haze; out.fillRect(0, 0, w, h); out.globalCompositeOperation = 'source-over'; out.globalAlpha = 1 }
+    if (haze) { out.globalCompositeOperation = 'source-atop'; out.globalAlpha = hazeA; out.fillStyle = haze; out.fillRect(0, 0, w, h); out.globalAlpha = 1 }
+    // (the cut sides fade out)
+    if (L.open) {
+      out.globalCompositeOperation = 'destination-out'
+      const fx = w * 0.09, fy = h * 0.08
+      const side = (x0: number, y0: number, x1: number, y1: number, rx: number, ry: number, rw: number, rh: number) => {
+        const gr = out.createLinearGradient(x0, y0, x1, y1)
+        gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)')
+        out.fillStyle = gr; out.fillRect(rx, ry, rw, rh)
+      }
+      if (L.open & 1) side(0, 0, fx, 0, 0, 0, fx, h)
+      if (L.open & 4) side(w, 0, w - fx, 0, w - fx, 0, fx, h)
+      if (L.open & 2) side(0, 0, 0, fy, 0, 0, w, fy)
+      if (L.open & 8) side(0, h, 0, h - fy, 0, h - fy, w, fy)
+    }
+    out.globalCompositeOperation = 'source-over'
+    soft.now = { ...L, cv: O }
   }
-  return { ...L, cv: O }
+  const now = soft.now!
+  const prev = soft.prev, u = (time - soft.t0) / FADE
+  if (!prev || u >= 1 || u < 0) return now
+  // the old picture and the new, mixed (added at a and 1 - a: the mass behind never thins mid-fade),
+  // in the new one's frame of the tree
+  const a = u * u * (3 - 2 * u)
+  const x = fit(soft.c[5], w, h)
+  x.globalCompositeOperation = 'lighter'
+  x.globalAlpha = a; x.drawImage(now.cv, 0, 0, w, h, 0, 0, w, h)
+  const r = (now.S / prev.S) * (now.k / prev.k)
+  const px = (now.vx + ((prev.ox - prev.vx) / prev.S) * now.S - now.ox) * now.k
+  const py = (now.gy - ((prev.gy - prev.oy) / prev.S) * now.S - now.oy) * now.k
+  x.globalAlpha = 1 - a; x.drawImage(prev.cv, 0, 0, prev.cw, prev.ch, px, py, prev.cw * r, prev.ch * r)
+  x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1
+  soft.mixed = true
+  return { ...now, cv: soft.c[5] }
 }
 
 /** Where a limb's foot is painted before it is laid over the trunk (drawTree feet). */
-const footCv: HTMLCanvasElement | null = typeof document === 'undefined' ? null : document.createElement('canvas')
+/** Each limb foot's last painting (by branch), with the shape it was painted for, relative to the foot. */
+const FEET = new Map<number, { cv: HTMLCanvasElement; m: TreeModel; look: string; geo: Float32Array; ox: number; oy: number; cw: number; ch: number; used: number; whole: boolean }>()
 
 interface WoodSet { shadow: Path2D; body: Path2D; inner: Path2D; light: Path2D; snow: Path2D | null }
 function woodSet(snow: number): WoodSet {
