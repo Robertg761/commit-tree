@@ -445,7 +445,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     // base radius from the commits flowing through it; never more than a share of the wood it grows from
     let r: number
     if (b.kind === 0) r = TR[0]
-    else if (b.kind === 4) r = TR[0] * 0.5 * Math.sqrt(b.share / 0.2)
+    else if (b.kind === 4) r = TR[0] * 0.5 * Math.sqrt(b.share / 0.2) * (m.style.kind === 'willow' ? 1.2 : 1)
     else {
       let fl = 0
       for (let i = b.u0; i < b.u1; i++) fl += flow[i]
