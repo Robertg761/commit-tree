@@ -13,7 +13,7 @@ import { nearFans, settle, type Spot } from './room'
 import { barkLook, paintBark } from './bark'
 import { KEPT, KS, WR, WX, WY, keepWood, resetWood } from './wood'
 import { CLEAR, seasonMix, weatherAt, weatherNow, type Weather } from './weather'
-import { drawWillow, drawWillowDeep, willowFar } from './willow'
+import { drawWillow, drawWillowDeep, willowFar, willowReach } from './willow'
 import { SPRAY, drawDapples, drawDeep, drawNear, drawShafts, drawSprays, drawTuft, fallOf, fallen, nearOf, poseFlowers, shedOf, turnFam, turnOf, type NearSpec, type SprayCtx } from './paint'
 
 export interface View { s: number; x0: number; gy: number }
@@ -438,6 +438,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   const prune = nearSet ? smooth((nearA - 0.3) / 0.45) : 0
   const bare = nearSet && prune > 0.001 ? nearSet.keep : null, upto = bare ? nearSet!.upto : null
   const leadPx = Math.max(0.02, m.leadAt(t)) * S
+  const willowR = m.style.kind === 'willow' && m.limbs.length > 1 ? willowReach(m) : null
   tips.length = 0; crotches.length = 0
   for (let bi = 0; bi < bs.length; bi++) {
     const b = bs[bi]
@@ -465,6 +466,8 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     if (upto && b.kind >= 1 && b.kind <= 3) cap = Math.min(len - 1, Math.max(1, upto[bi]))
     if (bare && b.kind >= 2 && !bare[bi]) cap = 0
     if (cap < len - 1) cap += (len - 1 - cap) * (1 - prune)
+    // (pulled back, a willow's wood stops inside its curtains: willow.ts)
+    if (willowR && farA > 0) cap = Math.min(cap, len - 1 + (willowR[bi] - len + 1) * farA)
     if (cap < 0.05) continue
     if (t < b.ts[0]) continue
     let endT = 0

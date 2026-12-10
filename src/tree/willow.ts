@@ -84,8 +84,8 @@ function colourOf(tone: number, k: number, c: number): RGB {
   // (yellow darkened is olive: in shade it goes toward amber instead, and never as dark)
   // (deep in the curtain an olive-gold, a little darker: depth behind the lit strands, never brown)
   // (the back of the curtain an olive-gold, deeper and cooler, the front lit: two planes, not one flat tone)
-  const h = warm ? hueToward(H, 46, 0.6 * Math.pow(1 - k, 1.1) * (0.6 + 0.4 * (3 - c) / 3)) + (c - 1.5) * 2.4 : hueToward(H, 150, 0.22 * (1 - k)) + (c - 1.5) * 2.5
-  const s = S * (warm ? 0.7 + 0.3 * k : 0.72 + 0.3 * k)
+  const h = warm ? hueToward(H, 44, 0.6 * Math.pow(1 - k, 1.1) * (0.6 + 0.4 * (3 - c) / 3)) + (c - 1.5) * 2.4 : hueToward(H, 150, 0.22 * (1 - k)) + (c - 1.5) * 2.5
+  const s = S * (warm ? 0.76 + 0.26 * k : 0.72 + 0.3 * k)
   const l = L * (warm ? 0.62 + 0.5 * k : 0.6 + 0.52 * k) * (0.76 + 0.16 * c)
   return mixRgb(hslRgb(h, s, Math.min(90, l)), VIOLET, (warm ? 0.22 : 0.2) * Math.max(0, 1 - k * 2.2))
 }
@@ -292,6 +292,35 @@ function curtainOf(m: TreeModel): Curtain {
   return c
 }
 
+const reaches = new WeakMap<TreeModel, Float32Array>()
+/**
+ * How far along each branch a willow's wood is drawn pulled back (its last point; -1: not at all).
+ * Its limbs arch out to the edge of the dome, and their ends and the shoots and twigs out there stood
+ * out past the curtains, or above them where no strand hangs in front: so the wood stops inside
+ * them, the strands hang on from where the year's leaves are. Never short of what sits on it.
+ */
+export function willowReach(m: TreeModel) {
+  let r = reaches.get(m)
+  if (r) return r
+  const bs = m.branches
+  r = new Float32Array(bs.length)
+  for (let i = 0; i < bs.length; i++) {
+    const b = bs[i], last = b.xs.length - 1
+    r[i] = b.kind === 0 || b.kind === 4 ? last : last * (b.kind === 1 ? 0.7 : 0.78)
+    // (a shoot or twig from past where the wood it grows from stops isn't drawn)
+    if (b.kind >= 2 && b.parent > 0 && b.at > r[b.parent] + 0.5) r[i] = -1
+  }
+  const hold = (b0: number | undefined, i0: number | undefined) => {
+    let b = b0 ?? -1, i = (i0 ?? 0) + 1
+    while (b > 0) { r![b] = Math.max(r![b], Math.min(bs[b].xs.length - 1, i)); i = bs[b].at + 1; b = bs[b].parent }
+  }
+  for (const c of m.critters) hold(c.ab, c.ai)
+  for (const c of m.birds) hold(c.ab, c.ai)
+  if (m.fruit) hold(m.fruit.ab, m.fruit.ai)
+  reaches.set(m, r)
+  return r
+}
+
 let pullFrom = -1
 /**
  * How far pulled back a willow is drawn (draw.ts farA), given how far its camera is (`far`). Pulling
@@ -381,7 +410,7 @@ export function drawWillow(g0: CanvasRenderingContext2D, m: TreeModel, t: number
     // (and the curtain hangs in folds: lit locks and shaded hollows between them, down its length)
     const fold = Math.sin((l.bx - cx) * 34 + 1.7) * 0.5 + Math.sin((l.bx - cx) * 13 + 0.4) * 0.35
     const lt = cur.lit[i]
-    const rf = [-0.25, 0.45, 1.8][lt] + 1.7 * shade + 1.5 * (high - 0.5) + (l.h2 - 0.5) * 0.7 + fold * (lt ? 0.9 : 0.4) - (lt < 2 ? 1.6 * cur.part[i] : 0)
+    const rf = [-0.6, 0.45, 1.9][lt] + 1.7 * shade + 1.5 * (high - 0.5) + (l.h2 - 0.5) * 0.7 + fold * (lt ? 0.9 : 0.4) - (lt < 2 ? 1.6 * cur.part[i] : 0)
     const row = Math.max(0, Math.min(SHADES - 1, Math.round(rf)))
     // the length of atlas cell nearest its own shape
     const ratio = hang / w
