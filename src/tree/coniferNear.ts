@@ -93,15 +93,27 @@ export function drawNearBoughs(g: CanvasRenderingContext2D, c: SprayCtx, want: (
   let sap = 0
   while (sap < NT - 1 && tr.ts[sap + 1] <= m.start + 1) sap++
   zLow = Math.min(zLow, tr.ys[0] + (tr.ys[sap] - tr.ys[0]) * 0.32)
-  if (Number.isFinite(zLow) && want(probe)) {
+  // (the sapling's own whorls come round in front of its stem too: on the start screen it was a
+  // brown pole in front of every spray. Only early in the year, on the stem it had before it: up
+  // the grown trunk the climb keeps the bark, and whatever sits on it, in view)
+  const backT = want(probe), sapF = clamp01(1 - (t - m.start) / 30)
+  if (Number.isFinite(zLow) && (backT || sapF > 0)) {
     const tipY = Y(tr.ys[tip]), stepPx = c.leaf * 0.56
-    let acc = 0, q = 0
+    // (each spray numbered from the foot of the stem, the same in every frame: numbered from the
+    // first piece of stem in view they all changed as the camera climbed past one; and the long
+    // ones long on both sides, the missing ones and those in front taken in turn from each side,
+    // so a sapling's few don't all fall on one side and lean it)
+    let acc = 0, q = 0, nMiss = 0, nF = 0
     for (let i = 1; i <= tip; i++) {
       if (tr.ys[i] < zLow - 0.01) continue
       const xa = X(tr.xs[i - 1], tr.ys[i - 1]), ya = Y(tr.ys[i - 1]), xb = X(tr.xs[i], tr.ys[i]), yb = Y(tr.ys[i])
       const seg = Math.hypot(xb - xa, yb - ya)
-      if (Math.max(ya, yb) < by0 - pad || Math.min(ya, yb) > by1 + pad) { acc = 0; continue }
+      const off = Math.max(ya, yb) < by0 - pad || Math.min(ya, yb) > by1 + pad
       for (; acc < seg; acc += stepPx, q++) {
+        const long = hash(q * 9.1 + 4.4) > 0.68, hq = hash(q * 3.7)
+        const miss = hash(q * 5.3 + 0.7) < 0.32 ? (nMiss++ % 2 ? 1 : -1) : 0
+        const fSd = hash(q * 2.9 + 0.3) < 0.7 ? (nF++ % 2 ? -1 : 1) : 0
+        if (off) continue
         const f = acc / Math.max(1e-6, seg), x = xa + (xb - xa) * f, y = ya + (yb - ya) * f
         // (the sapling's stem, there before the year begins, has its needles from the first frame)
         const ts = tr.ts[i - 1] + (tr.ts[i] - tr.ts[i - 1]) * f, open = ts <= m.start + 1 ? m.start - 30 : ts + 1
@@ -111,15 +123,17 @@ export function drawNearBoughs(g: CanvasRenderingContext2D, c: SprayCtx, want: (
         // (shorter toward the leader's tip: it narrows to a point)
         const up = clamp01((y - tipY) / (c.leaf * 5))
         for (const sd of [-1, 1]) {
-          const h = hash(q * 3.7 + sd), h2 = hash(q * 5.3 + sd * 2.1)
+          const h = hq * 0.65 + 0.35 * hash(q * 3.7 + sd), h2 = hash(q * 5.3 + sd * 2.1)
           // (not a tidy column: some longer, reaching out of the trunk's shade, a few missing)
-          if (h2 < 0.18 && up > 0.5) continue
-          const len = c.leaf * (0.6 + 1.1 * up) * (0.7 + 0.35 * h + (h2 > 0.75 ? 0.6 : 0)) * (0.5 + 0.5 * g2)
+          if (sd === miss && up > 0.5) continue
+          const inF = ts <= m.start + 1 && sd === fSd && hash(q * 4.1 + 2.2) < sapF
+          if (inF === backT) continue
+          const len = c.leaf * (0.6 + 1.1 * up) * (0.7 + 0.35 * h + (long ? 0.36 + 0.24 * h2 : 0)) * (0.5 + 0.5 * g2)
           const ang = 0.05 + 0.45 * h + 0.25 * (1 - up) + sway * Math.sin(c.time * 1.5 + q + sd)
           const cx = x + sd * len * 0.42 * Math.cos(ang), cy = y + len * 0.42 * Math.sin(ang) - c.leaf * 0.1
           if (cx + len < bx0 || cx - len > bx1 || cy + len < by0 || cy - len > by1) continue
           const sun = sd > 0 ? c.sunR * 2 - 1 : 1 - c.sunR * 2
-          const row = Math.min(SP.SHADES - 2, Math.floor(clamp01(0.22 + 0.18 * sun + 0.3 * (1 - up) + 0.2 * h) * (SP.SHADES - 1)))
+          const row = Math.min(SP.SHADES - 2, Math.floor(clamp01(0.22 + 0.18 * sun + 0.3 * (1 - up) + 0.2 * h + (inF ? 0.15 : 0)) * (SP.SHADES - 1)))
           stamp(greens[Math.floor(hash(q * 1.3 + sd * 0.7) * greens.length)], cx, cy, len, ang, sd, row, h < 0.5 ? 0 : 1)
         }
       }
