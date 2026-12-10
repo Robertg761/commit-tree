@@ -25,6 +25,7 @@ function hintFor(text: string): string {
   if (/^github\.com\/?$/i.test(s)) return 'Add the owner and repo after it: github.com/owner/repo'
   if (/^github\.com\/[A-Za-z0-9-]{1,39}\/?$/i.test(s) || /^[A-Za-z0-9-]{1,39}\/$/.test(s)) return `That's a person, not a repo. Add the repo's name: ${s.replace(/^github\.com\//i, '').replace(/\/$/, '')}/repo`
   if (/^[A-Za-z0-9._-]{1,100}$/.test(s)) return `Add the owner too: owner/${s}`
+  { const m = /^([A-Za-z0-9-]{1,39})\s+([A-Za-z0-9._-]{1,100})$/.exec(s); if (m) return `Put a slash between them: ${m[1]}/${m[2]}` }
   if (/^[a-z0-9.-]+\.[a-z]{2,}\//i.test(s) && !/^github\.com/i.test(s)) return 'Only GitHub repos for now: github.com/owner/repo'
   if (/^(github\.com\/)?(orgs|sponsors|topics|marketplace|settings|explore|users|organizations)\//i.test(s)) return 'That\'s a GitHub page, not a repo. Paste a repo: github.com/owner/repo'
   return 'Paste a GitHub repo, like github.com/Robertg761/hermit or Robertg761/hermit'
@@ -41,6 +42,7 @@ export function Home() {
   const setError = useGame((s) => s.setError)
   const target = useGame((s) => s.target)
   const leaving = useGame((s) => s.leaving)
+  const again = useGame((s) => s.again)
   const [text, setText] = useState(error?.repo ?? '')
   const [token, setToken] = useState(() => sessionStorage.getItem('commit-tree:token') ?? '')
   const [showToken, setShowToken] = useState(false)
@@ -59,10 +61,18 @@ export function Home() {
   // a shared link (?repo=...) says which repo it is planting, in the box
   useEffect(() => { if (busy && target) setText(target) }, [busy, target])
   // an error from a deep link (?repo=...) brings its repo back into the box, ready to fix
+  // (the caret at the end of the name, so a typed key edits it rather than replacing it)
   useEffect(() => {
     if (error?.repo) setText(error.repo)
-    if (error && finePointer) requestAnimationFrame(() => { input.current?.focus({ preventScroll: true }); input.current?.select() })
+    if (error && finePointer) requestAnimationFrame(() => { const el = input.current; if (!el) return; el.focus({ preventScroll: true }); el.setSelectionRange(el.value.length, el.value.length) })
   }, [error])
+  // (Escape walks away from a load, as Cancel does)
+  useEffect(() => {
+    if (!busy) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { sfx.tick(440); cancelLoad() } }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [busy, cancelLoad])
   const [secs, setSecs] = useState(0)            // how long this load has run, shown once it's a wait
   useEffect(() => {
     setSlow(false); setSecs(0)
@@ -90,11 +100,11 @@ export function Home() {
   const hint = !busy && (text.trim() ? (!parsed && (paused || nudge) ? hintFor(text) : null) : nudge ? 'Paste a GitHub repo link first, or grow one of the trees below.' : null)
 
   return (
-    <div ref={root} className={`home ${cold ? 'cold' : first ? 'first' : 'again'} ${busy ? 'busy' : ''} ${leaving ? 'leaving' : ''} ${error && !busy ? 'has-err' : ''}`}>
+    <div ref={root} className={`home ${cold ? 'cold' : first ? 'first' : 'again'} ${busy && again ? 'reopen' : ''} ${busy && slow ? 'slow' : ''} ${busy ? 'busy' : ''} ${leaving ? 'leaving' : ''} ${error && !busy ? 'has-err' : ''}`}>
       <div className="topbar"><SoundToggle /></div>
-      <p className="kicker">Hackyard Yard #8 · Wrapped</p>
+      <p className="kicker">Hackyard · Yard #8 · Wrapped</p>
       <h1 aria-label="Commit Tree">{'Commit Tree'.split(' ').map((w, wi) => <span className="word" key={wi}>{[...w].map((ch, ci) => <span key={ci} style={{ animationDelay: `${0.1 + ('Commit Tree'.split(' ').slice(0, wi).join('').length + ci) * 0.045}s` }}>{ch}</span>)}</span>)}</h1>
-      <p className="tagline">Plant any GitHub repo and scroll through its&nbsp;{year}. <br />Watch a year of real commits grow into a tree.</p>
+      <p className="tagline">Plant any GitHub repo and <span className="by-mouse">scroll</span><span className="by-touch">swipe</span> through its&nbsp;{year}. <br />Watch a year of real commits grow into a tree.</p>
       {/* (the wrapper carries the entrance, the form only the shake: ending a shake must not replay the entrance) */}
       <div className="paste-wrap">
       <form className={`paste glass ${shake ? 'shake' : ''}`} onSubmit={(e) => { e.preventDefault(); submit() }}>
@@ -128,10 +138,10 @@ export function Home() {
       <p className="fine legend">
         <span><img alt="" src={iconURL('leaf', null)} />leaves are commits</span>
         <span><img alt="" src={iconURL('blossom', null)} />blossoms are releases</span>
-        <span><img alt="" src={iconURL('bird:', null)} />birds are newcomers</span>
+        <span><img alt="" src={iconURL('bird:', null)} />birds are people or projects</span>
         <span><img alt="" src={iconURL('fruit', null)} />the golden fruit is the busiest day</span>
       </p>
-      <p className="fine">
+      <p className="fine note">
         Reads public repos from the GitHub API, right in your browser. No sign-in.{' '}
         <button type="button" className="link" onClick={() => setShowToken((v) => !v)}>{showToken ? 'Hide token' : 'Got a token?'}</button>
       </p>

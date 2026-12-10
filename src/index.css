@@ -151,7 +151,7 @@ canvas.tree { touch-action: pan-y; cursor: default; }
 .hl-list { list-style: none; padding: 0; margin: 1.05rem 0 1rem; display: grid; gap: .8rem; max-width: 25rem; }
 .hl-list li { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr) 3.3em; align-items: baseline; column-gap: .4rem; row-gap: .42rem; text-shadow: 0 2px 12px rgba(12, 10, 30, .6); }
 .hl-list li > i { font: 800 2.2rem/1 var(--serif); font-style: normal; font-variation-settings: "SOFT" 100, "WONK" 1; font-variant-numeric: lining-nums; color: var(--pale); }
-.hl-list li > span { font: 650 1.45rem/1.1 var(--serif); letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hl-list li > span { font: 650 1.45rem/1.08 var(--serif); letter-spacing: -.01em; text-wrap: balance; overflow-wrap: anywhere; }
 .hl-list li > b { font: 800 1.45rem/1 var(--serif); font-variant-numeric: lining-nums tabular-nums; text-align: right; }
 .hl-list li > span { padding-right: 1.2rem; }
 .hl-list li > u { grid-column: 2 / 4; height: 5px; border-radius: 3px; background: rgba(255, 246, 230, .16); position: relative; text-decoration: none; }
@@ -177,6 +177,7 @@ canvas.tree { touch-action: pan-y; cursor: default; }
 .hl-key b { font-weight: 750; color: var(--cream); }
 .hl-cta { pointer-events: auto; display: inline-flex; align-items: center; justify-content: center; gap: .5rem; min-height: 52px; margin-top: 1.6rem; padding: 0 1.6em; border-radius: 999px; border: 0; font: 800 1.05rem/1 var(--sans); color: #3a1f05; background: linear-gradient(180deg, #ffd884, var(--gilt)); box-shadow: 0 6px 20px rgba(255, 180, 60, .4), inset 0 1px 0 rgba(255, 255, 255, .6); }
 .hl-cta:hover { box-shadow: 0 10px 28px rgba(255, 170, 60, .6), inset 0 1px 0 rgba(255, 255, 255, .6); }
+.hl-cta:active { transform: scale(.97); filter: brightness(1.08); box-shadow: 0 3px 12px rgba(255, 170, 60, .5), inset 0 1px 0 rgba(255, 255, 255, .6); transition: transform .08s ease, filter .08s ease; }
 /* the finale's totals */
 .hl-tot { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; column-gap: 2.2rem; margin-top: 1.5rem; }
 .hl-tot div { display: grid; align-content: start; gap: .42rem; font: 600 .95rem/1.2 var(--sans); color: var(--pale); text-shadow: 0 1px 8px rgba(12, 10, 30, .7); }
@@ -192,7 +193,7 @@ canvas.tree { touch-action: pan-y; cursor: default; }
 .hl.fin .hl-tot, .hl.fin.bot .hl-tot { animation-delay: 2.5s; }
 .hl.fin .hl-cta { animation-delay: 2.9s; }
 .hl-fade.fv { animation: fade 1.4s ease-out 1s backwards; }
-.hl.fin.out, .hl-fade.fv.out { opacity: 0; transition: opacity .4s ease; }
+.hl.fin.out, .hl-fade.fv.out { opacity: 0; transition: opacity .25s ease; }
 .only-narrow { display: none; }
 
 /* ---- between highlights: the date and the commits so far, one quiet line, top left ---- */
@@ -353,7 +354,7 @@ canvas.tree { touch-action: pan-y; cursor: default; }
 .actions .button.primary.wait { opacity: .55; pointer-events: none; }
 .actions .pill.dark { min-height: 48px; padding: 0 1.15em; color: #fff4e4; background: rgba(18, 14, 40, .62); border: 1px solid rgba(255, 255, 255, .22); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); font-weight: 650; text-shadow: none; }
 /* the share screen: the scene behind the card steps back */
-.overlay.ph-reveal { background: rgba(12, 10, 32, .5); animation: dim-in .6s ease backwards; }
+.overlay.ph-reveal { background: rgba(12, 10, 32, .5); animation: screen-in .6s ease backwards; }
 @keyframes dim-in { from { background: rgba(12, 10, 32, 0); } }
 .cardwrap.ready::after { opacity: .3; }
 @media (max-width: 560px) {
@@ -388,6 +389,13 @@ canvas.tree { touch-action: pan-y; cursor: default; }
 .hl.fin.quick .hl-tot, .hl.fin.quick.bot .hl-tot { animation-delay: .8s; }
 .hl.fin.quick .hl-cta { animation-delay: 1.05s; }
 .hl-fade.fv.quick { animation-delay: 0s; animation-duration: .8s; }
+/* (from the year's total the tree settles into the finale's place first: the words wait until it has nearly) */
+.hl.fin.quick.late .hl-kick { animation-delay: .75s; }
+.hl.fin.quick.late .hl-hero { animation-delay: .9s; }
+.hl.fin.quick.late .hl-why { animation-delay: 1.15s; }
+.hl.fin.quick.late .hl-tot, .hl.fin.quick.late.bot .hl-tot { animation-delay: 1.35s; }
+.hl.fin.quick.late .hl-cta { animation-delay: 1.55s; }
+.hl-fade.fv.quick.late { animation-delay: .4s; }
 /* the opening comes up in order, and drifts up as it goes */
 .hl.open { translate: 0 calc(var(--ovd, 0) * -12px); }
 /* (the rise starts once the block is showing, so it is seen; the drift is only on the way out) */
@@ -396,7 +404,7 @@ canvas.tree { touch-action: pan-y; cursor: default; }
 .hl.open .only-wide > :nth-child(1) { animation-delay: .5s; } .hl.open .only-wide > :nth-child(2) { animation-delay: .62s; } .hl.open .only-wide > :nth-child(3) { animation-delay: .72s; }
 .stage { --ov2: 0; }
 .hl.open.bot, .hl-fade.ov.only-narrow { opacity: var(--ov2); }
-.hl-how { margin: .75rem 0 0; font: 550 .86rem/1.35 var(--sans); color: rgba(255, 246, 230, .88); text-shadow: 0 1px 8px rgba(12, 10, 30, .6); }
+.hl-how { margin: .75rem 0 0; text-wrap: pretty; font: 550 .86rem/1.35 var(--sans); color: rgba(255, 246, 230, .88); text-shadow: 0 1px 8px rgba(12, 10, 30, .6); }
 /* a hint to keep going, after a pause */
 .nudge { position: absolute; z-index: 4; left: 50%; bottom: 96px; transform: translate(-50%, 6px); display: flex; align-items: center; min-height: 36px; padding: 0 1rem; border-radius: 999px; font: 650 .84rem/1 var(--sans); color: #fff4e4; background: rgba(18, 14, 40, .5); border: 1px solid rgba(255, 255, 255, .18); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); opacity: 0; pointer-events: none; transition: opacity .6s ease, transform .6s ease; }
 .nudge i { display: inline-block; font-style: normal; margin-left: .3em; animation: nudge 1.6s ease-in-out infinite; }
@@ -446,9 +454,16 @@ button:active, .button:active, .pill:active { transform: scale(.97); }
 .app.card-out.tree-up > canvas.backdrop, .app.card-out.tree-up > .overlay { opacity: 0; }
 .app.card-out .reveal { transition: transform .45s ease; }
 .app.card-out.tree-up .reveal { transform: translateY(16px); }
+/* (the press is answered at once: the card's buttons dim while the tree is drawn underneath) */
+.app.card-out .overlay.ph-reveal .actions, .app.card-out .overlay.ph-reveal .back { opacity: .35; transition: opacity .2s ease; }
+.app.card-out.tree-up .overlay.ph-reveal .actions, .app.card-out.tree-up .overlay.ph-reveal .back { opacity: 0; }
+/* (and the finale's words and the screen's furniture wait under the card until it has mostly gone: never two titles,
+   two rows of numbers or two sets of buttons on top of each other) */
+.app.card-out .grow .hl.fin, .app.card-out .grow .hl-fade.fv, .app.card-out .grow .fin-moon, .app.card-out .grow .topbar, .app.card-out .grow .progress { filter: opacity(0); }
+.app.card-out.tree-up .grow .hl.fin, .app.card-out.tree-up .grow .hl-fade.fv, .app.card-out.tree-up .grow .fin-moon, .app.card-out.tree-up .grow .topbar, .app.card-out.tree-up .grow .progress { filter: opacity(1); transition: filter .4s ease .32s; }
 /* the share screen fades up over the finished tree, which stays underneath until it has */
 .app.over > canvas.backdrop { animation: screen-in .55s cubic-bezier(.4, 0, .2, 1) backwards; }
-.app.over > .overlay.ph-reveal { animation: dim-in .5s ease backwards, screen-in .4s ease backwards; }
+.app.over > .overlay.ph-reveal { animation: screen-in .5s ease backwards; }
 .app.over > .grow { pointer-events: none; }
 @keyframes screen-in { from { opacity: 0; } }
 /* ---- the start screen: coming back, planting in place, hints and errors (nav thread) ---- */
@@ -490,7 +505,7 @@ button:active, .button:active, .pill:active { transform: scale(.97); }
 
 /* a shared link: the meadow alone for a moment; the start screen shows (already settled) only if planting takes a while */
 .home.cold > *, .home.cold h1 .word span { animation: none; }
-.home.cold > :not(.topbar) { animation: fade .45s ease-out .7s backwards; }
+.home.cold > * { animation: fade .45s ease-out .7s backwards; }
 /* the title's kicker and the sound switch arrive with the title, not before it */
 .home.first .kicker { animation: fade .6s ease-out .05s backwards; }
 .home.first .topbar { animation: fade .6s ease-out .3s backwards; }
@@ -512,3 +527,19 @@ button:active, .button:active, .pill:active { transform: scale(.97); }
   /* (an error already says what to do: the footnote steps aside so the seed below stays clear of words) */
   .home.has-err > .fine:not(.tokenbox) { display: none; }
 }
+/* a reload, or a page opened again: the meadow alone, on that moment's sky; the start screen only if it takes a while */
+.home.cold.reopen > * { animation-delay: 2.4s; }
+/* arriving from the story or the card: the meadow covers what was there first, then the words come up */
+.overlay.arrive .home.again > .kicker, .overlay.arrive .home.again > .topbar { animation: fade .45s ease-out .4s backwards; }
+.overlay.arrive .home.again h1 .word span { animation-delay: .4s !important; }
+.overlay.arrive .home.again .tagline { animation-delay: .44s; }
+.overlay.arrive .home.again .paste-wrap { animation-delay: .48s; }
+.overlay.arrive .home.again .examples, .overlay.arrive .home.again .fine { animation-delay: .52s; }
+/* "Plant another": the card sinks and its shade lifts while the meadow turns to morning under it */
+.app > .overlay.ph-reveal.homeward { pointer-events: none; animation: dim-out .45s ease forwards; }
+.overlay.homeward .reveal { opacity: 0; transform: translateY(16px); transition: opacity .28s ease, transform .4s ease; }
+.overlay.homeward .back { opacity: 0; transition: opacity .2s ease; }
+@keyframes dim-out { from { background: rgba(12, 10, 32, .5); } to { background: rgba(12, 10, 32, 0); } }
+/* the footnote keeps its words readable over the low sun, and its link is a finger-sized target */
+.home > .fine.note { background: rgba(28, 20, 52, .34); border-radius: 999px; padding: .32rem .95rem; }
+.home .fine.note .link { padding: .55rem .35rem; margin: -.55rem -.35rem; }

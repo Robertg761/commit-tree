@@ -4,6 +4,7 @@ import { loadYear } from './data'
 import { loadRepoYear } from './repo/load'
 import { RepoError, parseRepo } from './repo/github'
 import { tooQuiet } from './repo/story'
+import { drawCardAhead } from './card'
 
 export type Phase = 'home' | 'loading' | 'intro' | 'play' | 'reveal'
 export interface LoadError { message: string; kind: string; resetAt?: number; repo?: string }
@@ -11,7 +12,7 @@ export interface LoadError { message: string; kind: string; resetAt?: number; re
 /** The app's pages as the browser's history holds them: the home page, a story (?repo=owner/name or
  *  ?play=robert), and the share card on top of its story. `h` counts the steps back to a home page
  *  (-1: none below, the visit began on a shared link), so "home" can go back rather than pile up pages. */
-export interface NavState { story?: 1; card?: 1; h: number; at?: number | 'end' }
+export interface NavState { story?: 1; card?: 1; h: number; at?: number | 'end'; day?: number }
 export function navState(): NavState {
   const s = history.state, q = new URLSearchParams(location.search)
   if (s && typeof s.h === 'number') return s
@@ -25,6 +26,17 @@ function urlFor(q: string) {
   u.search = [q.replace(/^\?/, ''), ...keep].filter(Boolean).join('&')
   return u
 }
+/** A visit that begins on a story's address (a shared link, or a reload): the app starts out planting it, so the
+ *  start screen never shows its first-visit entrance for a moment before the load begins. A reload of a moment or
+ *  of the card opens on that moment's sky (the year is one long day: January is morning, December night). */
+const boot = (() => {
+  if (typeof location === 'undefined') return null
+  const q = new URLSearchParams(location.search), repo = q.get('repo') && parseRepo(q.get('repo')!)
+  if (!repo && q.get('play') !== 'robert') return null
+  const n = history.state as Partial<NavState> | null
+  const again = !!n && (n.at !== undefined || !!n.card)
+  return { phase: 'loading' as Phase, target: repo || '', again, veilT: n?.card ? 358 : again && typeof n?.day === 'number' ? n.day : 24 }
+})()
 /** Keep the address bar shareable. push: a new page in the history (Back returns to the one before). */
 function setUrl(q: string, push = false, state?: NavState) {
   const u = urlFor(q)
@@ -68,6 +80,11 @@ interface State {
   route: () => void
   /** The start screen is fading out: the year is loaded and the story comes next. */
   leaving: boolean
+  /** The story is fading its words out on the way to the start screen (the start screen follows a moment later). */
+  exiting: boolean
+  /** The load is reopening a page left earlier (a reload, or Forward to a year no longer in memory): it opens on
+   *  that moment's sky, with the start screen's words kept out of the way unless it takes a while. */
+  again: boolean
   loadRepo: (name: string, replace?: boolean) => Promise<void>
   loadRobert: (replace?: boolean) => Promise<void>
   /** Walk away from a load that is taking too long: back to the start screen, its answer ignored. */
@@ -106,6 +123,20 @@ function reopen(again: boolean): { phase: Phase; resume: boolean | number | 'end
   if (!again) return { phase: 'play', resume: false }
   return n.card ? { phase: 'reveal', resume: false } : { phase: 'play', resume: n.at ?? false }
 }
+/** What a load opens on: a page left earlier opens on its own sky, anything else on the start screen's morning. */
+function opening(replace: boolean) {
+  const n = navState(), again = replace && (n.at !== undefined || !!n.card)
+  return { again, veilT: n.card ? 358 : again && typeof n.day === 'number' ? n.day : 24 }
+}
+/** Leaving the story for the start screen: its words, bars and buttons fade first (at once, so the press is
+ *  answered), and the start screen and its meadow come up a moment later, over the tree as it was left. */
+let exitTimer = 0
+function exitStory(then: () => void) {
+  clearTimeout(exitTimer)
+  if (useGame.getState().phase !== 'play') { then(); return }
+  useGame.setState({ exiting: true })
+  exitTimer = window.setTimeout(then, 170)
+}
 /** The start screen's words fade out (a quarter second) before the story takes the screen. */
 async function leave(signal: AbortSignal) {
   if (useGame.getState().phase !== 'loading') return
@@ -115,24 +146,25 @@ async function leave(signal: AbortSignal) {
 }
 
 export const useGame = create<State>((set) => ({
-  data: null, error: null, phase: 'home', lightsOn: false, run: null, attempt: 0, step: '', target: '', leaving: false, resume: false, veilT: 24,
+  data: null, error: null, phase: boot?.phase ?? 'home', lightsOn: false, run: null, attempt: 0, step: '', target: boot?.target ?? '', leaving: false, exiting: false, again: boot?.again ?? false, resume: false, veilT: boot?.veilT ?? 24,
   goHome: () => set((s) => {
-    inFlight?.abort(); inFlight = null; resetLive()
+    clearTimeout(exitTimer); inFlight?.abort(); inFlight = null; resetLive()
     if (s.data) kept = { data: s.data, run: s.run }
     if (new URLSearchParams(location.search).has('repo') || new URLSearchParams(location.search).has('play')) setUrl('', false, { h: 0 })
-    return { phase: 'home', error: null, run: null, lightsOn: false, leaving: false }
+    return { phase: 'home', error: null, run: null, lightsOn: false, leaving: false, exiting: false, again: false }
   }),
   toHome: () => {
-    const n = navState()
-    if (n.h > 0) { history.go(-n.h); return }   // (the popstate that follows brings the home page)
-    // (a visit that began on a shared link has no home page behind it: add one, so Back returns to the story)
+    // (a new page on top, as any link would: Back returns to the story or the card just left, at its moment)
     history.pushState({ h: 0 }, '', urlFor(''))
-    useGame.getState().goHome()
+    exitStory(() => useGame.getState().goHome())
   },
   route: () => {
     const g = useGame.getState(), u = new URLSearchParams(location.search), n = navState()
     const repo = (u.get('repo') && parseRepo(u.get('repo')!)) || null, robert = u.get('play') === 'robert'
-    if (!repo && !robert) { if (g.phase !== 'home') g.goHome(); return }
+    clearTimeout(exitTimer)
+    if (!repo && !robert) { if (g.phase !== 'home') exitStory(() => useGame.getState().goHome()); return }
+    // (Back then Forward again before the story had gone: it stays)
+    if (g.exiting) set({ exiting: false })
     const here = sameYear(g.data, repo)
     if (here && g.phase === 'reveal' && !n.card) {
       if (restartOnPop) { restartOnPop = false; g.startRun() } else g.backToTree()
@@ -149,7 +181,7 @@ export const useGame = create<State>((set) => ({
       inFlight?.abort(); inFlight = null; resetLive()
       const card = !!n.card
       // (and at the moment it was left on, not back at the seed)
-      set((s) => ({ data: kept!.data, run: kept!.run, phase: card ? 'reveal' : 'play', resume: n.at ?? false, error: null, lightsOn: true, attempt: s.attempt + 1, veilT: 24, leaving: false }))
+      set((s) => ({ data: kept!.data, run: kept!.run, phase: card ? 'reveal' : 'play', resume: n.at ?? false, error: null, lightsOn: true, attempt: s.attempt + 1, veilT: 24, leaving: false, exiting: false, again: false }))
       return
     }
     if (repo) void g.loadRepo(repo, true); else void g.loadRobert(true)
@@ -159,7 +191,7 @@ export const useGame = create<State>((set) => ({
     // (a second pick while the first is still planting takes its page over, rather than stacking another)
     const push = !replace && !(useGame.getState().phase === 'loading' && history.state?.story)
     const signal = begin()
-    set({ phase: 'loading', error: null, data: null, run: null, step: 'Finding the repo', veilT: 24, target: name, leaving: false })
+    set({ phase: 'loading', error: null, data: null, run: null, step: 'Finding the repo', ...opening(replace), target: name, leaving: false, exiting: false })
     setUrl(`?repo=${name}`, push)
     try {
       const data = await loadRepoYear(name, (step) => { if (!signal.aborted) set({ step }) }, signal)
@@ -168,34 +200,38 @@ export const useGame = create<State>((set) => ({
         ? `${data.repo!.fullName} has only ${data.totals.commits} commit${data.totals.commits === 1 ? '' : 's'} on ${data.repo!.branch} this year, too few to grow a tree.`
         : `${data.repo!.fullName} has no commits on ${data.repo!.branch} this year, so there's nothing to grow yet.`, 'empty')
       setUrl(`?repo=${data.repo!.fullName}`)
+      // (a reload of the card: the card is drawn while the night meadow is up, so it rises at once)
+      if (replace && navState().card) await drawCardAhead(data).catch(() => {})
       await leave(signal)
       if (signal.aborted) return
-      set((s) => ({ data, ...reopen(replace), lightsOn: true, attempt: s.attempt + 1, leaving: false }))
+      set((s) => ({ data, ...reopen(replace), lightsOn: true, attempt: s.attempt + 1, leaving: false, again: false }))
     } catch (e) {
       if (signal.aborted) return
-      const err = e instanceof RepoError ? { message: e.message, kind: e.kind, resetAt: e.resetAt } : { message: String((e as Error)?.message ?? e), kind: 'network' }
+      // (a fetch that never reached anyone says so in words, not as "Failed to fetch")
+      const err = e instanceof RepoError ? { message: e.message, kind: e.kind, resetAt: e.resetAt } : { message: e instanceof TypeError || !navigator.onLine ? 'Couldn\'t reach GitHub. Check your connection and try again.' : String((e as Error)?.message ?? e), kind: 'network' }
       // (it failed: the address goes back to the home page, the repo stays in the box to fix)
       unpush()
-      set({ phase: 'home', leaving: false, error: { ...err, repo: name } })
+      set({ phase: 'home', leaving: false, again: false, error: { ...err, repo: name } })
     }
   },
   loadRobert: async (replace = false) => {
     resetLive()
     const push = !replace && !(useGame.getState().phase === 'loading' && history.state?.story)
     const signal = begin()
-    set({ phase: 'loading', error: null, data: null, run: null, step: 'Gathering a whole year', veilT: 24, target: '', leaving: false })
+    set({ phase: 'loading', error: null, data: null, run: null, step: 'Gathering a whole year', ...opening(replace), target: '', leaving: false, exiting: false })
     setUrl('?play=robert', push)
     try {
       const data = await loadYear()
       if (signal.aborted) return
+      if (replace && navState().card) await drawCardAhead(data).catch(() => {})
       await leave(signal)
       if (signal.aborted) return
-      set((s) => ({ data, ...reopen(replace), lightsOn: true, attempt: s.attempt + 1, leaving: false }))
+      set((s) => ({ data, ...reopen(replace), lightsOn: true, attempt: s.attempt + 1, leaving: false, again: false }))
     } catch {
-      if (!signal.aborted) { unpush(); set({ phase: 'home', leaving: false, error: { message: 'Couldn\'t load Robert\'s year. Check your connection and try again.', kind: 'network', repo: '' } }) }
+      if (!signal.aborted) { unpush(); set({ phase: 'home', leaving: false, again: false, error: { message: 'Couldn\'t load Robert\'s year. Check your connection and try again.', kind: 'network', repo: '' } }) }
     }
   },
-  cancelLoad: () => { inFlight?.abort(); inFlight = null; unpush(); set({ phase: 'home', error: null, step: '', leaving: false }) },
+  cancelLoad: () => { inFlight?.abort(); inFlight = null; unpush(); set({ phase: 'home', error: null, step: '', leaving: false, again: false }) },
   setData: (data) => set({ data, phase: 'intro' }),
   setError: (error) => set({ error }),
   setPhase: (phase) => set({ phase }),
@@ -207,6 +243,7 @@ export const useGame = create<State>((set) => ({
     resetLive(); set((s) => ({ phase: 'play', run: null, attempt: s.attempt + 1, lightsOn: true, veilT: s.phase === 'reveal' ? 358 : 24 }))
   },
   // (the card is a page of its own too: Back returns to the tree)
-  finishRun: (run) => { const h = navState().h; history.pushState({ card: 1, h: h >= 0 ? h + 1 : -1 }, '', location.href); set({ run, phase: 'reveal' }) },
+  // (unless the story was left in the quarter second its words took to fade: Back already took it elsewhere)
+  finishRun: (run) => { if (useGame.getState().phase !== 'play' || useGame.getState().exiting) return; const h = navState().h; history.pushState({ card: 1, h: h >= 0 ? h + 1 : -1 }, '', location.href); set({ run, phase: 'reveal' }) },
   backToTree: () => set((s) => ({ phase: 'play', resume: true, attempt: s.attempt + 1, veilT: 358 })),
 }))

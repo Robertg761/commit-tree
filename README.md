@@ -1,14 +1,14 @@
 # Commit Tree
 
-**Hackyard Yard #8 · Wrapped.** Paste any public GitHub repo and watch its year grow into a tree, one real day at a time.
+**Hackyard Yard #8 · Wrapped.** Paste any public GitHub repo and watch its 2026 grow into a painted tree. Every commit is a leaf, every release a blossom, and the busiest day ripens into golden fruit. The year's highlights are told on the tree, Wrapped-style, and it ends on the tree's name and a share card.
 
 **Play it:** https://robertg761.github.io/commit-tree/ · a repo link looks like `?repo=owner/name`
 
-1. **Paste a repo.** Any public GitHub repo, as a URL or `owner/name`. Or pick an example, or grow Robert's whole 2026.
-2. **Plant the seed.** The year plays forward day by day. Each week of commits grows a branch (busier weeks grow bigger ones), commits are leaves, releases are flowers, people arriving for the first time are birds, the busiest day is a golden fruit, and a long quiet stretch (a week or more with no commits) turns the weather, in keeping with the season: snow in winter, rain in spring, a dry spell in summer, fog in autumn. Clear sky always means commits are landing.
-3. **The big moments.** The growth stops at the year's real moments (the first commit, the longest silence, the longest streak, a release spree, the biggest day, the crew, the clock, the robots, the words) and tells you what happened. You keep it going.
-4. **Tap anything.** A leaf shows that week's commit count and a real commit message, a flower its release, a bird its arrival.
-5. **The card.** The finished tree, named from the data (a *Moonlit Cherry* commits late and releases often), on a 1080×1350 PNG.
+1. **Paste a repo.** Any public GitHub repo, as a URL or `owner/name`. No sign-in. Or pick one of the examples, or grow Robert's whole 2026.
+2. **Grow the tree.** Scroll, press Space, or tap to step through the year. Commits are leaves, releases are blossoms, people committing for the first time are birds, and the busiest day is a golden fruit. A long quiet stretch turns the weather for its season.
+3. **The highlights.** The year stops on its real moments (the busiest day, the busiest hour, the longest streak, the longest rest, releases, how much was made with AI, a real commit message) and tells each one on the tree, with the number and what it means.
+4. **The name.** The finished tree is named from the data: the hour the repo is busiest gives the light (*Dawn*, *Sunlit*, *Sunset*, *Moonlit*, *Midnight*...) and its year gives the kind of tree. Ten or more releases make a *Cherry*; a repo grown from seed in a week, a *Birch*; one mostly written with AI, a *Honey Locust*; one huge day, a *Thunder Oak*; a month-long rest, a *Willow*; a two-week streak, an *Evergreen*; a hundred days of growth, an *Oak*.
+5. **The card.** The tree, its name and the year's numbers on a 1080×1350 PNG to download and post.
 
 ## Any repo: how it works
 
@@ -32,13 +32,9 @@ npx tsx scripts/prebake.ts owner/repo [owner/repo ...]   # GITHUB_TOKEN optional
 
 ## Robert's year
 
-### What is data and what is story
+`?play=robert` (or "Robert's whole 2026" on the start screen) grows one tree from all of Robert's public repos together. In his year the birds are his projects, arriving on each one's first commit, and the blossoms are their tagged releases.
 
-Every number, date, project name and commit message in the narration is read from `public/data/2026.json` when the page loads (`src/story.ts`). Nothing is typed in by hand, so regenerating the data keeps the story true. Facts appear as dashed "from the git log" chips, and real commit messages appear in the dark "actual commit" boxes.
-
-The choices are the player's. They change the jokes and the ending title, and never a fact. Two facts are not in git and come from Robert: Blockspell placed 2nd in Yard #6, and Hermit missed the Yard #7 ship lock by five minutes.
-
-In Robert's year the birds are his projects, arriving on each one's first commit, and the flowers are their tagged releases.
+Every number, date, project name and commit message is read from `public/data/2026.json` when the page loads, so regenerating the data keeps the story true. Two facts are not in git and come from Robert: Blockspell placed 2nd in Yard #6, and Hermit missed the Yard #7 ship lock by five minutes.
 
 ### Real data only
 
@@ -57,6 +53,6 @@ npm install
 npm run dev
 ```
 
-Stack: Vite, React, TypeScript, three.js via @react-three/fiber + drei, zustand. The room is built from primitives. Sound is synthesised in the browser.
+Stack: Vite, React, TypeScript and zustand. The tree, the sky and every creature are painted on 2D canvases in the browser (`src/tree/`); there are no image assets for them. Sound is synthesised in the browser with Web Audio.
 
 All code written during Yard #8 build week (Dec 7–11, 2026), with AI assistance (Claude).
