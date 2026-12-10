@@ -1260,7 +1260,7 @@ function drawLeaves(g0: CanvasRenderingContext2D, m: TreeModel, t: number, st: n
       drawBody(g, crown, ox, oy, S)
       const f = crown.fill
       for (let i = 0; i < f.length; i += 6) {
-        const fam = f[i + 3], atlas = atlases[fam] ?? (atlases[fam] = SP.leaves(fam, form, tint)), d = f[i + 2] * S * span
+        const fam = f[i + 3], atlas = atlases[fam] ?? (atlases[fam] = SP.leaves(fam, form, tint, style.leaf)), d = f[i + 2] * S * span
         g.drawImage(atlas, f[i + 5] * C, f[i + 4] * C, C, C, ox + f[i] * S - d / 2, oy - f[i + 1] * S - d / 2, d, d)
       }
     }
@@ -1290,7 +1290,7 @@ function drawLeaves(g0: CanvasRenderingContext2D, m: TreeModel, t: number, st: n
     }
     if (px + h < box.x0 || px - h > box.x1 || py + h < box.y0 || py - h > box.y1) continue
     const fam = famOf(l)
-    const atlas = atlases[fam] ?? (atlases[fam] = SP.leaves(fam, form, tint))
+    const atlas = atlases[fam] ?? (atlases[fam] = SP.leaves(fam, form, tint, style.leaf))
     // (the darkest shade is for the solid clumps of a needle or weeping crown: a broad crown's shaded
     // side is the same leaves a step darker, not maroon cut-outs against the sky)
     // (and in the last of the autumn, what is left of a crown catches the low light: not dark rust)

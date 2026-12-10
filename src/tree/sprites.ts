@@ -7,6 +7,8 @@ import { FAM } from './model'
 export const CELL = 84, CLUMP_R = 38
 export const SHADES = 5, VARIANTS = 4
 export type Form = 'broad' | 'needle' | 'weep'
+/** The leaf of a broad crown's far clumps, by kind of tree (model.ts LOOKS): a cherry's oval drooping leaves, a birch's small ones, a honey locust's fine leaflets. */
+export type LeafShape = 'broad' | 'oval' | 'small' | 'fine'
 
 // Detail: every atlas is painted at K pixels per logical pixel (the paint code keeps its own
 // coordinates under g.scale(K)). The close camera stamps a clump 100 or more device pixels wide,
@@ -401,8 +403,8 @@ function capAtlas(form: Form, k: number) {
 
 const baseAtlas = new Map<string, HTMLCanvasElement>()
 /** Atlas for a leaf family: rows are shades (dark to light), columns are variants. */
-function leafAtlas(fam: number, form: Form) {
-  const key = `${fam}|${form}|${K}`
+function leafAtlas(fam: number, form: Form, leaf: LeafShape = 'broad') {
+  const key = `${fam}|${form}|${leaf}|${K}`
   let c = baseAtlas.get(key)
   if (c) return c
   const [cv, g] = atlasCanvas(CELL, VARIANTS, SHADES)
@@ -494,7 +496,7 @@ function tintOf(base: HTMLCanvasElement, key: string, tint: Tint) {
   return c
 }
 
-export const leaves = (fam: number, form: Form, tint: Tint) => fast(tintOf(leafAtlas(fam, form), `${fam}|${form}|${K}`, tint))
+export const leaves = (fam: number, form: Form, tint: Tint, leaf: LeafShape = 'broad') => fast(tintOf(leafAtlas(fam, form, leaf), `${fam}|${form}|${leaf}|${K}`, tint))
 /** Single leaves at k pixels per logical pixel: a cell is ceil(LEAF_CW * k) by ceil(LEAF_CH * k). */
 export const singles = (fam: number, form: Form, tint: Tint, k: number) => fast(tintOf(singleAtlas(fam, form, k), `one|${fam}|${form}|${k}`, tint))
 /** Snow caps for the single leaves, in step with `singles` (same cells, one row). */
