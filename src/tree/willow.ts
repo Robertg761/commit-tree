@@ -82,9 +82,10 @@ function colourOf(tone: number, k: number, c: number): RGB {
   const warm = H < 70
   // (a yellow in shade goes amber, not olive; a green goes a little blue)
   // (yellow darkened is olive: in shade it goes toward amber instead, and never as dark)
-  const h = warm ? hueToward(H, 33, 0.72 * Math.pow(1 - k, 1.1) * (0.6 + 0.4 * (3 - c) / 3)) + (c - 1.5) * 2.4 : hueToward(H, 150, 0.22 * (1 - k)) + (c - 1.5) * 2.5
-  const s = S * (warm ? 0.94 + 0.08 * k : 0.72 + 0.3 * k)
-  const l = L * (warm ? 0.7 + 0.42 * k : 0.6 + 0.52 * k) * (0.76 + 0.16 * c)
+  // (deep in the curtain an olive-gold, a little darker: depth behind the lit strands, never brown)
+  const h = warm ? hueToward(H, 38, 0.6 * Math.pow(1 - k, 1.1) * (0.6 + 0.4 * (3 - c) / 3)) + (c - 1.5) * 2.4 : hueToward(H, 150, 0.22 * (1 - k)) + (c - 1.5) * 2.5
+  const s = S * (warm ? 0.86 + 0.16 * k : 0.72 + 0.3 * k)
+  const l = L * (warm ? 0.62 + 0.5 * k : 0.6 + 0.52 * k) * (0.76 + 0.16 * c)
   return mixRgb(hslRgb(h, s, Math.min(90, l)), VIOLET, (warm ? 0.12 : 0.2) * Math.max(0, 1 - k * 2.2))
 }
 
@@ -353,7 +354,7 @@ export function drawWillow(g0: CanvasRenderingContext2D, m: TreeModel, t: number
     const high = (l.by - cur.lo) / Math.max(0.05, cur.hi - cur.lo)
     // (and the curtain hangs in folds: lit locks and shaded hollows between them, down its length)
     const fold = Math.sin((l.bx - cx) * 34 + 1.7) * 0.5 + Math.sin((l.bx - cx) * 13 + 0.4) * 0.35
-    const rf = [0.1, 0.7, 1.8][layer] + 1.7 * shade + 1.5 * (high - 0.5) + (l.h2 - 0.5) * 0.7 + fold * (layer ? 0.9 : 0.4) - (layer < 2 ? 1.6 * cur.part[i] : 0)
+    const rf = [-0.25, 0.45, 1.8][layer] + 1.7 * shade + 1.5 * (high - 0.5) + (l.h2 - 0.5) * 0.7 + fold * (layer ? 0.9 : 0.4) - (layer < 2 ? 1.6 * cur.part[i] : 0)
     const row = Math.max(0, Math.min(SHADES - 1, Math.round(rf)))
     // the length of atlas cell nearest its own shape
     const ratio = hang / w
