@@ -366,6 +366,13 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     // smooth the steps where limbs leave
     for (let pass = 0; pass < 3; pass++) for (let i = 1; i < NT - 1; i++) TR[i] = Math.max(TR[i + 1], (TR[i - 1] + TR[i] * 2 + TR[i + 1]) / 4)
     for (let i = 0; i < NT; i++) TR[i] *= trunk.taper[i]
+    // (pulled back, a willow's trunk swells again toward its top: the knuckle its limbs fork from, not a stake)
+    if (m.style.kind === 'willow' && m.limbs.length > 1 && farA > 0) {
+      let iA = 0
+      while (iA < NT - 1 && trunk.ys[iA] < m.style.zA) iA++
+      const zt = trunk.ys[NT - 1], r0 = TR[iA]
+      for (let i = iA + 1; i < NT; i++) TR[i] += (Math.max(TR[i], r0 * (0.86 + 0.24 * smooth((trunk.ys[i] - trunk.ys[iA]) / Math.max(0.01, zt - trunk.ys[iA])))) - TR[i]) * farA
+    }
     // (above the last limb the leader is a shoot thinning to a fine tip, not a pipe with a cut end)
     const zTip = trunk.ys[NT - 1]
     if (m.limbs.length > 1 && m.style.droop < 0.6 && m.style.kind !== 'evergreen' && zTip > zFork + 0.01) for (let i = 0; i < NT; i++) TR[i] *= 1 - 0.72 * smooth((trunk.ys[i] - zFork) / (zTip - zFork))
@@ -445,8 +452,8 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       if (m.style.kind === 'evergreen' && b.kind <= 2) r *= 1 - 0.75 * Math.min(1, nearA * 1.8)
     }
     base[bi] = r
-    // (pulled back, a willow's shoots and twigs are inside its curtains: behind all of them)
-    const isBack = b.z < -0.2 || (b.kind >= 2 && farA > 0.5 && m.style.kind === 'willow')
+    // (pulled back, a willow's limbs, shoots and twigs are inside its curtains: behind all of them)
+    const isBack = b.z < -0.2 || (b.kind >= 1 && b.kind !== 4 && farA > 0.5 && m.style.kind === 'willow')
     // how far it has grown
     // (up close a branch stops where the last thing drawn grows from it: past that it would be a bare stick;
     // and a week's branch with nothing drawn on it isn't drawn at all)
@@ -503,11 +510,14 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       // (and never stout for its length: when the limbs have caught up with it and it is short, it is
       // an arm of the fork at the top, not a horn. The cap eases in just below the join.)
       const cap = leadPx * 0.085 + 2
+      // (pulled back, a willow's trunk runs up into no shoot: it ends in the round crotch its limbs fork from)
+      const wk = m.style.kind === 'willow' && m.limbs.length > 1 ? farA : 0
       for (let i = 0; i < cnt; i++) {
-        const f = clamp01(DL[i] / leadPx)
-        let pr = PR[i] * (0.06 + 0.94 * Math.pow(smooth(f / 0.9), 1.2))
+        const f = clamp01(DL[i] / leadPx), p0 = PR[i]
+        let pr = p0 * (0.06 + 0.94 * Math.pow(smooth(f / 0.9), 1.2))
         const slim = cap * (0.1 + 0.9 * Math.pow(Math.min(1.3, DL[i] / leadPx), 0.8))
         if (pr > slim) pr += (slim - pr) * smooth((leadPx * 1.3 - DL[i]) / (leadPx * 0.42))
+        if (wk) pr += (p0 * (0.78 + 0.22 * smooth(f / 0.9)) - pr) * wk
         PR[i] = pr
       }
     } else if (b.kind !== 4) {
