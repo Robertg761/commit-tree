@@ -1,5 +1,6 @@
 import { Fragment, memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useGame } from '../store'
+import { drawCardAhead } from '../card'
 import { MONTHS, fmtDate, fmtNum, type YearData } from '../data'
 import { addDays, dayOfYear } from '../sim'
 import { CROWN_T, buildHighlights, finaleOf, openingOf, skyOf, type Anchor, type Highlight } from '../highlights'
@@ -57,12 +58,11 @@ function settleTo(stops: number[], p: number, dir: number): number | null {
   if (Math.abs(d) <= NUDGE) return Math.abs(d) > 0.004 ? stops[k] : null
   return dir >= 0 ? stops.find((x) => x > p + 0.004) ?? null : [...stops].reverse().find((x) => x < p - 0.004) ?? null
 }
-/** Where a month on the bar goes: the first highlight in it, else the highlight nearest it (a click always lands on a moment, in one glide). */
+/** Where a month on the bar goes: the first highlight in it, else the month itself (a click always lands in the month
+    it names; the next step goes on to the next moment). */
 function monthTo(at: number[], p: number, p2: number) {
-  const mids = at.map((a) => a + DWELL / 2)
-  const inside = mids.find((m) => m >= p - DWELL / 2 - 0.05 && m < p2)
-  if (inside !== undefined) return inside
-  return mids.length ? mids.reduce((b, m) => (Math.abs(m - p) < Math.abs(b - p) ? m : b)) : p
+  const inside = at.find((a) => a >= p - 0.03 && a < p2)
+  return inside !== undefined ? inside + DWELL / 2 : p + 0.02
 }
 
 /** The things on the tree a highlight is about (room.ts keys), newest last. */
@@ -260,6 +260,17 @@ export function Grow() {
   // (back from the share card the finale is simply there, words and all, as it was left; once the scroll goes back into the year it plays as usual)
   const [held, setHeld] = useState(resume === 'end')
   useEffect(() => { if (!ended) setHeld(false) }, [ended])
+  // (once the finale's words are all in, the share card is drawn ahead in a quiet moment, so it is there the moment
+  // it is asked for)
+  useEffect(() => {
+    if (!ended) return
+    let idle = 0
+    const id = window.setTimeout(() => {
+      if (typeof window.requestIdleCallback === 'function') idle = window.requestIdleCallback(() => void drawCardAhead(data), { timeout: 2500 })
+      else void drawCardAhead(data)
+    }, 3400)
+    return () => { clearTimeout(id); if (idle) window.cancelIdleCallback(idle) }
+  }, [ended, data])
   // (the story dissolves in from the sky of the screen before it, never from a flat colour)
   const unveil = useMemo(() => { const p = palette(useGame.getState().veilT), c = (x: number[]) => `rgb(${x.map(Math.round).join(',')})`; return `linear-gradient(180deg, ${c(p.top)} 0%, ${c(p.mid)} 52%, ${c(p.horizon)} 78%, ${c(p.hill)} 100%)` }, [])
   const unveilRef = useRef<HTMLCanvasElement>(null)
@@ -321,7 +332,10 @@ export function Grow() {
         u.width = c.width; u.height = c.height
         const ug = u.getContext('2d')!
         ug.drawImage(sc, 0, 0, u.width, u.height); ug.drawImage(c, 0, 0)
-        u.style.animation = 'none'; void u.offsetWidth; u.style.animation = 'unveil .75s cubic-bezier(.4, 0, .2, 1) backwards'
+        // (under the words, the bars and the film over the picture: only the picture dissolves, the screen's furniture
+        // stays put, and the old words fade on their own)
+        u.style.zIndex = 'auto'
+        u.style.animation = 'none'; void u.offsetWidth; u.style.animation = 'unveil .55s cubic-bezier(.35, 0, .25, 1) backwards'
       }
       const now = performance.now()
       s.glide = null; s.catch = null; s.going = null
@@ -371,6 +385,8 @@ export function Grow() {
         if (s.dir > 0 && g > q - NUDGE) q = Math.max(q, g + NUDGE + 0.01)
         if (s.dir < 0 && g < q + NUDGE) q = Math.min(q, g - NUDGE - 0.01)
       }
+      // (where a glide set it down between moments, a month with none, it stays)
+      if (Math.abs(q - s.restAt) < 0.006) return
       const to = settleTo(stops, q, s.dir)
       if (to !== null) glideTo(to, false, undefined, s.v * H())
     }
@@ -455,8 +471,11 @@ export function Grow() {
     const ro = new ResizeObserver(() => {
       const nh = el.clientHeight
       if (!nh || Math.abs(nh - h) < 1) return
-      h = nh; s.glide = null; s.catch = null
-      el.scrollTop = s.target * nh
+      // (turned mid-glide: it lands where it was going, a moment and not somewhere between two)
+      const q = s.glide ? s.glide.to / h : s.going ?? s.target
+      if (s.glide || s.going !== null) s.restAt = q
+      h = nh; s.glide = null; s.catch = null; s.going = null; s.queued = 0
+      el.scrollTop = q * nh; s.target = q
       lastTop = el.scrollTop
     })
     ro.observe(el)
@@ -464,6 +483,7 @@ export function Grow() {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return
       const tgt = e.target as HTMLElement | null
+      if (e.key === ' ' && tgt?.closest?.('.progress')) e.preventDefault()
       if (tgt?.closest?.('input, textarea, select, [contenteditable]') || (tgt?.closest?.('button') && !tgt.closest('.progress') && (e.key === ' ' || e.key === 'Enter'))) return
       const p = s.glide ? s.glide.to / H() : s.target
       const fwd = ['ArrowDown', 'ArrowRight', 'PageDown'].includes(e.key) || (e.key === ' ' && !e.shiftKey)
@@ -620,8 +640,10 @@ export function Grow() {
         if (resume === 'end') { s.endAt = now; s.fx.lanterns(W, H); s.finWas = true; s.wideWas = true; s.finAt = now - PULL_BACK * 1000; s.finSky = 1 }
         s.cam = null
       }
-      // (once the finale is up, it stays until the scroll is well back into the year)
-      const wide = wideOf(W), fin = !!s.endAt && (s.finWas ? s.p >= finOut : s.t >= model.end - 0.6)
+      // (once the finale is up, it stays until the scroll is well back into the year, or a step back sets off for it:
+      // stepping back, the words go at once, as they do going forward)
+      const headed = s.glide ? s.glide.to / Math.max(1, el.clientHeight) : s.target
+      const wide = wideOf(W), fin = !!s.endAt && (s.finWas ? Math.min(s.p, headed) >= finOut : s.t >= model.end - 0.6)
 
       // which highlight is up, and how much of it shows (none of those passed on the way, in a jump)
       const within = (i: number, q: number) => q >= pc.at[i] - 0.03 && q <= pc.at[i] + DWELL + 0.03
@@ -835,14 +857,15 @@ export function Grow() {
     const s = st.current, v = s.view
     if (!v) return
     if (e.pointerType !== 'mouse') {
-      // (a finger: a tap, never the start of a swipe, steps through the year like a story: the left third back, the rest on)
+      // (a finger: a tap, never the start of a swipe, steps on through the year like a story, wherever it lands; a swipe
+      // down goes back)
       if (e.type === 'pointerdown') { s.tap = { x: e.clientX, y: e.clientY, at: performance.now() }; return }
       if (e.type !== 'pointerup') return
       const tp = s.tap; s.tap = null
       if (!tp || Math.hypot(e.clientX - tp.x, e.clientY - tp.y) > 10 || performance.now() - tp.at > 600) return
       if (ended) return
-      stepRef.current(e.clientX < window.innerWidth / 3 ? -1 : 1)
-      sfx.tick(e.clientX < window.innerWidth / 3 ? 520 : 660)
+      stepRef.current(1)
+      sfx.tick(660)
       return
     }
     // (a mouse: what is under it shows on a click, not as it passes over, and goes once the mouse moves on)
@@ -904,7 +927,7 @@ export function Grow() {
         <div className="nudge" aria-hidden><span className="w">Scroll, or press Space <i>↓</i></span><span className="n">Tap or swipe up <i>↑</i></span></div>
         <div className="hud3" aria-live="polite">
           <b>{fmtDate(date)}</b>
-          {quiet && spell ? <span>{spell.icon} {quiet.len} quiet days</span> : <span>{fmtNum(model.commitsBy(tt))} commits<i className="far"> so far</i></span>}
+          {quiet && spell ? <span>{spell.icon} {quiet.len} quiet days</span> : <span>{fmtNum(model.commitsBy(tt))} {model.commitsBy(tt) === 1 ? 'commit' : 'commits'}<i className="far"> so far</i></span>}
         </div>
         <div className="topbar" onMouseDown={(e) => e.preventDefault()}>
           <SoundToggle />
@@ -918,7 +941,7 @@ export function Grow() {
             <small>{tip.kicker}</small><b>{tip.title}</b>{tip.quote && <code>{tip.quote}</code>}
           </div>
         )}
-        <div className="progress" onMouseDown={(e) => e.preventDefault()}>
+        <div className="progress" onMouseDown={(e) => e.preventDefault()} inert={ended || undefined}>
           <div className="bar" onClick={(e) => {
             const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left
             let best = -1, bd = 24
@@ -926,7 +949,7 @@ export function Grow() {
             // (a click with no place, from a keyboard or a script, is the dot's own)
             const own = (e.target as HTMLElement).dataset.n
             if (e.detail === 0 && own !== undefined) best = +own
-            if (best >= 0) glideTo(pc.at[best] + DWELL / 2, true)
+            if (best >= 0) { glideTo(pc.at[best] + DWELL / 2, true); scroller.current?.focus({ preventScroll: true }) }
           }}>
             <i ref={barFill} />
             {MONTHS.map((m, i) => { const d = dayOfYear(`${data.year}-${String(i + 1).padStart(2, '0')}-01`); return d > model.start && d <= model.end ? <b key={m} className="tick" style={{ left: `${frac(d) * 100}%` }} /> : null })}
@@ -934,7 +957,7 @@ export function Grow() {
             <em ref={barSeed}><img alt="" src={iconURL('leaf', model)} /></em>
           </div>
           <div className="months">
-            {MONTHS.map((m, i) => { const d = dayOfYear(`${data.year}-${String(i + 1).padStart(2, '0')}-01`); return d >= model.start - 15 && d <= model.end ? <button key={m} className={i === +date.slice(5, 7) - 1 ? 'now' : ''} style={{ left: `${Math.max(0, frac(d)) * 100}%` }} onClick={() => glideTo(monthTo(pc.at, pc.posOf(Math.max(d, model.start)), pc.posOf(dayOfYear(i === 11 ? `${data.year + 1}-01-01` : `${data.year}-${String(i + 2).padStart(2, '0')}-01`))), true)}><span className="long">{m.slice(0, 3)}</span><span className="short">{m[0]}</span></button> : null })}
+            {MONTHS.map((m, i) => { const d = dayOfYear(`${data.year}-${String(i + 1).padStart(2, '0')}-01`); return d >= model.start - 15 && d <= model.end ? <button key={m} className={i === +date.slice(5, 7) - 1 ? 'now' : ''} style={{ left: `${Math.max(0, frac(d)) * 100}%` }} onClick={() => { glideTo(monthTo(pc.at, pc.posOf(Math.max(d, model.start)), (i === 11 ? pc.length : pc.posOf(dayOfYear(`${data.year}-${String(i + 2).padStart(2, '0')}-01`)))), true); scroller.current?.focus({ preventScroll: true }) }}><span className="long">{m.slice(0, 3)}</span><span className="short">{m[0]}</span></button> : null })}
           </div>
         </div>
       </div>
@@ -1112,12 +1135,12 @@ const Opening = memo(function Opening({ data, model, o, onGo }: { data: YearData
         <p className="hl-kick">{o.kick}</p>
         <p className="hl-hero mid" ref={name}>{o.name}</p>
         <p className="hl-unit sub">{o.sub}</p>
-        <div className="only-wide">{key}<button className="hl-cta" onClick={onGo}>Grow the tree ↓</button><p className="hl-how">Then scroll, or press Space, for each moment of the year</p></div>
+        <div className="only-wide">{key}<button className="hl-cta" onClick={onGo}>Grow the tree ↓</button><p className="hl-how"><span className="by-mouse">Then scroll, or press Space, for each moment of the year</span><span className="by-touch">Then tap, or swipe up, for each moment of the year</span></p></div>
       </div>
       <div className="hl ov open bot only-narrow" ref={bot}>
         {key}
         <button className="hl-cta" onClick={onGo}>Grow the tree</button>
-        <p className="hl-how">Then tap, or swipe up, for each moment of the year</p>
+        <p className="hl-how"><span className="by-mouse">Then scroll, or press Space, for each moment of the year</span><span className="by-touch">Then tap, or swipe up, for each moment of the year</span></p>
       </div>
     </>
   )

@@ -397,7 +397,10 @@ canvas.tree { touch-action: pan-y; cursor: default; }
 .nudge .n { display: none; }
 .stage[data-nudge="1"] .nudge { opacity: 1; transform: translate(-50%, 0); }
 @keyframes nudge { 0%, 100% { transform: translateY(-2px); } 50% { transform: translateY(3px); } }
-@media (max-width: 900px) { .nudge { bottom: 78px; } .nudge .w { display: none; } .nudge .n { display: inline; } .nudge .n i { animation-direction: reverse; } }
+@media (max-width: 900px) { .nudge { bottom: 78px; } }
+/* the words for how to move on follow the pointer, not the width: a finger taps or swipes, a mouse scrolls */
+.by-touch { display: none; }
+@media (pointer: coarse) { .nudge .w, .by-mouse { display: none; } .nudge .n, .by-touch { display: inline; } .nudge .n i { animation-direction: reverse; } }
 /* taps: no grey box, a small press instead */
 * { -webkit-tap-highlight-color: transparent; }
 button:active, .button:active, .pill:active { transform: scale(.97); }

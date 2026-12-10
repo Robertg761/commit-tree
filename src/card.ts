@@ -13,6 +13,26 @@ export const CARD_W = 1080, CARD_H = 1350
 const SERIF = '"Fraunces Variable", "Iowan Old Style", Georgia, serif'
 const SANS = '"Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif'
 
+/** The card's typefaces, loaded (a card drawn before them would set its words in the fallback faces). */
+export const cardFonts = () => document.fonts.ready.then(() => Promise.all([document.fonts.load('800 80px "Fraunces Variable"'), document.fonts.load('600 24px "Inter Variable"')])).catch(() => {}).then(() => undefined)
+
+/** The card drawn ahead of time (while the finale is up), so the share screen has it the moment it opens. One at a
+    time: asking again for the same year hands back the same drawing. */
+let aheadFor: YearData | null = null
+let aheadJob: Promise<{ c: HTMLCanvasElement; blob: Blob | null }> | null = null
+export const cardDrawn = (data: YearData) => aheadFor === data && aheadJob !== null
+export function drawCardAhead(data: YearData) {
+  if (aheadFor === data && aheadJob) return aheadJob
+  aheadFor = data
+  aheadJob = cardFonts().then(() => {
+    const c = document.createElement('canvas')
+    drawCard(c, data)
+    // (encoded off the main thread)
+    return new Promise<{ c: HTMLCanvasElement; blob: Blob | null }>((r) => c.toBlob((b) => r({ c, blob: b }), 'image/png'))
+  })
+  return aheadJob
+}
+
 /** The shareable 1080x1350 card: the finished tree under the sky of its name, its name and why,
  *  and the three numbers the finale showed. */
 export function drawCard(canvas: HTMLCanvasElement, data: YearData) {

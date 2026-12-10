@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useGame } from '../store'
-import { drawCard } from '../card'
+import { cardDrawn, drawCardAhead } from '../card'
 import { sfx } from '../sfx'
 
 export function Reveal() {
@@ -34,18 +34,19 @@ export function Reveal() {
     const c = ref.current
     if (!c) return
     let live = true, made = ''
-    // wait for the screen to be up (the card is drawn after it, so the tap answers at once), and for the fonts
-    // (after the tree has dissolved into the meadow: drawing it is heavy, and would freeze that dissolve)
-    void new Promise((r) => window.setTimeout(r, 560)).then(() => document.fonts.ready).then(() => Promise.all([document.fonts.load('800 80px "Fraunces Variable"'), document.fonts.load('600 24px "Inter Variable"')])).catch(() => {}).then(() => {
+    const t0 = performance.now(), ahead = cardDrawn(data)
+    // the card was drawn while the finale was up, so it rises with the screen; if not (a link straight here), it is
+    // drawn once the screen is up, since drawing it is heavy and would freeze the screen's fade
+    void (ahead ? Promise.resolve() : new Promise((r) => window.setTimeout(r, 560))).then(() => drawCardAhead(data)).then(({ c: made0, blob }) => {
       if (!live) return
-      drawCard(c, data)
-      setDrawn(true); sfx.sprout()
-      // encode the PNG off the main thread (toDataURL would freeze the card's entrance)
-      c.toBlob((b) => {
-        if (!b || !live) return
-        made = URL.createObjectURL(b)
-        setUrl(made); setFile(new File([b], `commit-tree-${slug}.png`, { type: 'image/png' }))
-      }, 'image/png')
+      // (a beat after the screen opens, so the card rises into it rather than being there)
+      window.setTimeout(() => {
+        if (!live) return
+        c.width = made0.width; c.height = made0.height
+        c.getContext('2d')!.drawImage(made0, 0, 0)
+        setDrawn(true); sfx.sprout()
+        if (blob) { made = URL.createObjectURL(blob); setUrl(made); setFile(new File([blob], `commit-tree-${slug}.png`, { type: 'image/png' })) }
+      }, Math.max(0, 260 - (performance.now() - t0)))
     })
     return () => { live = false; if (made) URL.revokeObjectURL(made) }
   }, [data, run, slug])
