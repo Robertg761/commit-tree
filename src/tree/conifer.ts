@@ -201,7 +201,8 @@ export function coniferTier(E: TierCtx, grp: Unit[], gi: number) {
       const x = A[0] + X, y = Math.max(E.clumpR * 0.9, yb + vj - (Math.abs(fan) / R) * D * 0.45)
       const ix = Math.max(1, Math.min(o.n - 1, Math.round((uu / WOOD) * (o.n - 1))))
       const top = clamp01(0.5 + vj / (step * 0.5 * (1 - 0.62 * uu)) * 0.9 - (Math.abs(fan) / R) * 0.5 + (1 - uu) * 0.1)
-      const rr = E.clumpR * (0.8 + 0.5 * rand()) * (1.18 - 0.3 * uu) * (0.92 + 0.16 * rel)
+      // (and not every bough the same: some fuller, some slighter, so the tiers aren't rows of one pad)
+      const rr = E.clumpR * (0.8 + 0.5 * rand()) * (1.18 - 0.3 * uu) * (0.92 + 0.16 * rel) * (0.8 + 0.4 * hsh(o.b * 3.17 + gi))
       put(E, { b: o.b, i: ix }, day, x, y, rr, Math.max(-1, Math.min(1, Z / R)), u.week, li, gi, top, X / R, rand)
       // every few clumps, the shade inside the tier under them: what makes a tier one solid mass of
       // needles rather than sprays with the sky between (painted first in its tier: coniferOrder)
@@ -321,7 +322,8 @@ export function coniferLight(E: TierCtx) {
     const hi = tr / Math.max(1, NL)
     if (E.core[i]) { l.sl = l.sr = 0; l.light = 26; return }
     if (E.dark[i]) { l.sl = l.sr = 0.2; l.light = 31; return }
-    const base = 0.08 + 0.62 * top + 0.08 * l.d + 0.1 * hi + (E.rand() - 0.5) * 0.1
+    // (each bough in a light of its own, and each spray on it a little apart: one value for them all is plastic)
+    const base = 0.08 + 0.62 * top + 0.08 * l.d + 0.1 * hi + (E.rand() - 0.5) * 0.2 + (hsh(l.ab * 7.13 + tr) - 0.5) * 0.26
     // (the darkest row of the atlas is the shade inside the tiers: a spray is never darker than the next)
     l.sl = 0.2 + 0.79 * clamp01(base - 0.36 * ac)
     l.sr = 0.2 + 0.79 * clamp01(base + 0.36 * ac)
@@ -383,6 +385,7 @@ function srng(seed: number) {
   let s = seed >>> 0 || 1
   return () => { s = Math.imul(s ^ (s >>> 15), 2246822507); s = Math.imul(s ^ (s >>> 13), 3266489909); s ^= s >>> 16; return (s >>> 0) / 4294967296 }
 }
+const hsh = (n: number) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x) }
 const hsl = (h: number, s: number, l: number, a = 1) => `hsla(${h.toFixed(1)},${Math.max(0, Math.min(100, s)).toFixed(1)}%,${Math.max(0, Math.min(100, l)).toFixed(1)}%,${a})`
 
 /** The spray's shape, the same for every shade of a variant: its body (an arching crescent, the
@@ -469,8 +472,10 @@ function tones(fam: number, k: number, deepFam: number) {
     hem: hsl(188 + h, 38 * sk, 11 + 12 * k + lk * 0.5),
     hemTip: hsl(178 + h, 36 * sk, 15 + 15 * k + lk),
     lit: hsl(164 + h, 38 * sk, 17 + 19 * k + lk * 1.5),
-    tip: hsl(148 + h, 42 * sk, 24 + 21 * k + lk * 2.5),
-    sun: `rgba(255,236,176,${(0.1 + 0.4 * k * k).toFixed(3)})`,
+    // (the tips and the sun on them only a little lighter than the needles under them: a pale rim
+    // round every spray reads as plastic)
+    tip: hsl(152 + h, 40 * sk, 21 + 18 * k + lk * 2.5),
+    sun: `rgba(255,236,176,${(0.05 + 0.22 * k * k).toFixed(3)})`,
   }
 }
 
