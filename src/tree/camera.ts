@@ -101,9 +101,9 @@ const trunkPx = (Wv: number) => Math.max(75, Math.min(124, 0.125 * Wv))
 const leafLen = (Wv: number, H: number) => Math.max(38, Math.min(88, 0.094 * Math.min(Wv, H)))
 /** The trunk's radius where the camera looks, in CSS pixels: the trunk is about a seventh of the
  *  picture's width on a wide screen, a fifth on a phone (draw.ts keeps it so all year). */
-const eyeTrunkPx = (Wv: number) => Math.max(44, Math.min(80, 0.075 * Wv))
+const eyeTrunkPx = (Wv: number) => Math.max(40, Math.min(80, 0.075 * Wv))
 
-interface Path { W: number; H: number; wide: boolean; s: Float32Array; x0: Float32Array; gy: Float32Array }
+interface Path { W: number; H: number; wide: boolean; s1: number; s: Float32Array; x0: Float32Array; gy: Float32Array }
 const paths = new WeakMap<TreeModel, Path>()
 
 /** The camera for every day of the year on this screen. */
@@ -136,7 +136,7 @@ function pathOf(m: TreeModel, W: number, H: number, wide: boolean): Path {
     const off = Math.max(-0.3 * Wv, Math.min(0.3 * Wv, lean * (k.fx[d] - k.tx[d]) * G * z))
     x0[d] = Wv / 2 - k.tx[d] * G * z - off
   }
-  p = { W, H, wide, s, x0, gy }
+  p = { W, H, wide, s1, s, x0, gy }
   paths.set(m, p)
   return p
 }
@@ -145,7 +145,10 @@ function pathOf(m: TreeModel, W: number, H: number, wide: boolean): Path {
 export function climbView(m: TreeModel, t: number, W: number, H: number, wide: boolean): View {
   const p = pathOf(m, W, H, wide), n = p.s.length
   const q = Math.max(0, Math.min(n - 1.001, t - m.start)), i = Math.floor(q), u = q - i
-  return { s: p.s[i] + (p.s[i + 1] - p.s[i]) * u, x0: p.x0[i] + (p.x0[i + 1] - p.x0[i]) * u, gy: p.gy[i] + (p.gy[i + 1] - p.gy[i]) * u }
+  // (the zoom from how grown the tree is at this very moment, not from the day's two ends: in a short
+  // year the tree grows a good deal within a day, and the picture would swell and shrink with it)
+  const G = m.scale(Math.max(m.start, Math.min(m.start + n - 1.001, t)))
+  return { s: (p.s1 / G) * (1 + CLOSER * (1 - G)), x0: p.x0[i] + (p.x0[i + 1] - p.x0[i]) * u, gy: p.gy[i] + (p.gy[i + 1] - p.gy[i]) * u }
 }
 
 /** The whole tree, centred under the title: the view the finale pulls back to. */

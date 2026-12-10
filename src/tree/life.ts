@@ -80,9 +80,13 @@ const openSpan = (m: TreeModel) => Math.max(0.2, Math.min(2, (m.end - m.start) /
 // bloom moves up the tree with the year, and a year of three hundred releases is not confetti.
 let setOf = new Float32Array(0), goneOf = new Float32Array(0), fewNow = 0
 /** Pulled back, where every release would be a blossom: at most about this many are painted, spread through the year. */
-const FAR_BLOOMS = 44
+const FAR_BLOOMS = 27
+/** They are kept in runs of this many releases in a row (which grew side by side): drifts of blossom, not a sprinkling. */
+const DRIFT = 3
+/** A cherry is named for its releases: it keeps more of them, in bigger drifts, so that pulled back it is a tree in bloom. */
+const CHERRY_BLOOMS = 60, CHERRY_DRIFT = 5
 /** How many set blossoms stay on the tree, for each one still in bloom. */
-const HIPS_PER = 3
+const HIPS_PER = 1.5
 /** After a frame is drawn: is blossom n long over, its hips gone too? (So a tap where it was finds nothing.) */
 export const bloomGone = (n: number) => n < goneOf.length && goneOf[n] > 0.5
 /**
@@ -118,11 +122,12 @@ export function drawFlowers(g: CanvasRenderingContext2D, m: TreeModel, t: number
   const a = atlasOf(m, K), A = SP.tinted(a.c, a.key, tint), glow = SP.glow()
   const span = openSpan(m), pad = r * 4
   // (pulled back, a crown under three hundred sprays is a crown you can't see: a few dozen stand for them all)
-  const every = Math.max(1, Math.ceil(m.flowers.length / FAR_BLOOMS))
+  const cherry = m.style.kind === 'cherry', drift = cherry ? CHERRY_DRIFT : DRIFT
+  const every = Math.max(1, Math.ceil(Math.ceil(m.flowers.length / drift) / ((cherry ? CHERRY_BLOOMS : FAR_BLOOMS) / drift)))
   for (let n = 0; n < m.flowers.length; n++) {
     const fl = m.flowers[n]
     if (t < fl.t || (pick && !pick(n))) continue
-    const shown = n % every === 0 ? 1 : fewNow
+    const shown = Math.floor(n / drift) % every === 0 ? 1 : fewNow
     if (shown < 0.01) continue
     const px = X(fl.x, fl.y), py = Y(fl.y)
     if (px < -pad || px > W + pad || py < -pad || py > H + pad) continue

@@ -246,6 +246,8 @@ export function paintBark(g: CanvasRenderingContext2D, m: TreeModel, bi: number,
       if (M.p[o + 1] > want(i, r)) continue
       const u0 = M.p[o + 2], hw = Math.min(r * 0.3, M.p[o + 5] * ref * (1 - Math.abs(u0) * 0.6))
       if (hw < 0.5) continue
+      // (the warm streaks are bark in the sun: the shaded side has only the cool ones)
+      if (tone === 1 && u0 * (LAT[i] >= 0 ? 1 : -1) < -0.4) continue
       const half = (M.p[o + 3] * ref * 0.5) / SEG[i]
       const s0 = Math.max(first, sc - half), s1 = Math.min(last, sc + half), wu = hw / r, wob = M.p[o + 4]
       if (!any) { g.beginPath(); any = true }
@@ -302,7 +304,8 @@ export function paintBark(g: CanvasRenderingContext2D, m: TreeModel, bi: number,
       for (let q = 0; q <= Q; q++) { const f = q / Q; at(s0 + (s1 - s0) * f, clampU(u0 + amp * Math.sin(ph + f * fq) - wu * Math.pow(Math.sin(Math.PI * f), 0.7))); if (q) g.lineTo(ox, oy); else g.moveTo(ox, oy) }
       for (let q = Q; q >= 0; q--) { const f = q / Q; at(s0 + (s1 - s0) * f, clampU(u0 + amp * Math.sin(ph + f * fq) + wu * Math.pow(Math.sin(Math.PI * f), 0.7))); g.lineTo(ox, oy) }
       g.closePath()
-      if (wmax > 1.1 && lips < LIPS.length - 8) { LIPS[lips++] = s0; LIPS[lips++] = s1; LIPS[lips++] = u0; LIPS[lips++] = amp; LIPS[lips++] = ph; LIPS[lips++] = fq; LIPS[lips++] = wu; LIPS[lips++] = LAT[i] }
+      // (a lip catches the sun only on the side of the wood that faces it: none in the shade)
+      if (wmax > 1.1 && lips < LIPS.length - 8 && u0 * (LAT[i] >= 0 ? 1 : -1) > -0.3) { LIPS[lips++] = s0; LIPS[lips++] = s1; LIPS[lips++] = u0; LIPS[lips++] = amp; LIPS[lips++] = ph; LIPS[lips++] = fq; LIPS[lips++] = wu; LIPS[lips++] = LAT[i] }
     }
     if (any) { g.fillStyle = crack; g.fill() }
     if (lips && K.dim < 0.95) {

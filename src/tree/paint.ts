@@ -48,7 +48,11 @@ export function turnFam(m: TreeModel, turn: number, by: number, h1: number, h2: 
   return i < 0 ? -1 : seq[i]
 }
 
-interface Near { key: string; leaf: number; host: Int32Array; /** per branch: 1 if a drawn twig grows on it or on wood that grows from it */ keep: Uint8Array }
+interface Near {
+  key: string; leaf: number; host: Int32Array
+  /** per branch: 1 if a drawn twig grows on it or on wood that grows from it */ keep: Uint8Array
+  /** per branch: the last point along it that something drawn grows from or sits on. Past it the wood would be a bare stick. */ upto: Int16Array
+}
 const sets = new WeakMap<TreeModel, Near>()
 
 /** Choose which clumps the close view draws (their nk), so that at every time of the year about
@@ -64,7 +68,10 @@ export function nearOf(m: TreeModel, spec: NearSpec): Near {
     const l = m.leaves[i]
     // screen pixels per tree unit on the day it opens
     const px = spec.px(l.t)
-    const D = (R * GAP) / px, D2 = (R * 0.55) / px
+    // (a limb is short while it is young, and what grows on it is closer together on screen than
+    // these places on the finished tree are: so twigs on a young limb are chosen further apart)
+    const young = l.limb >= 0 ? 1 / Math.sqrt(Math.max(0.3, m.lam(l.limb, l.t))) : 1
+    const D = ((R * GAP) / px) * young, D2 = (R * 0.55) / px
     let ok = l.d > -0.75
     if (ok) for (let j = sx.length - 1; j >= 0; j--) if ((sx[j] - l.bx) ** 2 + (sy[j] - l.by) ** 2 < D * D) { ok = false; break }
     if (ok) { l.nk = 1; sx.push(l.bx); sy.push(l.by); sharp.push(i); continue }
@@ -79,14 +86,36 @@ export function nearOf(m: TreeModel, spec: NearSpec): Near {
     for (const i of sharp) { const l = m.leaves[i]; if (l.t > f.t + 2) continue; const d = (l.bx - f.bx) ** 2 + (l.by - f.by) ** 2; if (d < bd) { bd = d; best = i } }
     host[k] = best
   })
-  const keep = new Uint8Array(m.branches.length)
-  const hold = (b0: number | undefined) => { for (let b = b0 ?? -1; b >= 0 && !keep[b]; b = m.branches[b].parent) keep[b] = 1 }
-  for (const i of sharp) hold(m.leaves[i].ab)
+  const keep = new Uint8Array(m.branches.length), upto = new Int16Array(m.branches.length)
+  const hold = (b0: number | undefined, i0?: number) => {
+    let b = b0 ?? -1, i = i0 ?? (b >= 0 ? m.branches[b].xs.length - 1 : 0)
+    while (b >= 0) {
+      const had = keep[b] && upto[b] >= i
+      keep[b] = 1
+      if (upto[b] < i) upto[b] = i
+      if (had) break
+      i = m.branches[b].at; b = m.branches[b].parent
+    }
+  }
+  for (const i of sharp) hold(m.leaves[i].ab, m.leaves[i].ai)
   // (and nothing that lives in the tree is left standing on air: the wood under it is drawn too)
-  for (const b of m.birds) hold(b.ab)
-  if (m.fruit) hold(m.fruit.ab)
-  for (const c of m.critters) hold(c.ab)
-  n = { key: spec.key, leaf: spec.leaf, host, keep }
+  for (const b of m.birds) hold(b.ab, b.ai)
+  if (m.fruit) hold(m.fruit.ab, m.fruit.ai)
+  for (const c of m.critters) if (c.kind !== 'ladybug' && c.kind !== 'butterfly') hold(c.ab, c.ai)
+  // (a ladybird or a butterfly doesn't keep a bare branch standing for itself: it moves back along
+  // its branch to wood that is drawn anyway, by the twig that grows there)
+  for (const c of m.critters) {
+    if ((c.kind !== 'ladybug' && c.kind !== 'butterfly') || c.ab === undefined) continue
+    let b = c.ab, i = c.ai ?? 0
+    while (m.branches[b].kind >= 2 && !keep[b]) { i = m.branches[b].at; b = m.branches[b].parent }
+    const br = m.branches[b]
+    i = Math.max(1, Math.min(i, upto[b], br.xs.length - 1))
+    const p = Math.max(0, i - 1), q = Math.min(br.xs.length - 1, i + 1)
+    let sx = br.xs[q] - br.xs[p], sy = -(br.ys[q] - br.ys[p])
+    if (sx < 0) { sx = -sx; sy = -sy }
+    c.near = { bx: br.xs[i], by: br.ys[i], limb: br.limb, slope: Math.atan2(sy, sx || 1e-6) }
+  }
+  n = { key: spec.key, leaf: spec.leaf, host, keep, upto }
   sets.set(m, n)
   return n
 }
@@ -219,8 +248,9 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
 }
 
 /**
- * A growing tip: the leaves just unfurling at it. The trunk's leader (`lead`) has three, a shoot
- * two, each a different size and set to one side or the other the way young leaves are. They are
+ * A growing tip: the leaves just unfurling at it. A shoot has two; the trunk's leader (`lead` 2)
+ * ends in a spray of its own, the top of the tree, each leaf a different size and set to one side
+ * or the other the way young leaves are. They are
  * this season's colour: spring green while the tree is growing, turning with it in autumn.
  */
 export function drawTuft(g: CanvasRenderingContext2D, c: SprayCtx, x: number, y: number, ang: number, size: number, lead = 1, seed = 0) {
@@ -239,7 +269,8 @@ export function drawTuft(g: CanvasRenderingContext2D, c: SprayCtx, x: number, y:
   if (c.alpha < 1) g.globalAlpha = c.alpha
   // [angle off the shoot, length, how far back from the tip]: the smallest and newest leads
   const side = hash(seed * 3.3 + 1) < 0.5 ? -1 : 1
-  const set = lead ? [[0.95 * side, 0.6, 0.2], [-0.7 * side, 0.46, 0.08], [0.12 * side, 0.3, 0]] : [[0.8 * side, 0.44, 0.12], [-0.5 * side, 0.3, 0]]
+  const set = lead === 2 ? [[1.05 * side, 0.74, 0.7], [-1.0 * side, 0.7, 0.56], [0.82 * side, 0.84, 0.4], [-0.74 * side, 0.8, 0.26], [0.46 * side, 0.72, 0.13], [-0.34 * side, 0.62, 0.05], [0.04 * side, 0.86, 0]]
+    : lead ? [[0.95 * side, 0.6, 0.2], [-0.7 * side, 0.46, 0.08], [0.12 * side, 0.3, 0]] : [[0.8 * side, 0.44, 0.12], [-0.5 * side, 0.3, 0]]
   const co0 = Math.cos(ang), si0 = Math.sin(ang)
   set.forEach(([da, len, backK], i) => {
     const a = ang + da + flut * Math.sin(c.time * (2 + hash(i + 3 + seed) * 1.3) + i * 2.1 + seed)
@@ -247,7 +278,7 @@ export function drawTuft(g: CanvasRenderingContext2D, c: SprayCtx, x: number, y:
     const px = x - co0 * c.leaf * backK * size, py = y - si0 * c.leaf * backK * size
     const co = Math.cos(a), si = Math.sin(a), fl = si * c.lx - co * c.ly < 0 ? -1 : 1, sc = ll / SP.LEAF_L
     g.setTransform(tf.a * co + tf.c * si, tf.b * co + tf.d * si, (-tf.a * si + tf.c * co) * fl, (-tf.b * si + tf.d * co) * fl, tf.a * px + tf.c * py + tf.e, tf.b * px + tf.d * py + tf.f)
-    g.drawImage(atlas, ((i + Math.floor(seed)) % SP.LEAF_VARIANTS) * cw, (i === 0 ? 2 : 3) * ch, cw, ch, -SP.LEAF_STEM * sc, (-SP.LEAF_CH / 2) * sc, SP.LEAF_CW * sc, SP.LEAF_CH * sc)
+    g.drawImage(atlas, ((i + Math.floor(seed)) % SP.LEAF_VARIANTS) * cw, (lead === 2 ? (i % 3 === 0 ? 2 : 3) : i === 0 ? 2 : 3) * ch, cw, ch, -SP.LEAF_STEM * sc, (-SP.LEAF_CH / 2) * sc, SP.LEAF_CW * sc, SP.LEAF_CH * sc)
   })
   g.setTransform(tf)
   g.globalAlpha = 1

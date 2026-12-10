@@ -19,8 +19,12 @@ export interface Critter {
   kind: CritterKind
   /** Where it sits, in tree space, on limb `limb` (or the trunk and ground, -1); it moves out as the limb lengthens. */
   bx: number; by: number; limb: number
-  /** The branch it sits on, where that is thin wood the close view might leave out. */
-  ab?: number
+  /** The branch it sits on (the close view keeps that wood drawn as far as it), and the point along it. */
+  ab?: number; ai?: number
+  /** The way that branch runs there on screen, left to right (radians): what hangs from thin wood hangs true to it. */
+  slope?: number
+  /** Where it is in the close view, if not at (bx, by): there only some of the wood is drawn (paint.ts nearOf), and a ladybird or a butterfly keeps to that. */
+  near?: { bx: number; by: number; limb: number; slope: number }
   /** When it arrives. */
   t: number
   /** What a tap says. */
@@ -77,20 +81,47 @@ export function placeCritters(m: TreeModel, data: YearData): Critter[] {
     const d = (frontY(t) - posed(bx, by, limb, t)[1]) * m.scale(t)
     return d < 0.12 && d > -0.07
   }
-  const taken: { b: unknown; i: number }[] = []
-  /** A seat on the limb that is growing on day t, `f` of the way along what has grown of it. */
+  // Nothing sits down on top of what is there already (the birds and the fruit, which the model
+  // placed first, and the critters before it): of the places it could go, each takes the clearest.
+  const big = [...m.birds, ...(m.fruit ? [m.fruit] : [])]
+  const ROOM = 0.085
+  const clear = (x: number, y: number) => {
+    let d = ROOM
+    for (const o of big) d = Math.min(d, Math.hypot(o.bx - x, o.by + 0.01 - y) * 0.85)
+    for (const o of out) if (o.kind !== 'sign') d = Math.min(d, Math.hypot(o.bx - x, o.by - y))
+    return d
+  }
+  /** The way a branch runs at point i, as an angle on screen (y down), left to right. */
+  const slopeAt = (b: { xs: Float32Array; ys: Float32Array }, i: number) => {
+    const a = Math.max(0, i - 1), z = Math.min(b.xs.length - 1, i + 1)
+    let dx = b.xs[z] - b.xs[a], dy = -(b.ys[z] - b.ys[a])
+    if (dx < 0) { dx = -dx; dy = -dy }
+    return Math.atan2(dy, dx || 1e-6)
+  }
+  /** A seat on the limb that is growing on day t, about `f` of the way along what has grown of it. */
   const seat = (t: number, f: number) => {
     const limbs = m.branches.filter((b) => b.kind === 1)
     const b = limbs.filter((l) => l.ts[0] <= t).sort((p, q) => q.ts[0] - p.ts[0])[0] ?? limbs[0]
     if (!b) return null
     let end = 0
     while (end < b.ts.length - 1 && b.ts[end + 1] <= t) end++
-    let i = Math.max(1, Math.min(b.xs.length - 1, Math.round(end * f)))
-    // not on top of another critter
-    for (let tries = 0; tries < 4 && taken.some((s) => s.b === b && Math.abs(s.i - i) < 3); tries++) i = i + 3 <= Math.max(1, end) ? i + 3 : Math.max(1, i - 3)
-    taken.push({ b, i })
-    return { x: b.xs[i], y: b.ys[i], limb: b.limb, t: Math.max(t, b.ts[i] + 0.3) }
+    const i0 = Math.max(1, Math.min(b.xs.length - 1, Math.round(end * f)))
+    let i = i0, best = -1
+    for (const d of [0, 2, -2, 4, -4, 6, -6, 8]) {
+      const j = i0 + d
+      if (j < 1 || j > Math.max(1, end)) continue
+      const c = clear(b.xs[j], b.ys[j]) - Math.abs(d) * 0.0015
+      if (c > best) { best = c; i = j }
+    }
+    return { x: b.xs[i], y: b.ys[i], limb: b.limb, t: Math.max(t, b.ts[i] + 0.3), ab: m.branches.indexOf(b), ai: i, slope: slopeAt(b, i) }
   }
+  /** The clearest of a few places along a branch (fractions of its length). */
+  const spotOn = (b: { xs: Float32Array; ys: Float32Array; ts: Float32Array }, fs: number[]) => {
+    let pick = along(b.xs, b.ys, fs[0]), best = -1
+    fs.forEach((f, n) => { const p = along(b.xs, b.ys, f), c = clear(p[0], p[1]) - n * 0.002; if (c > best) { best = c; pick = p } })
+    return { x: pick[0], y: pick[1], i: pick[2], t: b.ts[pick[2]], slope: slopeAt(b, pick[2]) }
+  }
+  const shootOf = (week: number) => m.branches.findIndex((b) => b.kind === 2 && m.units[b.u0]?.week === week)
 
   // the sign at the foot of the tree, from the first day
   add({ kind: 'sign', bx: trunkX(0) + 0.2, by: 0, limb: -1, t: m.start - 1, size: 1, kicker: data.repo ? `Since ${fmtDate(data.repo.createdAt.slice(0, 10))}` : `${data.year}`, title: data.repo ? `${data.repo.fullName}` : `${who}: ${fmtNum(T.commits)} commits in ${data.year}` })
@@ -101,7 +132,7 @@ export function placeCritters(m: TreeModel, data: YearData): Critter[] {
     const y = Math.max(0.12, Math.min(m.trunkAt(t) * 0.75, m.trunkAt(m.end) * 0.45))
     // in a knothole while the bare trunk is still in the frame; later in the year, up on the limb that's growing
     const s = inFrame(trunkX(y), y, -1, t) ? null : seat(t, 0.5)
-    add({ kind: 'squirrel', bx: s ? s.x : trunkX(y), by: s ? s.y : y, limb: s ? s.limb : -1, t: s ? clampT(s.t) : t, size: 1, kicker: fmtDate(T.longestStreakEnd), title: `${T.longestStreak} days in a row: a squirrel moved in` })
+    add({ kind: 'squirrel', bx: s ? s.x : trunkX(y), by: s ? s.y : y, limb: s ? s.limb : -1, ab: s?.ab, ai: s?.ai, slope: s?.slope, t: s ? clampT(s.t) : t, size: 1, kicker: fmtDate(T.longestStreakEnd), title: `${T.longestStreak} days in a row: a squirrel moved in` })
   }
 
   // the owl keeps the hours: it comes out for a night-time peak
@@ -109,18 +140,18 @@ export function placeCritters(m: TreeModel, data: YearData): Critter[] {
   if (limbsBySize.length && (h >= 21 || h < 5)) {
     // on the limb that's growing when it arrives, a little past halfway through the year
     const s = seat(clampT(m.start + span * 0.55), 0.6)!
-    add({ kind: 'owl', bx: s.x, by: s.y + 0.01, limb: s.limb, t: clampT(s.t), size: 1, kicker: `Busiest hour: ${fmtHour(h)}`, title: 'A night owl: most commits land after dark' })
+    add({ kind: 'owl', bx: s.x, by: s.y + 0.01, limb: s.limb, ab: s.ab, ai: s.ai, slope: s.slope, t: clampT(s.t), size: 1, kicker: `Busiest hour: ${fmtHour(h)}`, title: 'A night owl: most commits land after dark' })
   }
 
   // the busiest week builds a nest, one egg for each day of it with commits
   {
     let best = -1
     m.weeks.forEach((w, k) => { if (w.commits && (best < 0 || w.commits > m.weeks[best].commits)) best = k })
-    const shoot = best >= 0 ? m.branches.find((b) => b.kind === 2 && m.units[b.u0]?.week === best) : undefined
+    const si = best >= 0 ? shootOf(best) : -1, shoot = si >= 0 ? m.branches[si] : undefined
     if (shoot) {
-      const [x, y] = along(shoot.xs, shoot.ys, 0.3)
+      const { x, y, slope, i: ai } = spotOn(shoot, [0.3, 0.45, 0.18, 0.6])
       const w = m.weeks[best]
-      add({ kind: 'nest', bx: x, by: y + 0.006, limb: shoot.limb, t: clampT(shoot.ts[1] + 0.5), size: 1, n: Math.max(1, Math.min(5, w.days)), kicker: w.len === 1 ? fmtDate(w.start) : `Week of ${fmtDate(w.start)}`, title: `The busiest ${w.len === 1 ? 'day' : 'week'}: ${fmtNum(w.commits)} commits, ${stashSeason(clampT(shoot.ts[1] + 0.5)) ? 'a stash of acorns' : 'a nest'}`, quote: w.msgs[0] })
+      add({ kind: 'nest', bx: x, by: y + 0.006, limb: shoot.limb, ab: si, ai, slope, t: clampT(shoot.ts[1] + 0.5), size: 1, n: Math.max(1, Math.min(5, w.days)), kicker: w.len === 1 ? fmtDate(w.start) : `Week of ${fmtDate(w.start)}`, title: `The busiest ${w.len === 1 ? 'day' : 'week'}: ${fmtNum(w.commits)} commits, ${stashSeason(clampT(shoot.ts[1] + 0.5)) ? 'a stash of acorns' : 'a nest'}`, quote: w.msgs[0] })
     }
   }
 
@@ -137,15 +168,19 @@ export function placeCritters(m: TreeModel, data: YearData): Critter[] {
       for (let i = 0; i < hits.length && res.length < max; i += step) res.push(hits[Math.floor(i)])
       return res
     }
+    // (both keep to the wood of their week: a ladybird walks its branch, a butterfly flutters about the
+    // branch's end, and hangs from it as a chrysalis in winter)
     for (const { k, msg } of pick(FIX, 4)) {
-      const list = leavesOf.get(k)!, l = m.leaves[list[Math.floor(r() * list.length)]]
-      const w = m.weeks[k]
-      add({ kind: 'ladybug', bx: l.bx + (r() - 0.5) * l.r * 0.8, by: l.by + l.r * 0.3, limb: l.limb, t: l.t + 1, size: 1, kicker: w.len === 1 ? fmtDate(w.start) : `Week of ${fmtDate(w.start)}`, title: 'A bug fixed', quote: msg })
+      const w = m.weeks[k], bi = shootOf(k)
+      if (bi < 0) continue
+      const b = m.branches[bi], p = spotOn(b, [0.45, 0.62, 0.3, 0.78])
+      add({ kind: 'ladybug', bx: p.x, by: p.y, limb: b.limb, ab: bi, ai: p.i, slope: p.slope, t: p.t + 1.5, size: 1, kicker: w.len === 1 ? fmtDate(w.start) : `Week of ${fmtDate(w.start)}`, title: 'A bug fixed', quote: msg })
     }
     for (const { k, msg } of pick(FEAT, 3)) {
-      const list = leavesOf.get(k)!, l = m.leaves[list[Math.floor(r() * list.length)]]
-      const w = m.weeks[k]
-      add({ kind: 'butterfly', bx: l.bx, by: l.by + l.r, limb: l.limb, t: l.t + 1.5, size: 1, kicker: w.len === 1 ? fmtDate(w.start) : `Week of ${fmtDate(w.start)}`, title: 'Something new', quote: msg })
+      const w = m.weeks[k], bi = shootOf(k)
+      if (bi < 0) continue
+      const b = m.branches[bi], p = spotOn(b, [0.86, 0.7, 1])
+      add({ kind: 'butterfly', bx: p.x, by: p.y, limb: b.limb, ab: bi, ai: p.i, slope: p.slope, t: p.t + 1.5, size: 1, kicker: w.len === 1 ? fmtDate(w.start) : `Week of ${fmtDate(w.start)}`, title: 'Something new', quote: msg })
     }
   }
 
@@ -154,7 +189,7 @@ export function placeCritters(m: TreeModel, data: YearData): Critter[] {
     // under the limb that's growing on the day of the first one (or a third of the way through the year)
     const firstAi = data.repo?.msgs.filter((c) => c.ai).map((c) => c.date).sort()[0]
     const s = seat(clampT(firstAi ? dayOfYear(firstAi.slice(0, 10)) : m.start + span * 0.35), 0.45)!
-    add({ kind: 'hive', bx: s.x, by: s.y - 0.012, limb: s.limb, t: clampT(s.t), size: 1, n: 3 + Math.min(4, Math.round(Math.log10(1 + T.aiCommits))), kicker: `${Math.round((100 * T.aiCommits) / Math.max(1, T.commits))}% of commits`, title: `${fmtNum(T.aiCommits)} commits made with AI agents: the hive` })
+    add({ kind: 'hive', bx: s.x, by: s.y - 0.012, limb: s.limb, ab: s.ab, ai: s.ai, slope: s.slope, t: clampT(s.t), size: 1, n: 3 + Math.min(4, Math.round(Math.log10(1 + T.aiCommits))), kicker: `${Math.round((100 * T.aiCommits) / Math.max(1, T.commits))}% of commits`, title: `${fmtNum(T.aiCommits)} commits made with AI agents: the hive` })
   }
 
   // a swing on the lowest limb for the longest rest
@@ -162,11 +197,11 @@ export function placeCritters(m: TreeModel, data: YearData): Critter[] {
     const low = m.branches.filter((b) => b.kind === 1).sort((a, b) => a.ys[0] - b.ys[0])[0]
     const rest = [...m.gaps].sort((a, b) => b.len - a.len)[0]
     if (low) {
-      const [x, y] = along(low.xs, low.ys, 0.5)
+      const [x, y, li] = along(low.xs, low.ys, 0.5)
       const t = clampT(rest ? rest.t1 : low.ts[Math.min(low.ts.length - 1, 6)] + 3)
       // on the lowest limb while that's in the frame; after a rest late in the year, on the limb that's growing
       const s = inFrame(x, y, low.limb, t) ? null : seat(t, 0.4)
-      add({ kind: 'swing', bx: s ? s.x : x, by: s ? s.y : y, limb: s ? s.limb : low.limb, t: s ? clampT(s.t) : t, size: 1, kicker: rest ? `${fmtDate(dateOf(data.year, rest.t0))} to ${fmtDate(dateOf(data.year, rest.t1 - 1))}` : 'No long rests', title: rest ? `The longest rest: ${rest.len} days off` : 'Not one week off all year. Have a swing.' })
+      add({ kind: 'swing', bx: s ? s.x : x, by: s ? s.y : y, limb: s ? s.limb : low.limb, ab: s ? s.ab : m.branches.indexOf(low), ai: s ? s.ai : li, slope: s ? s.slope : slopeAt(low, li), t: s ? clampT(s.t) : t, size: 1, kicker: rest ? `${fmtDate(dateOf(data.year, rest.t0))} to ${fmtDate(dateOf(data.year, rest.t1 - 1))}` : 'No long rests', title: rest ? `The longest rest: ${rest.len} days off` : 'Not one week off all year. Have a swing.' })
     }
   }
 
@@ -183,7 +218,7 @@ export function placeCritters(m: TreeModel, data: YearData): Critter[] {
     const recent = shoots.filter((b) => b.ts[0] <= g.t0).slice(-5).reverse()
     const range = `${fmtDate(dateOf(data.year, g.t0))} to ${fmtDate(dateOf(data.year, g.t1 - 1))}`
     const put = (kind: WeatherKind, t: number, days: number, f: number) => {
-      let bx = 0, by = 0, limb = -1, ab = -1
+      let bx = 0, by = 0, limb = -1, ab = -1, ai = 0, slope = 0
       if (recent.length) {
         // the freest spot along them, the newest shoot first
         let best = -1
@@ -193,14 +228,14 @@ export function placeCritters(m: TreeModel, data: YearData): Critter[] {
             let d = Infinity
             for (const o of crowd) d = Math.min(d, Math.hypot(o.bx - x, o.by - y) * o.k)
             for (const o of out) d = Math.min(d, Math.hypot(o.bx - x, o.by - y) * 0.7)
-            d = Math.min(d, 0.05) * (1 - 0.12 * age)
-            if (d > best) { best = d; bx = x; by = y; limb = b.limb; ab = m.branches.indexOf(b) }
+            d = Math.min(d, 0.08) * (1 - 0.12 * age)
+            if (d > best) { best = d; bx = x; by = y; limb = b.limb; ab = m.branches.indexOf(b); ai = Math.round(fr * (b.xs.length - 1)); slope = slopeAt(b, ai) }
           }
         })
       } else { by = Math.max(0.04, m.trunkAt(g.t0) * (0.5 + f * 0.5)); bx = trunkX(by) }
       const what = kind === 'snow' ? 'icicle' : kind === 'dry' ? 'web' : 'mushroom'
       const said = kind === 'snow' ? `${days} quiet days, snowed in: icicles` : kind === 'dry' ? `${days} quiet days in a dry spell: a spider moved in` : `${days} quiet days ${kind === 'rain' ? 'of rain' : 'in the fog'}, and mushrooms after`
-      add({ kind: what, bx, by, limb, ab: ab >= 0 ? ab : undefined, t: clampT(t), size: 0.8 + r() * 0.4, n: Math.max(1, Math.round(days)), flip: kind === 'fog' ? true : kind === 'rain' ? false : r() < 0.5, kicker: range, title: said })
+      add({ kind: what, bx, by, limb, ab: ab >= 0 ? ab : undefined, ai: ab >= 0 ? ai : undefined, slope, t: clampT(t), size: 0.8 + r() * 0.4, n: Math.max(1, Math.round(days)), flip: kind === 'fog' ? true : kind === 'rain' ? false : r() < 0.5, kicker: range, title: said })
     }
     // where the season turns inside the stretch, if it does
     let turn = -1
@@ -223,17 +258,20 @@ const dateOf = (year: number, d: number) => {
 
 /** Where a critter is on day t, in tree space. */
 export function critterAt(m: TreeModel, c: Critter, t: number): [number, number] {
-  if (c.limb < 0) return [c.bx, c.by]
-  const L = m.limbs[c.limb], k = m.lam(c.limb, t)
-  return [L.ax + (c.bx - L.ax) * k, L.ay + (c.by - L.ay) * k]
+  const p = nearPose && c.near ? c.near : c
+  if (p.limb < 0) return [p.bx, p.by]
+  const L = m.limbs[p.limb], k = m.lam(p.limb, t)
+  return [L.ax + (p.bx - L.ax) * k, L.ay + (p.by - L.ay) * k]
 }
+/** Is the frame being drawn the close view? (Set by drawCritters: then `near` places apply, in hit tests too.) */
+let nearPose = false
 
 /** The critter under a point in tree space, if any; `pxPerUnit` keeps tap targets finger-sized. */
 export function hitCritter(m: TreeModel, t: number, x: number, y: number, pxPerUnit: number) {
   const min = 22 / Math.max(1, pxPerUnit)
   let best: Critter | null = null, bd = Infinity
   for (const c of m.critters) {
-    if (t < c.t) continue
+    if (t < c.t || away.has(c) || (c.kind === 'sign' && nearPose)) continue
     const [cx, cy0] = critterAt(m, c, t)
     if (c.kind === 'icicle' && seasonMix(t).winter < 0.4) continue // melted
     const cy = cy0 + (c.kind === 'swing' ? -0.1 : c.kind === 'sign' || c.kind === 'mushroom' || c.kind === 'owl' ? 0.02 : c.kind === 'icicle' || c.kind === 'web' ? -0.015 : 0)
@@ -298,6 +336,9 @@ function signSprite(text: string, K: number) {
   return c
 }
 
+// Up close only the newest ladybird and the newest butterfly are about: the ones before them have
+// moved on (pulled back, at the year's end, they are all in the tree again).
+const away = new Set<Critter>()
 /** What hangs under its branch, not on it. */
 const HANGS = new Set<string>(['hive', 'icicle', 'web', 'swing'])
 /** Pictures that read the same mirrored: they can turn their lit side to wherever the sun is. */
@@ -308,8 +349,17 @@ const EITHER_WAY = new Set<ArtKind>(['mushroom', 'mushroom2', 'hive', 'owl', 'ho
  * every critter is sized from it (their pictures are life-size when it is 120). `tinted` gives
  * the atlas in the day's light (the key says which atlas it is).
  */
-export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, time: number, still: boolean, tinted: (c: HTMLCanvasElement, key: string) => CanvasImageSource, layer: 'trunk' | 'front', air: { cold: number; wet: number } = { cold: 0, wet: 0 }, sunLeft = false) {
+export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, time: number, still: boolean, tinted: (c: HTMLCanvasElement, key: string) => CanvasImageSource, layer: 'trunk' | 'front', air: { cold: number; wet: number } = { cold: 0, wet: 0 }, sunLeft = false, few = 0) {
   if (!m.critters.length) return
+  if (layer === 'trunk') {
+    nearPose = few > 0.5
+    away.clear()
+    if (few > 0.5) for (const kind of ['ladybug', 'butterfly']) {
+      let newest: Critter | null = null
+      for (const c of m.critters) if (c.kind === kind && c.t <= t && (!newest || c.t > newest.t)) newest = c
+      for (const c of m.critters) if (c.kind === kind && c !== newest && newest && t > newest.t + 0.4) away.add(c)
+    }
+  }
   const need = (cr * Math.abs(g.getTransform().a)) / 120, K = need <= 1.2 ? 1 : need <= 2.3 ? 2 : 3
   let atlas = atlases.get(K)
   if (!atlas) atlases.set(K, (atlas = paintAtlas(K)))
@@ -336,7 +386,8 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
     g.restore()
   }
   for (const c of m.critters) {
-    if (t < c.t) continue
+    // (the sign at the tree's foot is for the whole tree, seen whole: up close it is only ever half in the picture)
+    if (t < c.t || away.has(c) || (c.kind === 'sign' && nearPose)) continue
     // (keepsakes of quiet stretches sit on a branch, in front of the leaves; only one on a bare trunk goes with the trunk.
     // The squirrel is in the trunk's knothole, or later in the year up on a limb)
     const onTrunk = (c.kind === 'squirrel' && c.limb < 0) || c.kind === 'sign' || ((c.kind === 'mushroom' || c.kind === 'icicle' || c.kind === 'web') && c.limb < 0)
@@ -348,7 +399,9 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
     // underside), not on the limb's centre line; `on` is null on a thin twig or against the trunk.
     const on = c.limb < 0 || c.kind === 'sign' || c.kind === 'ladybug' ? null : seatOn(x, y, 8 * u, HANGS.has(c.kind) || (c.kind === 'butterfly' && air.cold > 0.3))
     if (on && c.kind !== 'butterfly') { x = on.x; y = on.y }
-    const lean = on ? on.a : 0
+    // (on thin wood, the way the model's branch runs there)
+    const slope = nearPose && c.near ? c.near.slope : c.slope
+    const lean = on ? on.a : c.limb >= 0 && slope !== undefined ? Math.max(-1.05, Math.min(1.05, slope)) : 0
     const tm = still ? 0 : time
     switch (c.kind) {
       case 'sign': {
@@ -393,10 +446,16 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
         break
       }
       case 'owl': { const blink = !still && Math.sin(tm * 0.9 + c.seed * 7) > 0.985; if (on) shade(x, y, 66, 0.6, lean); stamp('owl', x, y, e, { sy: blink ? 0.97 : 1 }); break }
-      case 'ladybug': { const a = still ? 0 : Math.sin(tm * 0.7 + c.seed * 20); stamp('ladybug', x + a * u * 6, y - a * u * 4, e, { rot: -0.6 + (c.flip ? Math.PI * 0.8 : 0) }); break }
+      case 'ladybug': {
+        // it walks a little way along its branch and back
+        const a = still ? 0 : Math.sin(tm * 0.5 + c.seed * 20), go = a * u * 9, dir = (still ? 1 : Math.cos(tm * 0.5 + c.seed * 20)) >= 0 ? 0 : Math.PI
+        stamp('ladybug', x + Math.cos(lean) * go, y + Math.sin(lean) * go, e, { rot: lean + dir })
+        break
+      }
       case 'butterfly': {
         // no butterfly flies in winter: it hangs where it was as a chrysalis, and is out again in spring
-        const tucked = Math.max(0, Math.min(1, (air.cold - 0.3) / 0.4))
+        // (one or the other: the change is quick, not a season of ghosts)
+        const tucked = Math.max(0, Math.min(1, (air.cold - 0.44) / 0.08))
         if (tucked > 0.02) stamp('chrysalis', on ? on.x : x, on ? on.y : y, e, { alpha: tucked, rot: still ? 0 : Math.sin(tm * 1.1 + c.seed * 12) * 0.1 })
         if (tucked > 0.98) break
         const ph = tm * 0.8 + c.seed * 30

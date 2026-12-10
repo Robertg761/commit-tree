@@ -51,7 +51,7 @@ export interface Leaf {
   /** In the close view (paint.ts): 1 drawn as a twig of single leaves, 2 part of the blurred deep of the crown, 0 not drawn. */
   nk?: number
 }
-export interface Posed { x: number; y: number; bx: number; by: number; limb: number; /** The branch it sits on, if it sits on one. */ ab?: number }
+export interface Posed { x: number; y: number; bx: number; by: number; limb: number; /** The branch it sits on, if it sits on one, and the point along it. */ ab?: number; ai?: number }
 export interface Flower extends Posed {
   t: number; label: string; date: string; v: number
   /** The season it was released in (0 winter, 1 spring, 2 summer, 3 autumn): its colours. */
@@ -254,7 +254,7 @@ export function buildTree(data: YearData): TreeModel {
   // the trunk gives itself away into its limbs, it doesn't end in a bare pole). Above the last one
   // there is only the leading shoot. While the tree is still climbing that shoot runs far ahead of
   // the newest limb (AHEAD, below), so up close the trunk goes on up out of the picture.
-  const LEAD = live.length > 1 ? Math.min(0.1, (zEnd - st.zA) * 0.16) : 0
+  const LEAD = live.length > 1 ? Math.min(0.13, (zEnd - st.zA) * 0.2) : 0
   const zJoin = zEnd - LEAD
   // The limbs leave the trunk an even step apart, and the trunk reaches each one's place as that
   // limb's stretch of the year begins: so the climb is steady, a limb at a time, and the limbs are
@@ -324,6 +324,8 @@ export function buildTree(data: YearData): TreeModel {
   const unitIndex = new Map(units.map((u, i) => [u, i] as const))
   type Anchor = { b: number; i: number }
   const tipsOf: Anchor[][] = weeks.map(() => [])
+  /** Where something could sit in each week's growth: along its branch and at the end of each of its twigs. */
+  const seatsOf: Anchor[][] = weeks.map(() => [])
   const leafAnchor: Anchor[] = [], leafDay: number[] = []
   const leafOf: number[][] = weeks.map(() => [])
   const up: [number, number] = [0, 1]
@@ -451,6 +453,11 @@ export function buildTree(data: YearData): TreeModel {
         for (let i = 2; i < 5; i++) anchors.push({ b: branches.length - 1, i })
       }
       tipsOf[u.week] = anchors.slice(-4)
+      {
+        const seats: Anchor[] = [{ b: shootIdx, i: 3 }, { b: shootIdx, i: 5 }, { b: shootIdx, i: K - 1 }]
+        for (let bi = shootIdx + 1; bi < branches.length; bi++) seats.push({ b: bi, i: 4 })
+        seatsOf[u.week] = seatsOf[u.week].concat(seats)
+      }
 
       // leaves: more commits, more leaves; each appears on a day of that week, weighted by its commits
       const w = weeks[u.week]
@@ -585,13 +592,45 @@ export function buildTree(data: YearData): TreeModel {
     if (!list[j]?.length) { j = k; while (j < list.length - 1 && !list[j]?.length) j++ }
     return list[j]?.length ? j : -1
   }
-  const trunkTop = () => ({ x: trunkX(zTop), y: zTop, t: start, limb: -1, ab: 0 })
-  /** A branch tip in or near that week, for something to sit on. */
-  const perch = (d: string) => {
-    const k = nearestWeek(d, tipsOf)
+  const trunkTop = () => ({ x: trunkX(zTop), y: zTop, t: start, limb: -1, ab: 0, ai: NT - 1 })
+  // Whatever sits in the tree keeps its distance from whatever sat down before it: no two birds on
+  // one twig, no fruit hanging in front of a bird. (Finished-tree units: a bird is about 0.045 long
+  // in the close view.)
+  const spots: { x: number; y: number; k: number }[] = []
+  /** A place in or near that week's growth for something to sit, at least `room` clear of the rest where there is such a place. */
+  /** (`dy`: how far above its perch the middle of the thing is, or below it: that is what keeps its distance.) */
+  const perch = (d: string, room = 0.11, outer = false, dy = 0.012, late = 0.08, seen = 0.7) => {
+    const k = nearestWeek(d, seatsOf)
     if (k < 0) return trunkTop()
-    const list = tipsOf[k], a = list[Math.floor(rand() * list.length)]
-    return { x: branches[a.b].xs[a.i], y: branches[a.b].ys[a.i], t: anchorT(a), limb: branches[a.b].limb, ab: a.b }
+    const day = dayOfYear(d)
+    let best: Anchor | null = null, bd = -Infinity
+    // this week's wood first, then the weeks before it (it would arrive late on a later one)
+    for (const dk of [0, -1, -2, 1, -3, -4, 2]) {
+      const list = seatsOf[k + dk]
+      if (!list?.length) continue
+      for (const a of list) {
+        // (`outer`: out along the week's branch or at a twig's end, not near where the branch begins)
+        if (outer && branches[a.b].kind === 2 && a.i < 5) continue
+        const x = branches[a.b].xs[a.i], y = branches[a.b].ys[a.i]
+        let free = room
+        for (const s of spots) free = Math.min(free, Math.hypot(s.x - x, (s.y - y - dy) * 1.15) / s.k)
+        // Where it can be seen arriving: the camera is on the trunk, leaning toward the growth, and sees
+        // about a fifth of the tree's height to either side. So not far out along a limb (measured
+        // where the limb has got to that day), not at the very top of the crown (the climb ends
+        // looking there, and a bird half out of the picture is no bird), and on wood that is there
+        // by the day itself, so it arrives on its day.
+        const lb = branches[a.b].limb, at = Math.max(day, anchorT(a)), q = lb >= 0 ? lam(lb, at) : 1
+        const xp = lb >= 0 ? limbs[lb].ax + (x - limbs[lb].ax) * q : x, yp = lb >= 0 ? limbs[lb].ay + (y - limbs[lb].ay) * q : y
+        const out = Math.max(0, Math.abs(xp - trunkX(Math.min(zEnd, yp))) - 0.13)
+        const score = free - Math.abs(dk) * room * 0.06 + rand() * room * 0.05 - Math.max(0, y - (zEnd - 0.01)) * 1.2 - out * seen - Math.min(1.2, Math.max(0, anchorT(a) - day) * late) * room
+        if (score > bd) { bd = score; best = a }
+      }
+      if (bd >= room * 0.9) break
+    }
+    const a = best!
+    const p = { x: branches[a.b].xs[a.i], y: branches[a.b].ys[a.i], t: anchorT(a), limb: branches[a.b].limb, ab: a.b, ai: a.i }
+    spots.push({ x: p.x, y: p.y + dy, k: 1 })
+    return p
   }
 
   // flowers: real release dates (repo releases, or the tagged versions of Robert's projects), on the leaves of their week
@@ -608,16 +647,17 @@ export function buildTree(data: YearData): TreeModel {
     return { x, y, bx: x, by: y, limb: l.limb, t: Math.max(dayOfYear(r.date), l.t), label: r.label, date: r.date, v: Math.floor(rand() * 4), s }
   })
 
+  // the golden fruit: the busiest day, hanging under its week's branch. It takes its place first (the
+  // birds keep clear of it): on wood that is there that day, where the camera is looking.
+  const big = data.totals.biggestDay
+  const fp = data.totals.biggestDayCount ? perch(big, 0.11, true, -0.03, 0.25, 2) : null
+  const fruit = fp ? { x: fp.x, y: fp.y - 0.028, bx: fp.x, by: fp.y - 0.028, limb: fp.limb, ab: fp.ab, ai: fp.ai, t: Math.max(dayOfYear(big), fp.t) + 0.5, date: big, n: data.totals.biggestDayCount } : null
+
   // birds: each person (or project) arrives on their first commit of the year
   const birds: Bird[] = data.shifts.filter((s) => s.first && s.first <= last).map((s, i) => {
     const p = perch(s.first!)
-    return { x: p.x, y: p.y + 0.008, bx: p.x, by: p.y + 0.008, limb: p.limb, ab: p.ab, t: Math.max(dayOfYear(s.first!), p.t), name: s.name, date: s.first!, color: BIRD_COLORS[i % BIRD_COLORS.length], flip: p.x < 0 }
+    return { x: p.x, y: p.y + 0.008, bx: p.x, by: p.y + 0.008, limb: p.limb, ab: p.ab, ai: p.ai, t: Math.max(dayOfYear(s.first!), p.t), name: s.name, date: s.first!, color: BIRD_COLORS[i % BIRD_COLORS.length], flip: p.x < 0 }
   })
-
-  // the golden fruit: the busiest day, hanging under its week's branch
-  const big = data.totals.biggestDay
-  const fp = data.totals.biggestDayCount ? perch(big) : null
-  const fruit = fp ? { x: fp.x, y: fp.y - 0.028, bx: fp.x, by: fp.y - 0.028, limb: fp.limb, ab: fp.ab, t: Math.max(dayOfYear(big), fp.t) + 0.5, date: big, n: data.totals.biggestDayCount } : null
 
   const { gaps } = runsAndGaps(days, last)
   const winter = gaps.filter((g) => g.len >= 7 && g.start > firstActive).map((g) => ({ t0: dayOfYear(g.start), t1: dayOfYear(g.end) + 1, len: g.len }))
