@@ -83,7 +83,8 @@ export async function fetchRepo(fullName: string, opts: Opts = {}): Promise<RawR
       }
       if (/blocked|disabled|access/i.test(msg)) throw new RepoError(`GitHub won't share ${fullName} right now (${msg.replace(/\.$/, '')}).`, 'notfound')
     }
-    if (res.status === 404 || res.status === 451) throw new RepoError(`Couldn't find ${fullName}. It may be private, renamed, or spelled differently.`, 'notfound')
+    if (res.status === 451) throw new RepoError(`${fullName} isn't available on GitHub any more (it was taken down).`, 'notfound')
+    if (res.status === 404) throw new RepoError(`Couldn't find ${fullName}. It may be private, renamed, or spelled differently.`, 'notfound')
     if (res.status === 409) throw new RepoError(`${fullName} is empty: there are no commits to grow from yet.`, 'empty')
     if (res.status === 401) throw new RepoError('GitHub didn\'t accept that token. Clear it or paste a new one.', 'input')
     if (res.status === 202) return { status: 202, body: null, link: null }

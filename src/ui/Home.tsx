@@ -16,7 +16,7 @@ const finePointer = typeof matchMedia === 'function' && matchMedia('(pointer: fi
 function reopensAt(at?: number) {
   if (!at) return 'It opens up within the hour.'
   const s = (at - Date.now()) / 1000
-  return s < 90 ? 'It opens up in about a minute.' : `It opens up at ${new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`
+  return s < 90 ? 'It opens up in about a minute.' : `It opens up at ${new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s/g, '\u00a0')}.`
 }
 
 /** What's wrong with a paste that isn't a repo yet, said kindly. */
@@ -66,13 +66,15 @@ export function Home() {
     if (error?.repo) setText(error.repo)
     if (error && finePointer) requestAnimationFrame(() => { const el = input.current; if (!el) return; el.focus({ preventScroll: true }); el.setSelectionRange(el.value.length, el.value.length) })
   }, [error])
-  // (Escape walks away from a load, as Cancel does)
+  // (Escape walks away from a load, as Cancel does; either way the box has the focus again)
+  const cancel = () => { sfx.tick(440); cancelLoad(); if (finePointer) requestAnimationFrame(() => input.current?.focus({ preventScroll: true })) }
   useEffect(() => {
     if (!busy) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { sfx.tick(440); cancelLoad() } }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') cancel() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [busy, cancelLoad])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy])
   const [secs, setSecs] = useState(0)            // how long this load has run, shown once it's a wait
   useEffect(() => {
     setSlow(false); setSecs(0)
@@ -97,7 +99,7 @@ export function Home() {
   useEffect(() => { setPaused(false); const id = setTimeout(() => setPaused(true), 1200); return () => clearTimeout(id) }, [text])
   useEffect(() => { if (!shake) return; const id = setTimeout(() => setShake(false), 420); return () => clearTimeout(id) }, [shake])
   // (said after a press of Plant, or once typing stops: never while someone is halfway through a name)
-  const hint = !busy && (text.trim() ? (!parsed && (paused || nudge) ? hintFor(text) : null) : nudge ? 'Paste a GitHub repo link first, or grow one of the trees below.' : null)
+  const hint = !busy && (text.trim() ? (!parsed && (paused || nudge) ? hintFor(text) : null) : nudge ? 'Paste a GitHub repo link first.' : null)
 
   return (
     <div ref={root} className={`home ${cold ? 'cold' : first ? 'first' : 'again'} ${busy && again ? 'reopen' : ''} ${busy && slow ? 'slow' : ''} ${busy ? 'busy' : ''} ${leaving ? 'leaving' : ''} ${error && !busy ? 'has-err' : ''}`}>
@@ -114,16 +116,16 @@ export function Home() {
       </div>
       <div className="paste-note" id="paste-note" aria-live="polite">
         {busy ? (
-          <p className="status" role="status"><span>{step}…{secs >= 5 && <i className="secs"> {secs} s</i>}</span>{slow && <button type="button" className="link" onClick={() => { sfx.tick(440); cancelLoad() }}>Cancel</button>}</p>
+          <p className="status" role="status"><span>{step}…{secs >= 5 && <i className="secs"> {secs} s</i>}</span>{slow && <button type="button" className="link" onClick={cancel}>Cancel</button>}</p>
         ) : error ? (
           <div className="err" role="alert">
             <p><b>{cold ? 'That link didn\'t take root.' : 'That one didn\'t take root.'}</b> {error.message}
               {error.kind === 'ratelimit' && <> {reopensAt(error.resetAt)}</>}
             </p>
             <p className="fix">
-              {error.kind === 'ratelimit' && <><button type="button" className="link" onClick={() => { setShowToken(true); setTimeout(() => tokenInput.current?.focus(), 30) }}>Add a GitHub token</button> to keep going, or grow a ready tree below.</>}
-              {error.kind === 'notfound' && <>Only public repos can grow here. Check the name, or try one of the trees below.</>}
-              {error.kind === 'empty' && <>Try a busier repo, or one of the trees below.</>}
+              {error.kind === 'ratelimit' && <><button type="button" className="link" onClick={() => { setShowToken(true); setTimeout(() => tokenInput.current?.focus(), 30) }}>Add a GitHub token</button> to keep going now.</>}
+              {error.kind === 'notfound' && <>Only public repos can grow here. Check the name.</>}
+              {error.kind === 'empty' && <>Try a busier repo.</>}
               {(error.kind === 'network' || error.kind === 'stats') && <button type="button" className="pill again" onClick={() => error.repo ? go(error.repo) : robert()}>Try again</button>}
               {error.kind === 'input' && <button type="button" className="pill again" onClick={() => { setToken(''); sessionStorage.removeItem('commit-tree:token'); if (error.repo) loadRepo(error.repo) }}>Clear the token and try again</button>}
             </p>

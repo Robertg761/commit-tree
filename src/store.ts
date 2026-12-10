@@ -4,7 +4,6 @@ import { loadYear } from './data'
 import { loadRepoYear } from './repo/load'
 import { RepoError, parseRepo } from './repo/github'
 import { tooQuiet } from './repo/story'
-import { drawCardAhead } from './card'
 
 export type Phase = 'home' | 'loading' | 'intro' | 'play' | 'reveal'
 export interface LoadError { message: string; kind: string; resetAt?: number; repo?: string }
@@ -142,6 +141,8 @@ async function leave(signal: AbortSignal) {
   if (useGame.getState().phase !== 'loading') return
   useGame.setState({ leaving: true })
   await wait(260)
+  // (and the frame with the words gone is on screen before the story's heavy first frame is built)
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
   if (signal.aborted) useGame.setState({ leaving: false })
 }
 
@@ -154,6 +155,9 @@ export const useGame = create<State>((set) => ({
     return { phase: 'home', error: null, run: null, lightsOn: false, leaving: false, exiting: false, again: false }
   }),
   toHome: () => {
+    // (a second press while the story is already going adds nothing)
+    const g = useGame.getState()
+    if (g.exiting || g.phase === 'home' || g.phase === 'loading') return
     // (a new page on top, as any link would: Back returns to the story or the card just left, at its moment)
     history.pushState({ h: 0 }, '', urlFor(''))
     exitStory(() => useGame.getState().goHome())
@@ -162,6 +166,7 @@ export const useGame = create<State>((set) => ({
     const g = useGame.getState(), u = new URLSearchParams(location.search), n = navState()
     const repo = (u.get('repo') && parseRepo(u.get('repo')!)) || null, robert = u.get('play') === 'robert'
     clearTimeout(exitTimer)
+    if (g.leaving && g.phase === 'home') set({ leaving: false })
     if (!repo && !robert) { if (g.phase !== 'home') exitStory(() => useGame.getState().goHome()); return }
     // (Back then Forward again before the story had gone: it stays)
     if (g.exiting) set({ exiting: false })
@@ -179,9 +184,10 @@ export const useGame = create<State>((set) => ({
     // (Forward, or Back to a page left earlier: the year is still here, so it opens at once, with no new load)
     if ((g.phase === 'home' || g.phase === 'loading') && kept && sameYear(kept.data, repo)) {
       inFlight?.abort(); inFlight = null; resetLive()
-      const card = !!n.card
-      // (and at the moment it was left on, not back at the seed)
-      set((s) => ({ data: kept!.data, run: kept!.run, phase: card ? 'reveal' : 'play', resume: n.at ?? false, error: null, lightsOn: true, attempt: s.attempt + 1, veilT: 24, leaving: false, exiting: false, again: false }))
+      const card = !!n.card, k = kept
+      // (and at the moment it was left on, not back at the seed; the start screen's words fade first, as on Plant)
+      const back = () => set((s) => ({ data: k.data, run: k.run, phase: card ? 'reveal' : 'play', resume: n.at ?? false, error: null, lightsOn: true, attempt: s.attempt + 1, veilT: 24, leaving: false, exiting: false, again: false }))
+      if (g.phase === 'home') { set({ leaving: true }); exitTimer = window.setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(back)), 250) } else back()
       return
     }
     if (repo) void g.loadRepo(repo, true); else void g.loadRobert(true)
@@ -200,8 +206,6 @@ export const useGame = create<State>((set) => ({
         ? `${data.repo!.fullName} has only ${data.totals.commits} commit${data.totals.commits === 1 ? '' : 's'} on ${data.repo!.branch} this year, too few to grow a tree.`
         : `${data.repo!.fullName} has no commits on ${data.repo!.branch} this year, so there's nothing to grow yet.`, 'empty')
       setUrl(`?repo=${data.repo!.fullName}`)
-      // (a reload of the card: the card is drawn while the night meadow is up, so it rises at once)
-      if (replace && navState().card) await drawCardAhead(data).catch(() => {})
       await leave(signal)
       if (signal.aborted) return
       set((s) => ({ data, ...reopen(replace), lightsOn: true, attempt: s.attempt + 1, leaving: false, again: false }))
@@ -223,7 +227,6 @@ export const useGame = create<State>((set) => ({
     try {
       const data = await loadYear()
       if (signal.aborted) return
-      if (replace && navState().card) await drawCardAhead(data).catch(() => {})
       await leave(signal)
       if (signal.aborted) return
       set((s) => ({ data, ...reopen(replace), lightsOn: true, attempt: s.attempt + 1, leaving: false, again: false }))

@@ -225,6 +225,8 @@ export function Grow() {
   const toHome = useGame((s) => s.toHome)
   // (on the way to the start screen, or under the share screen as it comes up: the words and bars go first)
   const gone = useGame((s) => s.exiting || s.phase !== 'play')
+  // (on the way to the start screen the picture keeps its shade, so it doesn't brighten; the meadow covers it)
+  const homebound = useGame((s) => s.exiting || s.phase === 'home')
   const model = useMemo(() => buildTree(data), [data])
   const span = Math.max(1, model.end - model.start)
   const hs = useMemo(() => buildHighlights(data, model), [data, model])
@@ -1074,7 +1076,7 @@ export function Grow() {
   const h = act >= 0 ? hs[act] : null
   const shade = useMemo(() => skyShade(h ? h.t : ended ? skyOf(model.name.word) : model.start), [h, ended, model])
   return (
-    <div className={`grow ${dark ? 'dark' : ''} ${ended ? 'ended' : ''} ${lowFx ? 'lowfx' : ''} ${h ? 'hl-on' : ''} ${leaving || gone ? 'leaving' : ''}`} ref={scroller} tabIndex={-1}>
+    <div className={`grow ${dark ? 'dark' : ''} ${ended ? 'ended' : ''} ${lowFx ? 'lowfx' : ''} ${h ? 'hl-on' : ''} ${leaving || gone ? 'leaving' : ''} ${homebound ? 'homebound' : ''}`} ref={scroller} tabIndex={-1}>
       <div className="stage" ref={stage} style={{ '--sc': shade.sc, '--sd': shade.sd, '--fa': shade.fa } as React.CSSProperties}>
         <canvas ref={sky} className="sky" aria-hidden />
         <canvas ref={canvas} className="tree" onPointerMove={onPointer} onPointerDown={onPointer} onPointerUp={onPointer} onPointerCancel={() => { st.current.tap = null; hideTip() }} onPointerLeave={hideTip} />
