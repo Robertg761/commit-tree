@@ -192,7 +192,7 @@ export function Grow() {
       // petals, sparks and whatever falls past the camera are sized to go with the leaves on screen
       const near = nearSpec(model, W, H, wide)
       const leaf = leafPx(model, s.t, v, near)
-      s.fx.k = Math.min(2, Math.max(0.8, leaf / 34))
+      s.fx.cr = leaf
       s.fx.step(dt)
       if (s.shook > 0) s.shook = Math.max(0, s.shook - dt * 1.2)
       const time = now / 1000

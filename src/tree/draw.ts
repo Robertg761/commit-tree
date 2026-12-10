@@ -492,7 +492,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   const cr = clumpR(m) * lifeK
   const tintC = (c: HTMLCanvasElement, key: string) => SP.tinted(c, key, tint)
   const air = { cold: seasonMix(st).winter, wet: wth.rain }
-  drawCritters(g, m, t, X, Y, cr, time, still, tintC, 'trunk', air)
+  drawCritters(g, m, t, X, Y, cr, time, still, tintC, 'trunk', air, lx < 0)
   paintWood(g, front, false)
 
   // two baby leaves at the tip, until the first real ones arrive
@@ -511,12 +511,12 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   g.globalAlpha = 1
   if (sprays) drawSprays(g, sprays, inFront)
 
-  drawCritters(g, m, t, X, Y, cr, time, still, tintC, 'front', air)
+  drawCritters(g, m, t, X, Y, cr, time, still, tintC, 'front', air, lx < 0)
 
   // the blossoms of releases, the golden fruit of the busiest day, and the birds (life.ts)
   drawFlowers(g, m, t, X, Y, cr, still, tint, W, H)
   drawFruit(g, m, t, X, Y, cr, time, still, tint)
-  drawBirds(g, m, t, X, Y, cr, time, still, tint, W, H)
+  drawBirds(g, m, t, X, Y, cr, time, still, tint, W, H, lx < 0)
 
   if (o.background !== false) drawFront(g, scene)
 }

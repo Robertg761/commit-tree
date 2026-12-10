@@ -34,7 +34,8 @@ function atlasOf(m: TreeModel, K: number): Atlas {
   // (a new tree, or a new level of detail: the old pictures can go)
   if (atlases.size > 3) atlases.clear()
   const birds = new Map<string, number>()
-  for (const b of m.birds) { const k = `${b.color}|${b.flip ? -1 : 1}`; if (!birds.has(k)) birds.set(k, birds.size) }
+  // (each bird both ways round: the one facing the other way, mirrored, is the same bird with the sun on its other side)
+  for (const b of m.birds) for (const d of [1, -1]) { const k = `${b.color}|${d}`; if (!birds.has(k)) birds.set(k, birds.size) }
   const c = document.createElement('canvas')
   c.width = ATLAS_W * K; c.height = (BIRDS_Y + Math.ceil(birds.size / 3) * BH) * K
   const g = c.getContext('2d')!
@@ -93,8 +94,11 @@ function sparkle(g: CanvasRenderingContext2D, x: number, y: number, a: number, r
   g.closePath(); g.fill()
 }
 
-/** Arrivals: each bird flies in, wings beating, and settles with its feet on the wood. */
-export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, time: number, still: boolean, tint: SP.Tint, W: number, H: number) {
+/**
+ * Arrivals: each bird flies in, wings beating, and settles with its feet on the wood.
+ * `sunLeft`: the sun is on the left of the sky (the first half of the year), so their shaded side is on the right.
+ */
+export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, time: number, still: boolean, tint: SP.Tint, W: number, H: number, sunLeft = false) {
   if (!m.birds.length) return
   const S = Math.max(11, cr * 0.87), k = S / S0
   const K = detailFor(g, cr), a = atlasOf(m, K)
@@ -102,22 +106,26 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
   m.birds.forEach((b, n) => {
     if (t < b.t) return
     const fly = Math.min(1, (t - b.t) / 3), dir = b.flip ? -1 : 1
+    // drawn mirrored when the sun is on the left: the picture facing the other way, so the bird still faces its own
+    const mir = sunLeft ? -1 : 1, face = dir * mir
     const tx = X(b.x, b.y), ty = Y(b.y)
     if (fly < 1) {
       // on its way in, from up and out to the side
       const e = 1 - Math.pow(1 - fly, 2)
       const sx = tx - (1 - e) * dir * W * 0.3, sy = ty - (1 - e) * H * 0.25 - Math.sin(e * Math.PI) * H * 0.05
-      g.save(); g.translate(sx, sy); g.rotate(-dir * 0.18 * (1 - e))
-      paintBird(g, S, coatOf(b.color, tint.dim), dir, rng(n * 13 + 5), still ? 0.4 : Math.sin(time * 22 + b.t), tint.dim)
+      g.save(); g.translate(sx, sy); g.rotate(-dir * 0.18 * (1 - e)); g.scale(mir, 1)
+      paintBird(g, S, coatOf(b.color, tint.dim), face, rng(n * 13 + 5), still ? 0.4 : Math.sin(time * 22 + b.t), tint.dim)
       g.restore()
       return
     }
     if (tx < -S * 2 || tx > W + S * 2 || ty < -S || ty > H + S * 2) return
     A ??= SP.tinted(a.c, a.key, tint)
-    const i = a.birds.get(`${b.color}|${dir}`) ?? 0
+    const i = a.birds.get(`${b.color}|${face}`) ?? 0
     const bob = still ? 0 : Math.abs(Math.sin(time * 1.3 + b.t)) * S * 0.025
     // its shade on the wood under it, away from the sun
-    g.globalAlpha = 0.55; g.drawImage(A, SHADOW.x * K, SHADOW.y * K, SHADOW.w * K, SHADOW.h * K, tx - S * 0.62, ty - S * 0.06, S * 0.95, S * 0.26); g.globalAlpha = 1
-    g.drawImage(A, (i % 3) * BW * K, (BIRDS_Y + Math.floor(i / 3) * BH) * K, BW * K, BH * K, tx - (dir > 0 ? BIRD_BOX.l : BIRD_BOX.r) * S0 * k, ty - bob - BIRD_BOX.u * S0 * k, BW * k, BH * k)
+    g.globalAlpha = 0.55; g.drawImage(A, SHADOW.x * K, SHADOW.y * K, SHADOW.w * K, SHADOW.h * K, tx - S * (sunLeft ? 0.33 : 0.62), ty - S * 0.06, S * 0.95, S * 0.26); g.globalAlpha = 1
+    if (sunLeft) { g.save(); g.translate(tx, 0); g.scale(-1, 1); g.translate(-tx, 0) }
+    g.drawImage(A, (i % 3) * BW * K, (BIRDS_Y + Math.floor(i / 3) * BH) * K, BW * K, BH * K, tx - (face > 0 ? BIRD_BOX.l : BIRD_BOX.r) * S0 * k, ty - bob - BIRD_BOX.u * S0 * k, BW * k, BH * k)
+    if (sunLeft) g.restore()
   })
 }
