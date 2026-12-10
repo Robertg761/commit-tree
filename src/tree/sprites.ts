@@ -34,6 +34,8 @@ FAMS[FAM.pine] = [152, 34, 23]
 FAMS[FAM.butter] = [49, 86, 58]
 FAMS[FAM.russet] = [18, 66, 42]
 export const FAMILY_COUNT = FAMS.length
+/** A leaf family's colour, as CSS (a leaf shaken loose is the colour of the crown it came from). */
+export const famCss = (f: number) => { const c = FAMS[f] ?? FAMS[1]; return `hsl(${c[0]}, ${c[1]}%, ${c[2]}%)` }
 
 /** Small seeded random, so every sprite of a variant has the same arrangement whatever its colour. */
 function rng(seed: number) {

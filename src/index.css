@@ -314,7 +314,7 @@ canvas.tree { touch-action: pan-y; cursor: default; }
 }
 @media (max-width: 380px) {
   .hud3 { font-size: .8rem; padding: 0 .8rem; gap: .4rem; }
-  .hud3 .cm { display: none; }
+  .hud3 .far { display: none; }
 }
 @media (max-width: 560px) {
   .months .long { display: none; }

@@ -55,6 +55,11 @@ const wasIn = new WeakMap<object, boolean>()
 const out = new Set<object>()
 const placed = new Map<object, { x: number; y: number; r: number }>()
 let last = NaN
+/** After a far jump (Home, End, the month bar), for a moment each one decides at once, in or out: a swing that was in
+ *  the picture where the jump came from doesn't hang on across the new place's words for a second and a half. */
+let freshUntil = -Infinity
+/** The next frame is a new place, not the next step of the last: everything is decided afresh, and at once. */
+export function jumpNext() { last = NaN }
 let pins = new Set<object>()
 let keep: Box | null = null
 const pinA = new WeakMap<object, number>()
@@ -117,6 +122,7 @@ const LANDED = 4
  */
 export function settle(spots: Spot[], time: number, still: boolean, frame?: Frame, keepIn = false) {
   const jump = still || !(time >= last)
+  if (!still && Number.isNaN(last)) freshUntil = time + 2
   const dt = jump ? Infinity : Math.min(0.25, time - last)
   last = time
   if (pinsMoved) { pinAt = time; pinsMoved = false }
@@ -178,7 +184,7 @@ export function settle(spots: Spot[], time: number, still: boolean, frame?: Fram
     // (but what is in the way of the story's subject goes at once)
     const was = wasIn.get(s.key), forPin = hide && pins.size > 0 && kept.some((o) => pins.has(o.key) && clash(o, s, k))
     // (half off the screen it goes at once, though: a hive cut in two by the edge is worse than a blink)
-    if (was !== undefined && !jump && !pinnedNow && !forPin && !(edge && was) && hide === was && time - (since.get(s.key) ?? -Infinity) < DWELL) hide = !was
+    if (was !== undefined && !jump && !(time < freshUntil) && !pinnedNow && !forPin && !(edge && was) && hide === was && time - (since.get(s.key) ?? -Infinity) < DWELL) hide = !was
     if (was === undefined || hide === was) { wasIn.set(s.key, !hide); since.set(s.key, time) }
     if (!hide) { if (s.rank >= 2.5) big++; else if (s.rank >= 2) small++; else if (!s.soft) keeps++ }
     // (one stepping out for the next moment's bird is still where its ring is, as its words fade)
