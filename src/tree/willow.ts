@@ -220,7 +220,7 @@ function cellOf(sp: CanvasImageSource, key: string, sx: number, sy: number, w: n
 
 /** What the painter needs of a tree, worked out once: per leaf of m.order, how far its strands
  *  hang on the finished tree (tree units) and which layer of the crown it is in. */
-interface Curtain { hang: Float32Array; layer: Uint8Array; lit: Uint8Array; part: Float32Array; rMed: number; lo: number; hi: number; x0: number; x1: number; holes: [number, number, number, number][]; pal: number }
+interface Curtain { deep: number; hang: Float32Array; layer: Uint8Array; lit: Uint8Array; part: Float32Array; rMed: number; lo: number; hi: number; x0: number; x1: number; holes: [number, number, number, number][]; pal: number }
 const curtains = new WeakMap<TreeModel, Curtain>()
 function curtainOf(m: TreeModel): Curtain {
   let c = curtains.get(m)
@@ -275,10 +275,11 @@ function curtainOf(m: TreeModel): Curtain {
     // (a short curtain is short round its sides: in front of the trunk it still hangs over the fork)
     const lk = lenK + (1 - lenK) * smooth(1 - Math.abs(l.bx - tx) / (parts * 3))
     let h = Math.max(l.r * 1.2, (l.by - hem) * f * lk)
-    if (ly > 0 && hash(l.h1 * 7.3 + l.h2 * 29.1) < pv * 0.6) h = 0
+    // (a busy year's crown more so: it parts into curtains with the deep of it between, not one wall)
+    if (ly > 0 && hash(l.h1 * 7.3 + l.h2 * 29.1) < pv * (0.6 + 0.35 * (1 - 1 / dens))) h = 0
     hang[i] = h
   }
-  c = { hang, layer, lit, part, rMed, lo, hi, x0, x1, holes, pal }
+  c = { deep: 1 + 0.5 * (1 - 1 / dens), hang, layer, lit, part, rMed, lo, hi, x0, x1, holes, pal }
   curtains.set(m, c)
   // (the colours it will have pulled back, at the end of its year, are made ready while the page is idle)
   const turn = turnOf(m, m.end)
@@ -410,7 +411,7 @@ export function drawWillow(g0: CanvasRenderingContext2D, m: TreeModel, t: number
     // (and the curtain hangs in folds: lit locks and shaded hollows between them, down its length)
     const fold = Math.sin((l.bx - cx) * 34 + 1.7) * 0.5 + Math.sin((l.bx - cx) * 13 + 0.4) * 0.35
     const lt = cur.lit[i]
-    const rf = [-0.6, 0.45, 1.9][lt] + 1.7 * shade + 1.5 * (high - 0.5) + (l.h2 - 0.5) * 0.7 + fold * (lt ? 0.9 : 0.4) - (lt < 2 ? 1.6 * cur.part[i] : 0)
+    const rf = [-0.6, 0.45, 1.9][lt] + 1.7 * shade + 1.5 * (high - 0.5) + (l.h2 - 0.5) * 0.7 + fold * (lt ? 0.9 : 0.4) - (lt < 2 ? 1.6 * cur.part[i] * cur.deep : 0)
     const row = Math.max(0, Math.min(SHADES - 1, Math.round(rf)))
     // the length of atlas cell nearest its own shape
     const ratio = hang / w
