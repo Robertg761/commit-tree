@@ -1,0 +1,306 @@
+// The year's highlights: one fact at a time, set in big type on the scene beside the thing on the
+// tree it is about (a blossom for a release, the owl for the busiest hour, the golden fruit for the
+// busiest day). Each is shown when its thing arrives on the tree. Every number is read from the
+// data, and every highlight has a guard, so a repo with no releases never gets a release.
+// Mid-year highlights give shares, records and dates; the year's totals wait for the finale.
+import type { YearData } from './data'
+import { MONTHS, fmtDate, fmtHour, fmtNum } from './data'
+import { addDays, dayOfYear } from './sim'
+import type { TreeModel } from './tree/model'
+import type { Critter } from './tree/critters'
+
+/** The painted icon beside a kicker (icons.ts). `bird:<name>` is that bird, in its own colours. */
+export type Icon = 'leaf' | 'blossom' | 'fruit' | 'sun' | 'squirrel' | 'owl' | 'hive' | 'nest' | 'web' | 'icicle' | 'mushroom' | 'ladybug' | 'butterfly' | `bird:${string}`
+/** What on the tree a highlight is about: the halo goes round it and the camera keeps it in view. */
+export type Anchor = { kind: 'fruit' } | { kind: 'flowers'; idx: number[] } | { kind: 'bird'; idx: number } | { kind: 'critter'; c: Critter }
+
+export interface Highlight {
+  id: string
+  /** The day (tree time) it is shown: when its thing is on the tree. */
+  t: number
+  icon: Icon
+  kicker: string
+  /** The big number (counted up as it appears) or word. */
+  hero?: { n?: number; text?: string; small?: string; size?: 'mid' | 'gold'; dec?: number }
+  unit?: string
+  /** A real commit message, as the headline. */
+  say?: string
+  /** One sentence; **bold** marks the figures. */
+  line?: string
+  /** The line is dropped on phones (the chart or list says it). */
+  opt?: boolean
+  list?: { name: string; share: number }[]
+  chart?: { values: number[]; labels: [number, string][]; top: number; topLabel: string; months?: boolean }
+  anchor?: Anchor
+  /** The year's peak: gold, and a burst of light. */
+  peak?: boolean
+  cls?: string
+  /** How much it matters, when there are too many. */
+  weight: number
+  /** Not tied to a day: it goes where the year has room, once `after` has passed. */
+  free?: boolean
+  after?: number
+}
+
+const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']
+const say = (n: number) => (n <= 12 ? WORDS[n] : fmtNum(n))
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1)
+/** Keep "10 PM" and a project's name on one line. */
+const nb = (s: string) => s.replace(/ (AM|PM)\b/g, '\u00a0$1')
+const keep = (s: string) => s.replace(/ /g, '\u00a0')
+const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs[0] ?? '')
+const pct = (a: number, b: number) => Math.round((a / Math.max(1, b)) * 100)
+/** "Six and a half weeks" */
+function weeks(days: number) {
+  const w = days / 7, whole = Math.floor(w), f = w - whole
+  if (f >= 0.25 && f < 0.75) return `${cap(say(whole))} and a half weeks`
+  const n = f >= 0.75 ? whole + 1 : whole
+  return `${cap(say(n))} ${n === 1 ? 'week' : 'weeks'}`
+}
+
+/** Every highlight the year has, in the order they are shown. */
+export function buildHighlights(data: YearData, m: TreeModel): Highlight[] {
+  const T = data.totals, r = data.repo, y = data.year, last = data.sim.lastDay
+  const span = Math.max(1, m.end - m.start)
+  const inYear = (t: number) => Math.max(m.start + 0.6, Math.min(m.end - 1.2, t))
+  const critter = (k: Critter['kind']) => m.critters.find((c) => c.kind === k)
+  const out: Highlight[] = []
+  /** Who: the subject of a sentence. */
+  const who = r ? r.name : `@${data.owner}`
+  const its = r ? 'its' : 'the year\'s'
+
+  // ---- releases: a same-day spree, or the first one
+  const rel = r ? r.releases.map((x) => ({ name: x.tag, date: x.date, of: '' }))
+    : data.shifts.flatMap((s) => s.tags.map((x) => ({ name: x.name, date: x.date, of: s.name })))
+  if (rel.length) {
+    rel.sort((a, b) => a.date.localeCompare(b.date))
+    const byDay = new Map<string, typeof rel>()
+    for (const x of rel) byDay.set(x.date, [...(byDay.get(x.date) ?? []), x])
+    // the first day of releases if it had several, or else the day with the most
+    const firstDay = byDay.get(rel[0].date)!
+    const spree = firstDay.length > 1 ? firstDay : [...byDay.values()].reduce((a, b) => (b.length > a.length ? b : a))
+    const day = spree.length > 1 ? spree[0].date : rel[0].date
+    const first = day === rel[0].date
+    const fl = m.flowers.map((f, i) => ({ f, i })).filter(({ f }) => f.date === day)
+    const t = fl.length ? Math.max(...fl.map(({ f }) => f.t)) + 0.3 : dayOfYear(day) + 0.6
+    const names = spree.map((x) => x.name)
+    const of = spree[0].of ? ` of ${spree[0].of}` : ''
+    out.push(spree.length > 1 ? {
+      id: 'release', t, icon: 'blossom', kicker: `${first ? 'First blossoms' : 'Blossoms'} · ${fmtDate(day)}`,
+      hero: { n: spree.length }, unit: 'releases in one day',
+      line: `${names.length > 3 ? `**${names[0]}** and ${say(names.length - 1)} more` : `**${names[0]}**, ${list(names.slice(1))}`}${of}, all tagged on ${fmtDate(day)}. Every release opens a blossom.`,
+      anchor: fl.length ? { kind: 'flowers', idx: fl.map(({ i }) => i) } : undefined, weight: 8,
+    } : {
+      id: 'release', t, icon: 'blossom', kicker: `First blossom · ${fmtDate(day)}`,
+      hero: { text: rel[0].name, size: 'mid' }, unit: `the first release of ${y}`,
+      line: rel.length > 1 ? `${cap(say(rel.length))} releases this year${of}. Every release opens a blossom.` : 'The only release this year. It opens a blossom.',
+      anchor: fl.length ? { kind: 'flowers', idx: fl.map(({ i }) => i) } : undefined, weight: 7,
+    })
+  }
+
+  // ---- the projects (Robert's year) or the people (a repo): who the birds are
+  if (!r && data.topRepos.length >= 3) {
+    const nameOf = (repo: string) => data.shifts.find((s) => s.repo === repo)?.name ?? repo
+    const top = data.topRepos.slice(0, 3).map((x) => ({ name: nameOf(x.repo), share: x.commits / Math.max(1, T.commits) }))
+    const bi = m.birds.findIndex((b) => b.name === top[0].name)
+    const b = m.birds[bi]
+    out.push({
+      id: 'top', t: 0, free: true, after: b ? b.t + 4 : m.start + 2, icon: b ? `bird:${b.name}` : 'leaf', kicker: 'The birds · projects',
+      unit: 'Top projects by commits', list: top,
+      line: b ? `Each bird is a project landing on the tree. This one is **${b.name}**, here since ${MONTHS[+b.date.slice(5, 7) - 1]}.` : undefined, opt: true,
+      anchor: b ? { kind: 'bird', idx: bi } : undefined, weight: 6,
+    })
+  } else if (r && r.people >= 2) {
+    const lead = r.top[0]
+    const nb = m.birds.map((b, i) => ({ b, i })).filter(({ b }) => b.name !== lead?.login && b.t > m.start + 2)
+    const pick = nb[0]
+    out.push({
+      id: 'people', t: pick ? pick.b.t + 2.5 : 0, free: !pick, after: m.start + 2, icon: pick ? `bird:${pick.b.name}` : 'leaf', kicker: 'The birds · people',
+      hero: { n: r.people }, unit: `people committed in ${y}`,
+      line: `${lead ? `**${lead.login}** leads the way${r.newcomers ? `, and ${say(r.newcomers)} ${r.newcomers === 1 ? 'is' : 'are'} new here` : ''}. ` : ''}${pick ? `This bird is **${pick.b.name}**, here since ${fmtDate(pick.b.date)}.` : 'Each one lands on the tree as a bird.'}`,
+      anchor: pick ? { kind: 'bird', idx: pick.i } : undefined, weight: 5,
+    })
+  }
+
+  // ---- the longest quiet stretch (not the quiet at the end of the year: that is just "lately")
+  const gap = m.gaps.filter((g) => g.t1 < m.end - 1).reduce<TreeModel['gaps'][number] | null>((a, g) => (!a || g.len > a.len ? g : a), null)
+  if (gap && gap.len >= 7) {
+    const kept = m.critters.find((c) => (c.kind === 'icicle' || c.kind === 'web' || c.kind === 'mushroom') && c.t >= gap.t0 - 0.5 && c.t <= gap.t1 + 2)
+    const kind = (kept?.kind ?? 'mushroom') as 'icicle' | 'web' | 'mushroom'
+    const from = addDays(`${y}-01-01`, gap.t0), to = addDays(`${y}-01-01`, gap.t1 - 1)
+    const season = gap.t0 < 59 || gap.t0 >= 334 ? 'snow' : gap.t0 < 151 ? 'rain' : gap.t0 < 243 ? 'dry' : 'fog'
+    const after = season === 'snow' ? 'It snows, and icicles hang from the branch that was growing.'
+      : season === 'rain' ? 'It rains, and mushrooms come up after.'
+      : season === 'dry' ? 'The air goes still, long enough for a spider to spin a web.'
+      : 'Fog rolls in, and mushrooms come up after.'
+    out.push({
+      id: 'quiet', t: kept ? Math.max(kept.t + 0.6, gap.t0 + 2) : (gap.t0 + gap.t1) / 2, icon: kind, kicker: 'Longest quiet stretch',
+      hero: { n: gap.len }, unit: 'days without a commit',
+      line: `From **${fmtDate(from)}** to **${fmtDate(to)}** nothing lands. ${after}`,
+      anchor: kept ? { kind: 'critter', c: kept } : undefined, weight: 7,
+    })
+  }
+
+  // ---- the busiest hour: a night owl moves in when it's after dark
+  const hrs = data.hours, all = hrs.reduce((a, b) => a + b, 0)
+  if (all >= 20) {
+    const h = T.peakHour, quiet = hrs.indexOf(Math.min(...hrs)), owl = critter('owl')
+    const n = Math.max(2, Math.round(all / Math.max(1, hrs[h])))
+    const labels: [number, string][] = [[0, '12 AM'], [6, '6 AM'], [12, 'Noon'], [18, '6 PM']].filter(([i]) => Math.abs((i as number) - h) > 2) as [number, string][]
+    out.push({
+      id: 'hour', t: owl ? owl.t + 0.6 : 0, free: !owl, after: m.start + span * 0.3, icon: owl ? 'owl' : 'sun', kicker: `${owl ? 'The owl' : 'The clock'} · busiest hour`,
+      hero: { text: fmtHour(h).split(' ')[0], small: fmtHour(h).split(' ')[1] }, unit: 'is the busiest hour',
+      line: nb(`One commit in ${say(n)} lands between **${fmtHour(h).split(' ')[0]} and ${fmtHour((h + 1) % 24)}**.${hrs[quiet] > 0 && hrs[quiet] < hrs[h] / 4 ? ` ${fmtHour(quiet)}, the quietest hour, gets **${fmtNum(hrs[quiet])}**${r ? '' : ' all year'}.` : ''}${r ? ' By each committer\'s own clock, all-time.' : ''}`),
+      opt: !r, chart: { values: hrs, labels, top: h, topLabel: fmtHour(h).replace(':00', '') },
+      anchor: owl ? { kind: 'critter', c: owl } : undefined, weight: 6,
+    })
+  }
+
+  // ---- made with AI agents: the hive
+  const hive = critter('hive')
+  const aiN = r ? r.ai : T.aiCommits, aiOf = r ? r.sampleSize : T.commits
+  const readAll = !r || r.sampleSize >= T.commits
+  if (aiN > 0 && hive) {
+    const first = data.sim.firstAi ?? r?.msgs.filter((c) => c.ai).map((c) => c.date.slice(0, 10)).sort()[0]
+    out.push({
+      id: 'ai', t: hive.t + 0.6, icon: 'hive', kicker: `The hive${first ? ` · ${fmtDate(first)}` : ''}`,
+      hero: { n: pct(aiN, aiOf), small: '%' },
+      unit: readAll ? `of ${its} commits have an AI author or co-author` : `of the ${fmtNum(aiOf)} commits read have an AI author or co-author`,
+      line: first ? `${readAll ? 'The first one' : 'Of those, the first'} lands on **${fmtDate(first)}**, and the hive has hung here since.` : 'Each one keeps the hive busy.',
+      anchor: { kind: 'critter', c: hive }, weight: 6,
+    })
+  }
+
+  // ---- a real commit message (a repo's most exasperated one)
+  const fun = r?.funniest[0]
+  if (r && fun && fun.date.slice(0, 4) === String(y)) {
+    const n = r.words.oops
+    out.push({
+      id: 'say', t: inYear(dayOfYear(fun.date) + 0.8), icon: 'ladybug', kicker: `A commit message · ${fmtDate(fun.date)}`, cls: 'quote',
+      say: fun.msg.replace(/\s*\(#\d+\)$/, ''), line: n > 1 ? `One of **${fmtNum(n)}** commit messages this year that sound a little exasperated.` : 'The one commit message this year that sounds a little exasperated.', weight: 5,
+    })
+  }
+
+  // ---- Robert's Hackyard weeks: the biggest build, and the one that placed
+  if (!r) {
+    const cr = [...data.sim.crunches].sort((a, b) => b.n - a.n)[0]
+    const bi = cr ? m.birds.findIndex((b) => b.name === cr.name) : -1
+    if (cr && bi >= 0) {
+      const days = dayOfYear(cr.end) - dayOfYear(cr.start) + 1
+      out.push({
+        id: 'crunch', t: m.birds[bi].t + 2.5, icon: `bird:${cr.name}`, kicker: `A new bird · ${fmtDate(cr.start)}`,
+        hero: { n: cr.n }, unit: `commits to ${keep(cr.name)} in ${say(days)} days`,
+        line: `Hackyard Yard #${cr.yard}: one week to build something from nothing. Each new project lands on the tree as a bird.`,
+        anchor: { kind: 'bird', idx: bi }, weight: 5,
+      })
+    }
+    const placed = data.shifts.find((s) => /\b(1st|2nd|3rd) place\b/.test(s.note ?? s.blurb ?? ''))
+    const pc = placed && data.sim.crunches.find((c) => c.id === placed.id)
+    const pi = placed ? m.birds.findIndex((b) => b.name === placed.name) : -1
+    if (placed && pc && pi >= 0) {
+      const place = (placed.note ?? placed.blurb)!.match(/\b(1st|2nd|3rd) place\b/)![1]
+      const days = dayOfYear(pc.end) - dayOfYear(pc.start) + 1
+      out.push({
+        id: 'placed', t: m.birds[pi].t + 2.5, icon: `bird:${placed.name}`, kicker: `${placed.name} · Hackyard Yard #${pc.yard}`,
+        hero: { text: place.slice(0, -2), small: place.slice(-2) }, unit: 'place, voted by the other builders',
+        line: `Built in **${say(days)} days** and **${fmtNum(pc.n)} commits**.`,
+        anchor: { kind: 'bird', idx: pi }, weight: 5,
+      })
+    }
+  }
+
+  // ---- the busiest month (for a repo whose year has a shape to it)
+  const months = data.months.slice(0, +last.slice(5, 7))
+  const pm = T.peakMonth, pmN = data.months[pm]
+  if (r && months.filter(Boolean).length >= 3 && pct(pmN, T.commits) < 90 && T.biggestDayCount < pmN * 0.6) {
+    const endM = addDays(`${y}-${String(pm + 2 > 12 ? 12 : pm + 2).padStart(2, '0')}-01`, pm === 11 ? 30 : -1)
+    out.push({
+      id: 'month', t: inYear(Math.min(dayOfYear(endM), dayOfYear(last)) + 0.5), icon: 'leaf', kicker: `Busiest month · ${MONTHS[pm]}`,
+      hero: { n: pct(pmN, T.commits), small: '%' }, unit: `of ${its} commits land in ${MONTHS[pm]}`,
+      chart: { values: months, labels: [], top: pm, topLabel: MONTHS[pm].slice(0, 3), months: true }, weight: 4,
+    })
+  }
+
+  // ---- the busiest day: the golden fruit, the year's peak
+  if (m.fruit && T.biggestDayCount >= 3) {
+    const n = T.biggestDayCount, share = n / Math.max(1, T.commits), day = T.biggestDay
+    let k = 0, acc = 0
+    while (k < +day.slice(5, 7) - 1 && acc + data.months[k] < n) acc += data.months[k++]
+    const combined = k >= 4 ? `More than the first ${say(k)} months of the year combined. ` : k >= 2 ? `More than ${list(MONTHS.slice(0, k))} combined. ` : ''
+    const every = 1440 / n
+    const big = share >= 0.3
+    out.push({
+      id: 'peak', t: m.fruit.t + 0.4, icon: 'fruit', kicker: `The golden fruit · ${fmtDate(day)}`, cls: 'peak', peak: true,
+      hero: big ? { n: Math.round(share * 100), small: '%', size: 'gold' } : { n, size: 'gold' },
+      unit: big ? `of ${its} commits in one day` : 'commits in one day',
+      line: big ? `**${fmtNum(n)}** of ${who}${who.endsWith('s') ? '\'' : '\'s'} ${fmtNum(T.commits)} commits land on ${fmtDate(day)}.`
+        : `${combined}${every < 30 ? `One every **${every.toFixed(every < 10 ? 1 : 0)} minutes**, if nobody slept, ate or blinked.` : `The busiest day of ${y}.`}`.trim(),
+      anchor: { kind: 'fruit' }, weight: 10,
+    })
+  }
+
+  // ---- the longest streak: a squirrel moves in
+  const sq = critter('squirrel')
+  if (sq && T.longestStreak >= 7) {
+    const endS = T.longestStreakEnd, startS = addDays(endS, 1 - T.longestStreak)
+    const going = endS >= last
+    const big = T.biggestDay >= startS && T.biggestDay <= endS
+    out.push({
+      id: 'streak', t: sq.t + 0.6, icon: 'squirrel', kicker: 'The squirrel · longest streak',
+      hero: { n: T.longestStreak }, unit: 'days in a row',
+      line: `A commit every day from **${fmtDate(startS)}** to **${fmtDate(endS)}**${going ? ', and still going' : ''}${big ? ', the busiest day among them' : ''}.${T.longestStreak >= 14 ? ` ${weeks(T.longestStreak)} without a day off.` : ''}`,
+      anchor: { kind: 'critter', c: sq }, weight: 7,
+    })
+  }
+
+  // keep the most telling, at most nine
+  const best = [...out].sort((a, b) => b.weight - a.weight).slice(0, 9)
+  const dated = best.filter((h) => !h.free).map((h) => ({ ...h, t: inYear(h.t) })).sort((a, b) => a.t - b.t)
+  // each undated one goes in the middle of the longest stretch of the year without a highlight
+  for (const h of best.filter((x) => x.free)) {
+    const lo = Math.max(m.start + 2, h.after ?? m.start)
+    const stops = [lo, ...dated.map((d) => d.t).filter((t) => t > lo), m.end - 2]
+    let best = -1, bl = 0
+    for (let i = 0; i + 1 < stops.length; i++) if (stops[i + 1] - stops[i] > bl) { bl = stops[i + 1] - stops[i]; best = i }
+    if (best < 0 || bl < 6) continue
+    dated.push({ ...h, t: inYear(stops[best] + bl / 2) })
+    dated.sort((a, b) => a.t - b.t)
+  }
+  return dated
+}
+
+/** What the opening says: whose year, and in one line, what it is. */
+export function openingOf(data: YearData) {
+  const r = data.repo, y = data.year
+  if (!r) return { kick: `Commit Tree · ${y}`, name: `@${data.owner}`, sub: `${fmtNum(data.totals.reposTouched)} public repos, grown as one tree.`, birds: 'projects' }
+  const created = r.createdAt.slice(0, 10)
+  let sub: string
+  if (created.slice(0, 4) === String(y)) sub = `A seed, planted on ${fmtDate(created)}.`
+  else {
+    const days = (Date.parse(`${y}-01-01`) - Date.parse(created)) / 86400000
+    const yrs = Math.floor(days / 365.25), mo = Math.floor(days / 30.44)
+    sub = yrs >= 1 ? `${cap(say(yrs))} ${yrs === 1 ? 'year' : 'years'} old when ${y} begins.` : `${cap(say(Math.max(1, mo)))} ${mo <= 1 ? 'month' : 'months'} old when ${y} begins.`
+  }
+  return { kick: `Commit Tree · ${y} · ${r.owner}`, name: r.name, sub, birds: 'people' }
+}
+
+/** What the finale says: the tree's name, why, and the three numbers the share card carries. */
+export function finaleOf(data: YearData, m: TreeModel) {
+  const r = data.repo, n = m.name
+  return {
+    kick: r ? `${r.fullName} in ${data.year} grew into` : `@${data.owner}'s ${data.year} grew into`,
+    title: n.title,
+    why: [{ b: n.word, rest: ` ${nb(n.hourWhy)} ` }, { b: n.noun, rest: ` ${n.nounWhy}` }],
+    facts: factsOf(data),
+  }
+}
+
+/** The three numbers of the finale and the share card: the total, the peak, and the streak (or the days). */
+export function factsOf(data: YearData): { n: string; label: string; icon: Icon }[] {
+  const T = data.totals
+  return [
+    { n: fmtNum(T.commits), label: 'commits', icon: 'leaf' },
+    { n: fmtNum(T.biggestDayCount), label: 'in one day', icon: 'fruit' },
+    T.longestStreak >= 7 ? { n: fmtNum(T.longestStreak), label: 'day streak', icon: 'squirrel' } : { n: fmtNum(T.activeDays), label: T.activeDays === 1 ? 'active day' : 'active days', icon: 'leaf' },
+  ]
+}
