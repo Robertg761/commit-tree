@@ -160,7 +160,8 @@ export function coniferTier(E: TierCtx, grp: Unit[], gi: number) {
     for (const o of mine) {
       for (let i = 1; i < o.n; i++) anchors.push({ b: o.b, i })
       // (a bird sits out on a bough to the side: on one coming straight at us it sits on the trunk)
-      if (o.b !== limbIdx && Math.abs(Math.cos(o.theta)) > 0.5) seats.push({ b: o.b, i: 3 }, { b: o.b, i: 5 }, { b: o.b, i: K - 1 })
+      // (and well out along it: up close, a third of the way out is still against the bark)
+      if (o.b !== limbIdx && Math.abs(Math.cos(o.theta)) > 0.5) seats.push({ b: o.b, i: 5 }, { b: o.b, i: 6 }, { b: o.b, i: K - 1 })
     }
     if (!seats.length) for (const o of mine) if (o.b !== limbIdx) seats.push({ b: o.b, i: 5 }, { b: o.b, i: K - 1 })
     E.tipsOf[u.week] = anchors.slice(-4)

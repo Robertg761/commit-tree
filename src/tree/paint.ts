@@ -93,7 +93,8 @@ export function nearOf(m: TreeModel, spec: NearSpec): Near {
     // (a limb is short while it is young, and what grows on it is closer together on screen than
     // these places on the finished tree are: so twigs on a young limb are chosen further apart)
     const young = l.limb >= 0 ? 1 / Math.sqrt(Math.max(0.3, m.lam(l.limb, l.t))) : 1
-    const D = ((R * GAP) / px) * young, D2 = (R * 0.55) / px
+    // (an evergreen's boughs carry their own needles up close, coniferNear.ts: fewer twigs off them)
+    const D = ((R * GAP) / px) * young * (m.style.kind === 'evergreen' ? 1.5 : 1), D2 = (R * 0.55) / px
     let ok = l.d > -0.75
     if (ok) for (let j = sx.length - 1; j >= 0; j--) if ((sx[j] - l.bx) ** 2 + (sy[j] - l.by) ** 2 < D * D) { ok = false; break }
     if (ok) { l.nk = 1; sx.push(l.bx); sy.push(l.by); sharp.push(i); continue }

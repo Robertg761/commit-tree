@@ -60,7 +60,7 @@ export function drawNearBoughs(g: CanvasRenderingContext2D, c: SprayCtx, want: (
   const sn = snowA ? SP.tinted(atlas(FAM.pine, true), 'nb|snow', { dim: c.tint.dim, snow: 0 }) : null
   const sprites: (SP.Sprite | undefined)[] = []
   // a piece of bough this long on screen carries one spray
-  const piece = c.leaf * 2.3
+  const piece = c.leaf * 2.6
   const pad = c.leaf * 3
   const sway = c.still ? 0 : 0.035 * Math.min(1.5, c.gust)
   /** Stamp spray `v` of family `fam`, row `row`, centred at (cx, cy), `len` long, at angle `ang` (in its own frame, mirrored by `flip`). */
@@ -83,7 +83,7 @@ export function drawNearBoughs(g: CanvasRenderingContext2D, c: SprayCtx, want: (
   let tip = 0
   while (tip < NT - 1 && tr.ts[tip + 1] <= to) tip++
   if (Number.isFinite(zLow) && want(probe)) {
-    const tipY = Y(tr.ys[tip]), stepPx = c.leaf * 0.42
+    const tipY = Y(tr.ys[tip]), stepPx = c.leaf * 0.56
     let acc = 0, q = 0
     for (let i = 1; i <= tip; i++) {
       if (tr.ys[i] < zLow - 0.01) continue
@@ -99,9 +99,11 @@ export function drawNearBoughs(g: CanvasRenderingContext2D, c: SprayCtx, want: (
         // (shorter toward the leader's tip: it narrows to a point)
         const up = clamp01((y - tipY) / (c.leaf * 5))
         for (const sd of [-1, 1]) {
-          const h = hash(q * 3.7 + sd)
-          const len = c.leaf * (0.7 + 1.1 * up) * (0.8 + 0.4 * h) * (0.5 + 0.5 * g2)
-          const ang = 0.12 + 0.35 * h + 0.25 * (1 - up) + sway * Math.sin(c.time * 1.5 + q + sd)
+          const h = hash(q * 3.7 + sd), h2 = hash(q * 5.3 + sd * 2.1)
+          // (not a tidy column: some longer, reaching out of the trunk's shade, a few missing)
+          if (h2 < 0.18 && up > 0.5) continue
+          const len = c.leaf * (0.6 + 1.1 * up) * (0.7 + 0.35 * h + (h2 > 0.75 ? 0.6 : 0)) * (0.5 + 0.5 * g2)
+          const ang = 0.05 + 0.45 * h + 0.25 * (1 - up) + sway * Math.sin(c.time * 1.5 + q + sd)
           const cx = x + sd * len * 0.42 * Math.cos(ang), cy = y + len * 0.42 * Math.sin(ang) - c.leaf * 0.1
           if (cx + len < bx0 || cx - len > bx1 || cy + len < by0 || cy - len > by1) continue
           const sun = sd > 0 ? c.sunR * 2 - 1 : 1 - c.sunR * 2
@@ -138,7 +140,7 @@ export function drawNearBoughs(g: CanvasRenderingContext2D, c: SprayCtx, want: (
       const at = (f: number) => { const i = Math.min(n - 2, Math.floor(f)), u = f - i; return [sx(i) + (sx(i + 1) - sx(i)) * u, sy(i) + (sy(i + 1) - sy(i)) * u] }
       const [ax, ay] = at(fa), [bx, by] = at(fb), [cx, cy] = at(fm)
       // (seen end on, a bough toward us or away is still a spray, a smaller one)
-      const len = Math.max(Math.hypot(bx - ax, by - ay) * 1.5, c.leaf * 1.5)
+      const len = Math.max(Math.hypot(bx - ax, by - ay) * 1.38, c.leaf * 1.5)
       if (cx + len < bx0 || cx - len > bx1 || cy + len < by0 || cy - len > by1) continue
       // the test for in front of the trunk or behind it, as for a twig there
       probe.d = b.z; probe.ab = bi; probe.ai = Math.round(fm); probe.x = lb.ax + (b.xs[im] - lb.ax) * q; probe.y = lb.ay + (b.ys[im] - lb.ay) * q
