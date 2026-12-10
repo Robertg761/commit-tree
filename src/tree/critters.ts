@@ -373,7 +373,7 @@ const HANGS = new Set<string>(['hive', 'icicle', 'web', 'swing'])
 const OWL = 1.35
 const EITHER_WAY = new Set<ArtKind>(['mushroom', 'mushroom2', 'hive', 'owl', 'hole', 'icicle', 'chrysalis', 'egg', 'acorn'])
 /** Up close, what has to have real wood to sit on or hang from: never a twig, a stalk or air. */
-const NEEDS_WOOD = new Set<string>(['nest', 'owl', 'squirrel', 'hive', 'swing'])
+const NEEDS_WOOD = new Set<string>(['nest', 'owl', 'squirrel', 'hive', 'swing', 'icicle'])
 /**
  * Where a critter meets the wood on screen (as for seatOn), and whether, up close, it has none to be
  * on (`bare`: it steps out of the picture until it has). One that has wood a little way off moves to it.
@@ -386,8 +386,12 @@ function placeOf(c: Critter, x: number, y: number, u: number, under: boolean): {
   const on = seatOn(x, y, 8 * u, under, steep)
   if (on || !need) return { on, bare: false }
   const far = seatOn(x, y, 44 * u, under, Math.min(steep, 0.8))
-  return { on: far, bare: !far }
+  // (the one the story is showing never steps out: it looks further for wood rather than stand on air)
+  const wide = !far && pinned(c) ? seatOn(x, y, 130 * u, under, 1.05) : null
+  return { on: far ?? wide, bare: !far && !wide }
 }
+/** Icicles melt once their quiet stretch is over (0..1 left): a January comb hanging on among February's blossoms is a leftover. */
+const iceLeft = (c: Critter, t: number) => (pinned(c) ? 1 : 1 - Math.max(0, Math.min(1, (t - c.t - c.n - 2) / 5)))
 /** Up close, how long after its day a critter stays (days): the year moves on, and a December crown
  *  holding every creature since September is a shelf of ornaments. */
 const tenureOf = (m: TreeModel) => Math.max(14, Math.min(32, (m.end - m.start) * 0.09))
@@ -415,7 +419,7 @@ export function critterSpots(m: TreeModel, t: number, X: (x: number, y: number) 
   const tucked = cold > 0.44 || bare > 0.35
   for (const c of m.critters) {
     if (t < c.t || away.has(c) || c.kind === 'sign') continue
-    if (c.kind === 'icicle' && cold < 0.03) continue
+    if (c.kind === 'icicle' && Math.min(1, cold * 1.8) * iceLeft(c, t) < 0.03) continue
     const [tx, ty] = critterAt(m, c, t)
     let x = X(tx, ty), y = Y(ty)
     // (where it will be drawn: on the bark, as drawCritters seats it)
@@ -519,7 +523,7 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
       }
       case 'icicle': {
         // they lengthen through the quiet stretch, and melt away when winter does
-        const a = Math.min(1, air.cold * 1.8)
+        const a = Math.min(1, air.cold * 1.8) * iceLeft(c, t)
         if (a < 0.03) break
         stamp('icicle', x, y + u * 4, c.size, { alpha: a, sy: 0.5 + 0.5 * Math.min(1, age / Math.max(1, c.n)), rot: Math.max(-0.3, Math.min(0.3, lean)) })
         break

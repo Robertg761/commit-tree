@@ -69,6 +69,13 @@ export const pinNow = (key: object) => pinA.get(key) ?? 0
 export function keepOut(box: Box | null) { keep = box }
 /** Is this circle clear of the box keepOut set (if any)? */
 export const clearOfKeep = (x: number, y: number, r: number) => !keep || !inBox(x, y, r, keep)
+/** Is there a box of words to keep clear just now? */
+export const keeping = () => !!keep
+const aloft = new Set<object>()
+/** Is this one at rest where it is (not a bird still in the air on its way in or off)? For a ring round it. */
+export const atRest = (key: object) => !aloft.has(key)
+/** (life.ts, each frame: which birds are in the air) */
+export function setAloft(key: object, on: boolean) { if (on) aloft.add(key); else aloft.delete(key) }
 /** Where this one was drawn in the last frame settled (CSS px, its middle and radius), if it was. */
 export const where = (key: object) => placed.get(key)
 

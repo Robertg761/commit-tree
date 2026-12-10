@@ -9,7 +9,7 @@ import * as SP from './sprites'
 import { BIRD_BOX, BLOOMS, SET_BOX, SPRAY_BOX, coatOf, paintBird, paintFruit, paintSet, paintSpray, rng, soft } from './painters'
 import { seatOn } from './seat'
 import { arrive } from './clock'
-import { clearOfKeep, nearFans, pinNow, pinned, roomAmong, seen, setRacing, type Spot } from './room'
+import { clearOfKeep, keeping, nearFans, pinNow, pinned, roomAmong, seen, setAloft, setRacing, type Spot } from './room'
 
 /** The sizes things are painted at for detail 1: right for a clump radius of 120 px. */
 const R0 = 20, S0 = 104, F0 = 29
@@ -296,6 +296,13 @@ const inAir: ((g: CanvasRenderingContext2D) => void)[] = []
 const BIRD_K = 0.72
 /** Seconds a bird takes to fly in or out. */
 const FLIGHT = 1.3
+/** The bird the story is on its way to sets off this many days before its own, and flies in faster: so it has
+ *  landed as the scroll comes to rest on it, not a second after, with its ring round empty wood meanwhile. */
+const EARLY = 16, FLIGHT_PIN = 0.65
+const dueOf = (b: { t: number }) => (pinned(b) ? b.t - EARLY : b.t)
+/** Per bird in the air: which way it comes in or goes off (0 the usual, 1 the other), chosen as it sets off and kept
+ *  to the end of the flight, so that it never flies through the story's words. */
+const pathOf = new Map<object, number>()
 /** After a frame is drawn: is bird n away? (So a tap on its empty perch finds nothing.) */
 export const birdGone = (n: number) => (n < gone.length && gone[n] > 0.5) || (n < landed.length && landed[n] < 0.5)
 
@@ -383,7 +390,10 @@ function findRoost(m: TreeModel, t: number, X: (x: number, y: number) => number,
     for (const o of spots) if (o.soft && (o.x - seat.x) ** 2 + (o.y - by) ** 2 < (o.r + S * 0.7) ** 2) d += S * S * 5
     // (and rather not under the blur of the nearest leaves: they thin there, paint.ts, but in the clear is better)
     if (underFan(seat.x, by, S)) d += S * S * 9
-    if (d < bd) { bd = d; best = { x: seat.x, y: seat.y } }
+    // (it keeps the place on the wood it was found from, not the seat on the bark: asked again from the
+    // seat itself, the wood under it can be a twig's foot growing out of the same spot, too steep to stand on,
+    // and the bird never came)
+    if (d < bd) { bd = d; best = { x: px, y: py } }
   }
   if (!best) return null
   // (back to tree space, as drawFruit does)
@@ -423,6 +433,8 @@ const bareSince = new Map<object, number>()
 const lastSeat = new Map<object, { x: number; y: number }>()
 /** Where each bird on its way in last was in the air (screen): turned back, it goes on from there. */
 const airAt = new Map<object, { x: number; y: number }>()
+/** Does a flight path (screen points along it, from its perch out) pass through the story's words? */
+const crosses = (path: (q: number) => number[], S: number) => [0.15, 0.35, 0.55, 0.75].some((q) => { const [x, y] = path(q); return !clearOfKeep(x, y, S * 0.7) })
 const underFan = (x: number, y: number, S: number) => nearFans.some((f) => (f.x - x) ** 2 + (f.y - y) ** 2 < (f.r + S * 0.4) ** 2)
 /** Up close a bird stands only on wood that can hold it: the nearest such, if any is near. */
 function birdSeat(tx: number, ty: number, S: number, cr: number, pin = false) {
@@ -437,7 +449,7 @@ export function birdSpots(m: TreeModel, t: number, X: (x: number, y: number) => 
   m.birds.forEach((b, n) => {
     // (one on its way off still holds its place until it is well up off it: nothing new grows in where it sat)
     if (leaving[n] && close && landed[n] > 0.45) { const at = launch.get(b) ?? lastAt.get(b); if (at) spots.push({ key: b, x: at.x, y: at.y - S * 0.5, r: S * 0.6, rank: 3, t: b.t, fly: true, away: true }) }
-    if (t < b.t || (gone[n] >= 0.02 && !pinned(b) && !(close && sitting(n))) || leaving[n]) return
+    if (t < dueOf(b) || (gone[n] >= 0.02 && !pinned(b) && !(close && sitting(n))) || leaving[n]) return
     const pin = pinned(b)
     let p = perchAt(b, cr), tx = X(p.x, p.y), ty = Y(p.y)
     let seat = birdSeat(tx, ty, S, cr, pin)
@@ -485,12 +497,15 @@ export function birdSpots(m: TreeModel, t: number, X: (x: number, y: number) => 
       roost.set(b, r)
       p = perchAt(b, cr); tx = X(p.x, p.y); ty = Y(p.y); seat = birdSeat(tx, ty, S, cr, pin)
     }
+    const qx = tx, qy = ty
     if (seat) { tx = seat.x; ty = seat.y } else if (close) { perchless.add(b); return }
     // (once it sets off for it, the place on the wood is its own until it leaves: as the camera moves
     // and other wood comes nearer, it doesn't hop across to that)
+    // (kept as the place the seat was found from, not the seat on the bark: asked again from there, the
+    // wood under it can be the foot of a twig growing out of the same spot, and the bird jumped across)
     if (close && here && seat && !held.has(b)) {
-      const U = Y(0) - Y(1), y = (Y(0) - ty) / U
-      roost.set(b, { x: (tx - X(0, y)) / U, y }); held.add(b)
+      const U = Y(0) - Y(1), y = (Y(0) - qy) / U
+      roost.set(b, { x: (qx - X(0, y)) / U, y }); held.add(b)
     }
     const dir = b.flip ? -1 : 1
     spots.push({ key: b, x: tx - 0.12 * dir * S, y: ty - S * 0.5, r: S * 0.6, x2: tx - 0.62 * dir * S, y2: ty - S * 0.28, r2: S * 0.3, rank: 3, t: b.t, fly: true })
@@ -528,10 +543,10 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
   let busy = false, present = 0
   m.birds.forEach((b, n) => {
     if (landed[n] > 0.002) present++
-    wants[n] = t >= b.t && (gone[n] < 0.02 || pinned(b)) && seen(b) > 0.5 && !perchless.has(b) && !departing.has(b) ? 1 : 0
+    wants[n] = t >= dueOf(b) && (gone[n] < 0.02 || pinned(b)) && seen(b) > 0.5 && !perchless.has(b) && !departing.has(b) ? 1 : 0
     // (up close, one that has just landed sits its time out, and one on its way in lands: a newer bird
     // waits for it; only losing its wood off the picture sends it on sooner)
-    if (!wants[n] && close && dt !== Infinity && t >= b.t && !perchless.has(b) && !departing.has(b) &&
+    if (!wants[n] && close && dt !== Infinity && t >= dueOf(b) && !perchless.has(b) && !departing.has(b) &&
       ((sitting(n) && seen(b) > 0.5) || (landed[n] > 0.002 && landed[n] < 0.999 && !leaving[n]))) wants[n] = 1
     // (one going, or about to: until it is gone, or one still on its way in)
     // (up close: pulled back, the birds coming home may share the sky)
@@ -552,8 +567,10 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
       if (!leaving[n] && landed[n] < 0.999 && !launch.has(b)) { const at = airAt.get(b); if (at) launch.set(b, { x: at.x, y: at.y, o0: 1 - landed[n] }) }
       landed[n] = Math.max(0, landed[n] - dt / (dayRate > RACING ? FLIGHT * 0.6 : FLIGHT)); leaving[n] = 1
     }
-    else if (want > landed[n]) { landed[n] = Math.min(1, landed[n] + dt / FLIGHT); leaving[n] = 0 }
+    else if (want > landed[n]) { landed[n] = Math.min(1, landed[n] + dt / (pinned(b) ? FLIGHT_PIN : FLIGHT)); leaving[n] = 0 }
     if (landed[n] >= 0.999) { if (sitSince[n] < 0) sitSince[n] = time } else sitSince[n] = -1
+    if (landed[n] >= 0.999 || landed[n] <= 0.002) pathOf.delete(b)
+    setAloft(b, landed[n] > 0.002 && (landed[n] < 0.999 || !!leaving[n]))
     if (landed[n] <= 0.002) { leaving[n] = 0; departing.delete(b); hops.delete(b); lastAt.delete(b); lastSeat.delete(b); airAt.delete(b); bareSince.delete(b); if (held.delete(b)) roost.delete(b); return }
     const fly = landed[n], dir = b.flip ? -1 : 1
     if (!leaving[n] && launch.size) launch.delete(b)
@@ -603,8 +620,16 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
       let sx: number, sy: number, tilt: number, v = dir
       if (!leaving[n]) {
         const e = 1 - Math.pow(1 - fly, 2), u = 1 - e
-        if (dir === -out) { sx = tx + u * out * Math.max(W * 0.3, toEdge); sy = ty - u * H * 0.25 - Math.sin(e * Math.PI) * H * 0.05 }
-        else { sx = tx + u * out * W * 0.06; sy = ty - u * Math.max(H * 0.4, toTop) }
+        const side = (u: number, e: number) => [tx + u * out * Math.max(W * 0.3, toEdge), ty - u * H * 0.25 - Math.sin(e * Math.PI) * H * 0.05]
+        // (the story's own bird drops in from a little toward the trunk, away from its words beside it)
+        const drop = (u: number) => [tx + u * (pinned(b) ? -out : out) * W * 0.06, ty - u * Math.max(H * 0.4, toTop)]
+        // (the one the story is about drops in from above: its words come up beside it as it lands, and
+        // from the side it would fly in through them)
+        const usual = dir === -out && !pinned(b)
+        // (and not through the story's words: from above instead of the side, or the other way about)
+        let k = pathOf.get(b)
+        if (k === undefined) { k = keeping() && crosses((q) => (usual ? side(q, 1 - q) : drop(q)), S) && !crosses((q) => (usual ? drop(q) : side(q, 1 - q)), S) ? 1 : 0; pathOf.set(b, k) }
+        ;[sx, sy] = usual === !k ? side(u, e) : drop(u)
         tilt = 0.18 * u
       } else {
         // (off at once: it is in the air from its first beat, not hanging by its perch half a second; then away faster and faster)
@@ -623,7 +648,15 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
           sx = L0.x + u2 * out * Math.max(W * 0.5, toEdge); sy = L0.y - u2 * H * 0.42; tilt = 0.22 * Math.min(1, u * 3)
         } else {
           const dd = L0.cut ? 1 : smooth(Math.min(1, o * 4)), bx = tx + (L0.x - tx) * dd, by = ty + (L0.y - ty) * dd
-          sx = bx + o2 * out * Math.max(W * 0.5, toEdge); sy = by - o2 * H * 0.42 - Math.sin(o * Math.PI) * H * 0.03; tilt = 0.22 * Math.min(1, o * 3)
+          // (out to the open side, or where that crosses the story's words, straight up and away)
+          const away = (q: number, x: number, y: number) => [x + q * out * Math.max(W * 0.5, toEdge), y - q * H * 0.42 - Math.sin(q * Math.PI) * H * 0.03]
+          const up = (q: number, x: number, y: number) => [x + q * out * W * 0.06, y - q * Math.max(H * 0.42, y + S * 3)]
+          let k = pathOf.get(b)
+          if (k === undefined) { k = keeping() && crosses((q) => away(q, L0!.x, L0!.y), S) && !crosses((q) => up(q, L0!.x, L0!.y), S) ? 1 : 0; pathOf.set(b, k) }
+          ;[sx, sy] = k ? up(o2, bx, by) : away(o2, bx, by)
+          // (the usual way off arcs with the flight's own time, as it always did)
+          if (!k) sy -= (Math.sin(o * Math.PI) - Math.sin(o2 * Math.PI)) * H * 0.03
+          tilt = 0.22 * Math.min(1, o * 3)
         }
       }
       if (!leaving[n]) airAt.set(b, { x: sx, y: sy })
