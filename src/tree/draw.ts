@@ -5,7 +5,8 @@ import type { TreeModel, Branch, Leaf } from './model'
 import { FAM } from './model'
 import { drawBack, drawFront, drawGround, clamp01, hash, palette, mixc, rgb, type SceneOpts } from './scene'
 import * as SP from './sprites'
-import { drawCritters, setCritterDetail } from './critters'
+import { drawCritters } from './critters'
+import { drawBirds, drawFlowers, drawFruit } from './life'
 import { CLEAR, seasonMix, weatherAt } from './weather'
 import { SPRAY, drawDeep, drawSprays, nearOf, poseFlowers, type NearSpec, type SprayCtx } from './paint'
 
@@ -193,7 +194,6 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   const tf = g.getTransform(), dev = Math.hypot(tf.a, tf.b) || 1
   const detail = detailFor(clumpR(m) * leafK, dev)
   SP.setDetail(detail)
-  setCritterDetail(detail > 1 ? 2 : 1)
   // Close to the climbing camera's own zoom the crown is drawn as twigs of single leaves (paint.ts);
   // pulled back (the finale) as clumps. Between the two, one fades into the other.
   const nearSet = o.near && !still ? nearOf(m, o.near) : null
@@ -489,10 +489,12 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     }
   }
   // the squirrel's knothole and the things at the foot of the tree sit on the trunk, under the limbs in front
-  const unit = lifeK * 0.035
-  const tintC = (c: HTMLCanvasElement) => SP.tinted(c, `critters|${detail > 1 ? 2 : 1}`, tint)
+  // everything that lives on the tree is sized from the radius of a leaf clump on screen
+  // (in the close view, of a twig of leaves)
+  const cr = clumpR(m) * lifeK
+  const tintC = (c: HTMLCanvasElement, key: string) => SP.tinted(c, key, tint)
   const air = { cold: seasonMix(st).winter, wet: wth.rain }
-  drawCritters(g, m, t, X, Y, unit, time, still, tintC, 'trunk', air)
+  drawCritters(g, m, t, X, Y, cr, time, still, tintC, 'trunk', air)
   paintWood(g, front, false)
 
   // two baby leaves at the tip, until the first real ones arrive
@@ -511,69 +513,12 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   g.globalAlpha = 1
   if (sprays) drawSprays(g, sprays, inFront)
 
-  drawCritters(g, m, t, X, Y, unit, time, still, tintC, 'front', air)
+  drawCritters(g, m, t, X, Y, cr, time, still, tintC, 'front', air)
 
-  // flowers: releases, each in the colours of the season it shipped in
-  {
-    const atlas = SP.blossoms(tint), glow = SP.glow(), C = SP.blossomCell()
-    for (const fl of m.flowers) {
-      if (t < fl.t) continue
-      const age = t - fl.t
-      const pop = Math.min(1, age / Math.max(0.2, Math.min(2, (m.end - m.start) / 30)))
-      const kk = pop < 1 ? Math.sin(pop * Math.PI * 0.6) / Math.sin(Math.PI * 0.6) : 1
-      const r = Math.max(4, 0.014 * lifeK * (1 - 0.45 * nearA)) * kk
-      if (r < 0.5) continue
-      const px = X(fl.x, fl.y), py = Y(fl.y)
-      if (age < 1.5 && !still) { g.globalAlpha = 0.8 * (1 - age / 1.5); g.drawImage(glow, px - r * 4, py - r * 4, r * 8, r * 8); g.globalAlpha = 1 }
-      const d = (r * 2) / 0.8
-      g.drawImage(atlas, fl.v * C, fl.s * C, C, C, px - d / 2, py - d / 2, d, d)
-    }
-  }
-
-  // the golden fruit: the busiest day
-  if (m.fruit && t >= m.fruit.t) {
-    const px = X(m.fruit.x, m.fruit.y), py = Y(m.fruit.y)
-    const pulse = still ? 1 : 1 + 0.12 * Math.sin(time * 2.4)
-    const r = Math.max(7, 0.024 * lifeK * (1 - 0.3 * nearA)) * Math.min(1, (t - m.fruit.t) / 2 + 0.2)
-    g.globalAlpha = 0.85; g.drawImage(SP.glow(), px - r * 3.4 * pulse, py - r * 3.4 * pulse, r * 6.8 * pulse, r * 6.8 * pulse); g.globalAlpha = 1
-    g.strokeStyle = '#5a3d22'; g.lineWidth = Math.max(1.5, r * 0.18); g.lineCap = 'round'
-    g.beginPath(); g.moveTo(px, py - r * 0.8); g.quadraticCurveTo(px + r * 0.1, py - r * 1.3, px + r * 0.25, py - r * 1.6); g.stroke()
-    babyLeaf(g, px + r * 0.75, py - r * 1.3, r * 0.6, -0.4, '#58a63c')
-    const bodyG = g.createRadialGradient(px - r * 0.35, py - r * 0.35, r * 0.1, px, py, r)
-    bodyG.addColorStop(0, '#fff3a8'); bodyG.addColorStop(0.35, '#ffcc2e'); bodyG.addColorStop(1, '#e08a0c')
-    g.fillStyle = bodyG; g.beginPath(); g.arc(px, py, r, 0, Math.PI * 2); g.fill()
-    if (!still) sparkle(g, px + r * 0.9 * Math.cos(time), py - r * 0.9 * Math.abs(Math.sin(time * 0.7)), 0.6 + 0.4 * Math.sin(time * 3), r * 0.9)
-  }
-
-  // birds: arrivals. They fly in, flapping, then settle and bob.
-  for (const b of m.birds) {
-    if (t < b.t) continue
-    const fly = Math.min(1, (t - b.t) / 3)
-    const e = 1 - Math.pow(1 - fly, 2)
-    const tx = X(b.x, b.y), ty = Y(b.y)
-    const sx = tx + (1 - e) * (b.flip ? -1 : 1) * W * 0.3, sy = ty - (1 - e) * H * 0.25 - Math.sin(e * Math.PI) * H * 0.05
-    const r = Math.max(5.5, 0.017 * lifeK * (1 - 0.45 * nearA))
-    const flap = fly < 1 ? Math.sin(time * 22 + b.t) : 0
-    const bob = !still && fly >= 1 ? Math.abs(Math.sin(time * 1.3 + b.t)) * r * 0.12 : 0
-    g.save(); g.translate(sx, sy - bob); if (b.flip) g.scale(-1, 1)
-    const c = mixc(hexRGB(b.color), [40, 35, 60], dim)
-    g.fillStyle = rgb(c)
-    g.beginPath(); g.moveTo(-r * 0.8, -r * 0.8); g.lineTo(-r * 1.8, -r * 1.1); g.lineTo(-r * 1.5, -r * 0.45); g.fill()
-    g.beginPath(); g.ellipse(0, -r * 0.7, r, r * 0.72, -0.1, 0, Math.PI * 2); g.fill()
-    g.beginPath(); g.arc(r * 0.8, -r * 1.3, r * 0.52, 0, Math.PI * 2); g.fill()
-    g.fillStyle = rgb(mixc(c, [255, 255, 255], 0.45))
-    g.beginPath(); g.ellipse(r * 0.25, -r * 0.45, r * 0.55, r * 0.38, 0.2, 0, Math.PI * 2); g.fill()
-    g.fillStyle = '#f2a33a'; g.beginPath(); g.moveTo(r * 1.25, -r * 1.42); g.lineTo(r * 1.8, -r * 1.25); g.lineTo(r * 1.25, -r * 1.1); g.fill()
-    g.fillStyle = '#fff'; g.beginPath(); g.arc(r * 0.98, -r * 1.4, r * 0.17, 0, Math.PI * 2); g.fill()
-    g.fillStyle = '#1b1722'; g.beginPath(); g.arc(r * 1.02, -r * 1.4, r * 0.1, 0, Math.PI * 2); g.fill()
-    // wing
-    g.fillStyle = rgb(mixc(c, [0, 0, 0], 0.25))
-    g.save(); g.translate(-r * 0.1, -r * 0.85); g.rotate(-0.3 - flap * 0.9)
-    g.beginPath(); g.ellipse(-r * 0.2, -r * 0.1 - Math.max(0, flap) * r * 0.5, r * 0.65, r * 0.32, -0.3, 0, Math.PI * 2); g.fill()
-    g.restore()
-    if (fly >= 1) { g.strokeStyle = '#5a3d22'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(-r * 0.1, -r * 0.05); g.lineTo(-r * 0.1, r * 0.15); g.moveTo(r * 0.25, -r * 0.05); g.lineTo(r * 0.25, r * 0.15); g.stroke() }
-    g.restore()
-  }
+  // the blossoms of releases, the golden fruit of the busiest day, and the birds (life.ts)
+  drawFlowers(g, m, t, X, Y, cr, still, tint, W, H)
+  drawFruit(g, m, t, X, Y, cr, time, still, tint)
+  drawBirds(g, m, t, X, Y, cr, time, still, tint, W, H)
 
   if (o.background !== false) drawFront(g, scene)
 }
@@ -789,8 +734,6 @@ function drawLeaves(g: CanvasRenderingContext2D, m: TreeModel, t: number, st: nu
     if (!still && age < spark && l.h1 < 0.3) sparkle(g, px, py - rr, (1 - age / spark) * 0.9, rr * 0.8)
   }
 }
-
-function hexRGB(c: string): [number, number, number] { return [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) as [number, number, number] }
 
 /** A single pointed leaf. */
 function babyLeaf(g: CanvasRenderingContext2D, x: number, y: number, r: number, a: number, fill: string) {
