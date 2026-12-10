@@ -121,6 +121,9 @@ function styleFor(noun: string): Style {
     case 'Cherry': return { ...base, kind: 'cherry', zA: 0.25, zB: 0.5, cy: 0.66, rx: 0.52, ry: 0.31, trunkR: 0.05, shoot: 0.2, droop: 0, gnarl: 0.05, autumn: [FAM.orange, FAM.gold, FAM.red, FAM.orange, FAM.crimson] }
     case 'Willow': return { ...base, kind: 'willow', zA: 0.27, zB: 0.48, cy: 0.66, rx: 0.48, ry: 0.32, trunkR: 0.054, shoot: 0.24, droop: 1, gnarl: 0.06, greens: [FAM.lime, FAM.green, FAM.olive, FAM.lime], autumn: [FAM.gold, FAM.olive, FAM.gold, FAM.orange] }
     case 'Evergreen': return { ...base, kind: 'evergreen', zA: 0.13, zB: 0.66, cy: 0.56, rx: 0.32, ry: 0.46, trunkR: 0.044, shoot: 0.15, droop: 0.35, gnarl: 0.02, greens: [FAM.pine, FAM.deep, FAM.pine, FAM.pine], autumn: [] }
+    // (a birch: slender, a narrow crown, gold in autumn; a honey locust: wide, light and feathery, all gold)
+    case 'Birch': return { ...base, kind: 'oak', zA: 0.28, zB: 0.52, cy: 0.66, rx: 0.4, ry: 0.36, trunkR: 0.042, shoot: 0.2, droop: 0.1, gnarl: 0.03, greens: [FAM.lime, FAM.green, FAM.lime, FAM.olive], autumn: [FAM.gold, FAM.gold, FAM.olive, FAM.gold] }
+    case 'Honey Locust': return { ...base, kind: 'oak', zA: 0.24, zB: 0.46, cy: 0.64, rx: 0.56, ry: 0.3, trunkR: 0.052, shoot: 0.22, droop: 0.15, gnarl: 0.06, greens: [FAM.lime, FAM.green, FAM.olive, FAM.lime], autumn: [FAM.gold, FAM.gold, FAM.orange, FAM.gold] }
     case 'Sapling': return { ...base, kind: 'sapling', zA: 0.3, zB: 0.5, cy: 0.68, rx: 0.38, ry: 0.3, trunkR: 0.036, shoot: 0.18, droop: 0, gnarl: 0.04, greens: [FAM.lime, FAM.green, FAM.lime, FAM.green] }
     default: return { ...base, kind: 'oak', zA: 0.24, zB: 0.47, cy: 0.63, rx: 0.54, ry: 0.35, trunkR: 0.06, shoot: 0.22, droop: 0, gnarl: 0.08, autumn: [FAM.gold, FAM.orange, FAM.gold, FAM.red] }
   }
@@ -731,8 +734,15 @@ export function treeName(data: YearData) {
   const bigShare = t.biggestDayCount / Math.max(1, t.commits)
   const its = r ? 'its' : 'the year\'s'
   const word = hourWord(h)
+  // a repo planted this year and grown in a few weeks; one mostly made with AI agents (the hive's tree)
+  const active = Object.keys(data.days).filter((d) => data.days[d] > 0).sort()
+  const grown = active.length ? Math.round((Date.parse(active.at(-1)!) - Date.parse(active[0])) / 86400000) + 1 : 0
+  const born = !!r && r.createdAt.startsWith(String(data.year))
+  const aiShare = r ? r.ai / Math.max(1, r.sampleSize) : t.aiCommits / Math.max(1, t.commits)
   const noun: [string, string, string] = releases >= 10 ? ['Cherry', `${fmtNum(releases)} releases in bloom`, `for ${fmtNum(releases)} releases in bloom`]
-    : bigShare >= 0.2 ? ['Thunder Oak', `${Math.round(bigShare * 100)}% of ${its} commits in one day`, `for ${Math.round(bigShare * 100)}% of ${its} commits in one day`]
+    : born && grown <= 7 && grown > 0 ? ['Birch', `grown from seed in ${grown} ${grown === 1 ? 'day' : 'days'}`, `for growing from a seed in ${grown} ${grown === 1 ? 'day' : 'days'}`]
+    : aiShare >= 0.6 && (r ? r.sampleSize : t.commits) >= 20 ? ['Honey Locust', `${Math.round(aiShare * 100)}% of ${its} commits made with AI`, `for the hive: ${Math.round(aiShare * 100)}% of ${its} commits made with AI`]
+    : bigShare >= 0.2 ? ['Thunder Oak', `${fmtNum(t.biggestDayCount)} of ${fmtNum(t.commits)} commits in one day`, `for ${fmtNum(t.biggestDayCount)} of ${its} ${fmtNum(t.commits)} commits in one storm, on ${fmtDate(t.biggestDay)}`]
     : longGap >= 30 ? ['Willow', `a ${longGap}-day rest`, `for a ${longGap}-day rest`]
     : t.longestStreak >= 14 ? ['Evergreen', `${t.longestStreak} days in a row`, `for ${t.longestStreak} days in a row`]
     : t.activeDays >= 100 ? ['Oak', `${t.activeDays} days of growth`, `for ${t.activeDays} days of growth`]

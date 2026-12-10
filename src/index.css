@@ -118,12 +118,14 @@ canvas.tree { touch-action: pan-y; cursor: crosshair; }
 .hl { position: absolute; z-index: 4; color: var(--cream); pointer-events: none; }
 .hl > * { margin: 0; }
 .hl.hv { opacity: var(--hv); transform: translateY(calc(var(--hy) * 1px)); will-change: opacity, transform; }
-.hl.ov { opacity: var(--ov); }
+.hl.ov { opacity: var(--ov); z-index: 5; }
 .stage[data-open="0"] .hl.ov { visibility: hidden; }
-.hl-kick { display: flex; align-items: center; gap: .7rem; min-height: 44px; font: 750 .8rem/1.2 var(--sans); letter-spacing: .17em; text-transform: uppercase; color: var(--pale); text-shadow: 0 1px 3px rgba(12, 10, 30, .6), 0 1px 12px rgba(12, 10, 30, .8); }
+.hl-kick { display: flex; align-items: center; gap: .7rem; min-height: 44px; text-wrap: balance; font: 750 .8rem/1.2 var(--sans); letter-spacing: .17em; text-transform: uppercase; color: var(--pale); text-shadow: 0 1px 3px rgba(12, 10, 30, .6), 0 1px 12px rgba(12, 10, 30, .8); }
 .hl-kick img { width: 44px; height: 44px; margin-left: -4px; filter: drop-shadow(0 3px 8px rgba(12, 10, 30, .45)); }
 .hl-hero { font-family: var(--serif); font-weight: 800; font-variation-settings: "SOFT" 100, "WONK" 1; font-variant-numeric: lining-nums; font-size: clamp(5.4rem, 12.4vw, 11.4rem); line-height: .86; letter-spacing: -.04em; margin: .1em 0 0 -.045em; color: var(--cream); text-shadow: 0 4px 26px rgba(12, 10, 30, .5); white-space: nowrap; }
 .hl-hero small { font-size: .4em; letter-spacing: -.01em; margin-left: .14em; font-weight: 750; }
+.hl-hero small.pct { font-size: .46em; margin-left: -.02em; }
+.hl-hero small.pct.after7 { margin-left: -.14em; }
 .hl-hero.mid { font-size: clamp(3.6rem, 7.6vw, 7rem); letter-spacing: -.03em; line-height: .94; margin-top: .2em; }
 /* the year's peak: the one number set in the fruit's gold */
 .hl-hero.gold { color: var(--gilt); font-size: clamp(5.8rem, 14vw, 12.8rem); text-shadow: 0 0 46px rgba(255, 190, 70, .42), 0 4px 26px rgba(12, 10, 30, .55); }
@@ -153,7 +155,7 @@ canvas.tree { touch-action: pan-y; cursor: crosshair; }
 /* a small chart under a highlight: the 24 hours of the day, or the 12 months */
 .hl-chart { display: grid; grid-template-columns: repeat(24, 1fr); column-gap: 3px; margin-top: 1.15rem; max-width: 25rem; }
 .hl-chart.m12 { grid-template-columns: repeat(12, 1fr); column-gap: 7px; }
-.hl-chart i { grid-row: 1; align-self: end; height: calc(var(--v) * var(--ch, 68px)); min-height: 4px; border-radius: 3px 3px 1px 1px; background: rgba(255, 246, 230, .4); transform-origin: bottom; animation: grow-y .9s cubic-bezier(.2, .8, .2, 1) .2s backwards; }
+.hl-chart i { grid-row: 1; align-self: end; height: calc(var(--v) * var(--ch, 68px)); min-height: 4px; border-radius: 3px 3px 1px 1px; background: rgba(255, 246, 230, .62); box-shadow: inset 0 0 0 1px rgba(20, 18, 40, .3); transform-origin: bottom; animation: grow-y .9s cubic-bezier(.2, .8, .2, 1) .2s backwards; }
 .hl-chart i.top { background: var(--cream); box-shadow: 0 0 14px rgba(255, 240, 210, .7); }
 .hl-chart u { grid-row: 2; text-decoration: none; margin-top: .42rem; white-space: nowrap; font: 650 .75rem/1 var(--sans); letter-spacing: .06em; text-transform: uppercase; color: rgba(255, 246, 230, .82); text-shadow: 0 1px 6px rgba(12, 10, 30, .8); }
 .hl-chart u.top { color: #fff; justify-self: center; font-weight: 800; }
@@ -167,7 +169,8 @@ canvas.tree { touch-action: pan-y; cursor: crosshair; }
 .hl-cta:hover { box-shadow: 0 10px 28px rgba(255, 170, 60, .6), inset 0 1px 0 rgba(255, 255, 255, .6); }
 /* the finale's totals */
 .hl-tot { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; column-gap: 2.2rem; margin-top: 1.5rem; }
-.hl-tot div { display: grid; gap: .2rem; font: 600 .95rem/1.2 var(--sans); color: var(--pale); text-shadow: 0 1px 8px rgba(12, 10, 30, .7); }
+.hl-tot div { display: grid; align-content: start; gap: .2rem; font: 600 .95rem/1.2 var(--sans); color: var(--pale); text-shadow: 0 1px 8px rgba(12, 10, 30, .7); }
+.hl-tot .short { display: none; }
 .hl-tot b { font: 800 2.7rem/1 var(--serif); font-variation-settings: "SOFT" 100, "WONK" 1; font-variant-numeric: lining-nums; letter-spacing: -.02em; color: var(--cream); }
 .hl-why { font-family: var(--serif); font-weight: 550; font-variation-settings: "SOFT" 100; font-size: 1.32rem; line-height: 1.3; color: var(--soft); margin-top: .7em; text-shadow: 0 2px 12px rgba(12, 10, 30, .6); text-wrap: balance; }
 .hl-why b { color: var(--cream); font-weight: 750; }
@@ -179,6 +182,7 @@ canvas.tree { touch-action: pan-y; cursor: crosshair; }
 .hl.fin .hl-tot, .hl.fin.bot .hl-tot { animation-delay: 2.5s; }
 .hl.fin .hl-cta { animation-delay: 2.9s; }
 .hl-fade.fv { animation: fade 1.4s ease-out 1s backwards; }
+.hl.fin.out, .hl-fade.fv.out { opacity: 0; transition: opacity .4s ease; }
 .only-narrow { display: none; }
 
 /* ---- between highlights: the date and the commits so far, one quiet line, top left ---- */
@@ -260,7 +264,9 @@ canvas.tree { touch-action: pan-y; cursor: crosshair; }
   .hl.fin.top .hl-kick { justify-content: center; }
   .hl.fin .hl-hero { white-space: normal; text-wrap: balance; font-size: clamp(2.9rem, 13.4vw, 3.7rem); line-height: .98; margin-left: 0; text-shadow: 0 0 40px rgba(255, 196, 110, .45), 0 4px 26px rgba(12, 10, 30, .5); }
   .hl-why { font-size: 1.06rem; }
-  .hl-tot { grid-template-columns: repeat(3, 1fr); column-gap: .6rem; margin-top: 0; }
+  .hl-tot { grid-template-columns: repeat(3, auto); justify-content: center; column-gap: 1.6rem; margin-top: 0; text-align: center; }
+  .hl-tot div { justify-items: center; white-space: nowrap; }
+  .hl-tot .long { display: none; } .hl-tot .short { display: inline; }
   .hl-tot b { font-size: 2.1rem; }
   .hl-tot div { font-size: .82rem; }
   .hud3 { top: 10px; left: 10px; font-size: .85rem; }
@@ -268,6 +274,19 @@ canvas.tree { touch-action: pan-y; cursor: crosshair; }
 }
 @media (max-width: 560px) {
   .topbar .label { display: none; }
+}
+@media (min-width: 700px) and (max-width: 900px) {
+  .hl { left: 48px; right: auto; width: min(600px, calc(100vw - 96px)); bottom: 110px; }
+  .hl.top, .hl.bot { left: 50%; transform: translateX(-50%); }
+  .hl.hv { transform: translateY(calc(var(--hy) * 1px)); }
+  .hl-kick { font-size: .8rem; } .hl-kick img { width: 44px; height: 44px; }
+  .hl-hero { font-size: 11rem; } .hl-hero.gold, .hl.peak .hl-hero.gold { font-size: 12rem; } .hl-hero.mid { font-size: 5rem; }
+  .hl-unit { font-size: 1.9rem; } .hl-line { font-size: 1.19rem; } .hl-say { font-size: 2.4rem; }
+  .hl-cta { width: auto; max-width: 420px; margin-left: auto; margin-right: auto; padding: 0 2.4em; }
+  .hl.open .hl-cta { margin-left: 0; }
+  .hl-tot b { font-size: 2.7rem; } .hl-tot div { font-size: .95rem; }
+  .hl.fin .hl-hero { font-size: 4.6rem; }
+  .hl-why { font-size: 1.3rem; }
 }
 @media (max-width: 900px) and (max-height: 720px) {
   .hl.fin.top { top: calc(64px + env(safe-area-inset-top)); }
