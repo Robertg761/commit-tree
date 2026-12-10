@@ -956,7 +956,12 @@ export function treeName(data: YearData) {
   const r = data.repo
   const releases = r ? r.releases.length : t.releases
   const { gaps } = runsAndGaps(data.days, data.sim.lastDay)
-  const longGap = gaps.filter((g) => g.end < data.sim.lastDay).reduce((a, g) => Math.max(a, g.len), 0)
+  // (a rest is time the repo was there and quiet: the months before it was created don't count)
+  const made = r && r.createdAt.slice(0, 10) > `${data.year}-01-01` ? r.createdAt.slice(0, 10) : ''
+  const longGap = gaps.filter((g) => g.end < data.sim.lastDay).reduce((a, g) => {
+    const s = g.start < made ? made : g.start
+    return Math.max(a, s > g.end ? 0 : Math.round((Date.parse(g.end) - Date.parse(s)) / 86400000) + 1)
+  }, 0)
   const bigShare = t.biggestDayCount / Math.max(1, t.commits)
   const its = r ? 'its' : 'the year\'s'
   const word = hourWord(h)
