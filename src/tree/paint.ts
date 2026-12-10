@@ -490,7 +490,8 @@ export function drawNear(g: CanvasRenderingContext2D, c: SprayCtx) {
   if (leafy <= 0) return
   const k0 = Math.floor((-size - y0) / P), k1 = Math.ceil((H + size - y0) / P)
   // (in autumn they are fainter: a big blur of red at the screen's edge reads as a stain, not a leaf)
-  g.globalAlpha = c.alpha * 0.9 * leafy * (1 - 0.45 * turn)
+  const A0 = c.alpha * 0.9 * leafy * (1 - 0.45 * turn)
+  g.globalAlpha = A0
   for (let k = k0; k <= k1; k++) {
     const h = k * 5.39 + 2
     // (none on the ground: they hang in the crown)
@@ -499,15 +500,21 @@ export function drawNear(g: CanvasRenderingContext2D, c: SprayCtx) {
     const y = y0 + (k + 0.25 + 0.5 * hash(h + 1)) * P
     const s = size * (0.8 + 0.45 * hash(h + 2))
     // (they hang in the top of the crown, where the camera is: the first to turn)
-    const tfam = turnFam(m, turn, m.bounds.maxY * 0.85, hash(h + 4), hash(h + 3))
-    const fam = tfam >= 0 ? tfam : style.greens[Math.floor(hash(h + 4) * style.greens.length)]
+    const famAt = (tn: number) => { const tf = turnFam(m, tn, m.bounds.maxY * 0.85, hash(h + 4), hash(h + 3)); return tf >= 0 ? tf : style.greens[Math.floor(hash(h + 4) * style.greens.length)] }
+    const fam = famAt(turn)
     const sp = nearSprite(fam, form, c.tint)
+    // (turning, the last colour fades off it over a few days of the year: a whole fan the size of a
+    // third of the screen changing colour in one frame is a flicker)
+    const D = 0.05, was = famAt(turn - D)
+    let wasA = 0
+    if (was !== fam) { let lo = turn - D, hi = turn; for (let j = 0; j < 6; j++) { const mid = (lo + hi) / 2; if (famAt(mid) === fam) hi = mid; else lo = mid } wasA = 1 - (turn - hi) / D }
     const sway = Math.sin(c.time * 0.7 + h) * 0.035 * (0.6 + c.gust)
     g.save()
     g.translate(left ? -s * 0.3 : W + s * 0.3, y)
     // the sprite's leaves reach up and to the right from its lower left corner
     g.rotate((left ? 0 : Math.PI) + (hash(h + 5) - 0.5) * 0.9 + sway + (left ? 0.5 : 0.5))
     g.drawImage(sp, -s * 0.1, -s * 0.9, s, s)
+    if (wasA > 0.01) { g.globalAlpha = A0 * Math.min(1, wasA); g.drawImage(nearSprite(was, form, c.tint), -s * 0.1, -s * 0.9, s, s); g.globalAlpha = A0 }
     g.restore()
   }
   g.globalAlpha = 1
