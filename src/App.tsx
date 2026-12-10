@@ -9,6 +9,9 @@ import { Backdrop, covered } from './ui/Backdrop'
 export default function App() {
   const phase = useGame((s) => s.phase)
   const attempt = useGame((s) => s.attempt)
+  // (a reload, or Forward to a year no longer in memory, opens on the sky of the moment it reopens)
+  const again = useGame((s) => s.again && s.phase === 'loading')
+  const veilT = useGame((s) => s.veilT)
   // (from the tree to the share screen, the tree stays mounted underneath for a moment while the share screen
   // fades up over it: the finished tree dissolves into the card's meadow, with never an empty frame between)
   const [was, setWas] = useState({ phase, attempt })
@@ -17,11 +20,18 @@ export default function App() {
   // over the tree screen until its tree is drawn underneath, then fade away off it; never an empty meadow between)
   const [cardOut, setCardOut] = useState(false)
   const [treeUp, setTreeUp] = useState(false)
+  // (from the share screen to the start screen, "Plant another": the card sinks and its shade lifts as the meadow
+  // turns from night to morning, and the start screen's words come up once it has)
+  const [cardHome, setCardHome] = useState(false)
+  // (arriving at the start screen from the story or the card: its words wait until the meadow has covered what was there)
+  const [arrive, setArrive] = useState(false)
   if (was.phase !== phase || was.attempt !== attempt) {
     // (and from the tree to the home page: the meadow fades up over it, rather than a cut)
     setLinger(was.phase === 'play' && (phase === 'reveal' || phase === 'home') ? was.attempt : null)
     const out = was.phase === 'reveal' && phase === 'play'
     setCardOut(out); setTreeUp(false)
+    setCardHome(was.phase === 'reveal' && phase === 'home')
+    setArrive((was.phase === 'play' || was.phase === 'reveal') && phase === 'home')
     if (out) covered.until = performance.now() + 3000
     setWas({ phase, attempt })
   }
@@ -37,6 +47,16 @@ export default function App() {
     const id = window.setTimeout(() => { setCardOut(false); setTreeUp(false) }, 480)
     return () => clearTimeout(id)
   }, [cardOut, treeUp])
+  useEffect(() => {
+    if (!cardHome) return
+    const id = window.setTimeout(() => setCardHome(false), 520)
+    return () => clearTimeout(id)
+  }, [cardHome])
+  useEffect(() => {
+    if (!arrive) return
+    const id = window.setTimeout(() => setArrive(false), 1400)
+    return () => clearTimeout(id)
+  }, [arrive])
   useEffect(() => {
     if (linger === null) return
     const id = window.setTimeout(() => setLinger(null), 1000)
@@ -60,14 +80,10 @@ export default function App() {
   return (
     <div className={`app ph-${phase} ${linger !== null ? 'over' : ''} ${cardOut ? 'card-out' : ''} ${treeUp ? 'tree-up' : ''}`}>
       {phase === 'play' ? <Grow key={attempt} /> : linger !== null && <Grow key={linger} />}
-      {(phase !== 'play' || cardOut) && <Backdrop t={phase === 'reveal' || cardOut ? 358 : 24} seed={phase !== 'reveal' && !cardOut} busy={phase === 'loading'} dim={phase === 'reveal' || cardOut ? 0.5 : 0} />}
-      {(phase !== 'play' || cardOut) && (
-        <div className={`overlay ph-${phase === 'loading' ? 'home' : cardOut ? 'reveal' : phase}`}>
-          {/* (loading happens on the start screen itself, so an error lands under the box without the page starting over) */}
-          {(phase === 'home' || phase === 'loading') && <Home />}
-          {(phase === 'reveal' || cardOut) && <Reveal />}
-        </div>
-      )}
+      {(phase !== 'play' || cardOut) && <Backdrop t={phase === 'reveal' || cardOut ? 358 : again ? veilT : 24} seed={phase !== 'reveal' && !cardOut && !again} busy={phase === 'loading'} dim={phase === 'reveal' || cardOut ? 0.5 : 0} />}
+      {/* (loading happens on the start screen itself, so an error lands under the box without the page starting over) */}
+      {(phase === 'home' || phase === 'loading') && <div className={`overlay ph-home ${arrive ? 'arrive' : ''}`}><Home /></div>}
+      {(phase === 'reveal' || cardOut || cardHome) && <div className={`overlay ph-reveal ${cardHome ? 'homeward' : ''}`}><Reveal /></div>}
     </div>
   )
 }

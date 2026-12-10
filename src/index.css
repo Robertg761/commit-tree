@@ -490,7 +490,7 @@ button:active, .button:active, .pill:active { transform: scale(.97); }
 
 /* a shared link: the meadow alone for a moment; the start screen shows (already settled) only if planting takes a while */
 .home.cold > *, .home.cold h1 .word span { animation: none; }
-.home.cold > :not(.topbar) { animation: fade .45s ease-out .7s backwards; }
+.home.cold > * { animation: fade .45s ease-out .7s backwards; }
 /* the title's kicker and the sound switch arrive with the title, not before it */
 .home.first .kicker { animation: fade .6s ease-out .05s backwards; }
 .home.first .topbar { animation: fade .6s ease-out .3s backwards; }
@@ -512,3 +512,19 @@ button:active, .button:active, .pill:active { transform: scale(.97); }
   /* (an error already says what to do: the footnote steps aside so the seed below stays clear of words) */
   .home.has-err > .fine:not(.tokenbox) { display: none; }
 }
+/* a reload, or a page opened again: the meadow alone, on that moment's sky; the start screen only if it takes a while */
+.home.cold.reopen > * { animation-delay: 2.4s; }
+/* arriving from the story or the card: the meadow covers what was there first, then the words come up */
+.overlay.arrive .home.again > .kicker, .overlay.arrive .home.again > .topbar { animation: fade .45s ease-out .4s backwards; }
+.overlay.arrive .home.again h1 .word span { animation-delay: .4s !important; }
+.overlay.arrive .home.again .tagline { animation-delay: .44s; }
+.overlay.arrive .home.again .paste-wrap { animation-delay: .48s; }
+.overlay.arrive .home.again .examples, .overlay.arrive .home.again .fine { animation-delay: .52s; }
+/* "Plant another": the card sinks and its shade lifts while the meadow turns to morning under it */
+.app > .overlay.ph-reveal.homeward { pointer-events: none; animation: dim-out .45s ease forwards; }
+.overlay.homeward .reveal { opacity: 0; transform: translateY(16px); transition: opacity .28s ease, transform .4s ease; }
+.overlay.homeward .back { opacity: 0; transition: opacity .2s ease; }
+@keyframes dim-out { from { background: rgba(12, 10, 32, .5); } to { background: rgba(12, 10, 32, 0); } }
+/* the footnote keeps its words readable over the low sun, and its link is a finger-sized target */
+.home > .fine.note { background: rgba(28, 20, 52, .34); border-radius: 999px; padding: .32rem .95rem; }
+.home .fine.note .link { padding: .55rem .35rem; margin: -.55rem -.35rem; }
