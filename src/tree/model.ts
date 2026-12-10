@@ -154,7 +154,7 @@ const LOOKS: Record<string, Pick<Style, 'turns' | 'bark' | 'leaf'> & { alt?: num
   // (crimson and scarlet are the cherry's alone: an oak turns ochre and orange, a thunder oak bronze)
   Oak: { turns: [FAM.gold, FAM.gold, FAM.orange], alt: [[FAM.gold, FAM.orange, FAM.gold], [FAM.gold, FAM.russet, FAM.orange]] },
   // a young tree: slim, an upright egg of a crown, gold to orange
-  Sapling: { turns: [FAM.butter, FAM.gold, FAM.gold], alt: [[FAM.butter, FAM.butter, FAM.gold], [FAM.gold, FAM.orange, FAM.gold]], rx: 0.84, ry: 1.14, cy: 0.02, trunk: 0.82 },
+  Sapling: { turns: [FAM.butter, FAM.gold, FAM.gold], alt: [[FAM.butter, FAM.butter, FAM.gold], [FAM.gold, FAM.orange, FAM.gold]], rx: 0.84, ry: 1.14, cy: 0.02, trunk: 0.95 },
   // lemon to gold, falling in curtains; furrowed grey-brown bark
   Willow: { turns: [FAM.butter, FAM.gold, FAM.gold], alt: [[FAM.gold, FAM.butter, FAM.gold]], bark: { body: [104, 90, 76], light: [176, 160, 136], shadow: [44, 36, 38] } },
 }
@@ -297,7 +297,7 @@ export function buildTree(data: YearData): TreeModel {
   st.rx *= 0.62 + 0.38 * fill
   st.ry *= 0.85 + 0.15 * fill
   // (the trunk still says how much grew: a few commits make a wand, five thousand a trunk)
-  st.trunkR *= Math.min(1.05, 0.45 + 0.55 * Math.pow(total / 5000, 0.25))
+  st.trunkR *= Math.min(1.05, 0.6 + 0.45 * Math.pow(total / 5000, 0.25))
   let lean = (rand() - 0.5) * 0.05
   // (which side the first limb leaves on: they alternate)
   const side0 = rand() < 0.5 ? -1 : 1
