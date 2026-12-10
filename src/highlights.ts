@@ -194,6 +194,7 @@ export function buildHighlights(data: YearData, m: TreeModel): Highlight[] {
         : !first ? 'Each one keeps the hive busy.'
         : aiN >= aiOf ? `Every single commit, from the first on **${fmtDate(first)}**.`
         : first <= firstDay ? `From the very first commit, on **${fmtDate(first)}**.`
+        : aiN < 4 ? `The first lands on **${fmtDate(first)}**.`
         : `The first lands on **${fmtDate(first)}**, and the hive has been humming ever since.`,
       anchor: { kind: 'critter', c: hive }, weight: 6,
     })
