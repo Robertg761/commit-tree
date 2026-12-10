@@ -141,8 +141,8 @@ const LOOKS: Record<string, Pick<Style, 'turns' | 'bark'> & { rx?: number; ry?: 
   // clear gold, light and wide, on dark furrowed bark
   'Honey Locust': { turns: [FAM.butter, FAM.gold, FAM.gold], bark: { body: [86, 74, 70], light: [158, 142, 128], shadow: [36, 30, 32] }, rx: 1.08, ry: 0.9 },
   // russet and bronze, a massive spreading crown on grey bark
-  'Thunder Oak': { turns: [FAM.olive, FAM.russet, FAM.russet], bark: { body: [100, 92, 84], light: [172, 160, 142], shadow: [42, 36, 36] }, rx: 1.06, cy: -0.02 },
-  Oak: { turns: [FAM.olive, FAM.gold, FAM.russet] },
+  'Thunder Oak': { turns: [FAM.orange, FAM.russet, FAM.russet], bark: { body: [100, 92, 84], light: [172, 160, 142], shadow: [42, 36, 36] }, rx: 1.06, cy: -0.02 },
+  Oak: { turns: [FAM.gold, FAM.orange, FAM.russet] },
 }
 
 /** Sample a cubic Bezier into n points. */
