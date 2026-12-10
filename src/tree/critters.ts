@@ -469,6 +469,8 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
     const tm = still ? 0 : time
     switch (c.kind) {
       case 'sign': {
+        // (not on the card, which has the name in its own words)
+        if (still) break
         const text = c.title.length > 22 ? c.title.split(':')[0] : c.title, w = cr * 2.2
         g.drawImage(tinted(signSprite(text, K), `sign|${K}|${text}`), x - w / 2, y - w * 0.6, w, w * 0.625)
         break

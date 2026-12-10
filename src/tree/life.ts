@@ -394,8 +394,10 @@ const sought = new Map<object, { t: number; n: number; r: { x: number; y: number
 let soughtN = 0
 /** Up close, birds with no wood near enough to stand on (they are not here today: never on a twig, a blossom or air). */
 const perchless = new Set<object>()
-/** Where on screen each bird on its way off took off from. */
-const launch = new Map<object, { x: number; y: number }>()
+/** Where on screen each bird on its way off took off from (`cut`: a jump took its perch away). */
+const launch = new Map<object, { x: number; y: number; cut?: boolean }>()
+/** Where on screen each bird was last drawn. */
+const lastAt = new Map<object, { x: number; y: number }>()
 /** Birds whose place on the wood is fixed (tree space, in roost) since they set off for it. */
 const held = new Set<object>()
 /** Birds on their way off to find other wood: they keep going until they are gone, then come back to it. */
@@ -474,16 +476,17 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
   const S = Math.max(11, cr * 0.87), ks = S / S0
   const K = detailFor(g, cr)
   if (birdsOf !== m) birdsHere(m, t)
-  // (the first frame, or a jump through the year: everyone is simply where they are)
-  const dt = still || !(time >= flownAt) || !(Math.abs(t - flownT) < 6) ? Infinity : Math.min(0.2, time - flownAt)
+  const close = cr > 28
   // (a jump, or a glide through months: up close the birds of the months passed don't each appear for a
-  // frame on their own wood; the picture is left without one, and the stretch's bird flies in once it settles)
+  // frame on their own wood; the one there takes off from where it sat, and the stretch's bird flies in
+  // once the scroll settles)
   const jump = !still && time >= flownAt && !(Math.abs(t - flownT) < 6)
-  if (dt !== Infinity && time > flownAt) dayRate += (Math.abs(t - flownT) / (time - flownAt) - dayRate) * Math.min(1, (time - flownAt) * 6)
+  // (the first frame, or a jump pulled back: everyone is simply where they are)
+  const dt = still || !(time >= flownAt) || (jump && !close) ? Infinity : Math.min(0.2, time - flownAt)
+  if (dt !== Infinity && time > flownAt) dayRate += (Math.min(200, Math.abs(t - flownT) / (time - flownAt)) - dayRate) * Math.min(1, (time - flownAt) * 6)
   else dayRate = jump ? 100 : 0
   flownAt = time; flownT = t
   inAir.length = 0
-  const close = cr > 28
   let a: Atlas | null = null, A: SP.Sprite | null = null
   // (one at a time: a bird that is coming waits until the one that is going is well away, so two
   // never cross in the air or pass through each other)
@@ -509,12 +512,13 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
     if (want && (busy || (dt !== Infinity && cr > 28 && present >= slots)) && landed[n] >= 0 && landed[n] <= 0.002 && !pinned(b)) want = 0
     // (and none sets off while the year races by: it would only have to turn round)
     if (want && close && dayRate > RACING && landed[n] >= 0 && landed[n] <= 0.002 && !pinned(b)) want = 0
-    if (landed[n] < 0 || dt === Infinity) landed[n] = jump && close && !pinned(b) ? 0 : want
+    if (jump && close && !pinned(b)) { want = 0; if (landed[n] > 0.002 && !launch.has(b)) { const at = lastAt.get(b); if (at) launch.set(b, { ...at, cut: true }) } }
+    if (landed[n] < 0 || dt === Infinity) landed[n] = want
     // (once on its way off it goes all the way: turning back mid-air would swap one flight path for another)
     else if (leaving[n] || want < landed[n]) { landed[n] = Math.max(0, landed[n] - dt / FLIGHT); leaving[n] = 1 }
     else if (want > landed[n]) { landed[n] = Math.min(1, landed[n] + dt / FLIGHT); leaving[n] = 0 }
     if (landed[n] >= 0.999) { if (sitSince[n] < 0) sitSince[n] = time } else sitSince[n] = -1
-    if (landed[n] <= 0.002) { leaving[n] = 0; departing.delete(b); hops.delete(b); if (held.delete(b)) roost.delete(b); return }
+    if (landed[n] <= 0.002) { leaving[n] = 0; departing.delete(b); hops.delete(b); lastAt.delete(b); if (held.delete(b)) roost.delete(b); return }
     const fly = landed[n], dir = b.flip ? -1 : 1
     if (!leaving[n] && launch.size) launch.delete(b)
     // drawn mirrored when the sun is on the left: the picture facing the other way, so the bird still faces its own
@@ -566,7 +570,8 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
         // its perch as the camera climbs)
         let L0 = launch.get(b)
         if (!L0) { L0 = { x: tx, y: ty }; launch.set(b, L0) }
-        const dd = smooth(Math.min(1, o * 4)), bx = tx + (L0.x - tx) * dd, by = ty + (L0.y - ty) * dd
+        // (and after a jump, from where it was before it: its perch has gone with the months)
+        const dd = L0.cut ? 1 : smooth(Math.min(1, o * 4)), bx = tx + (L0.x - tx) * dd, by = ty + (L0.y - ty) * dd
         sx = bx + o2 * out * Math.max(W * 0.5, toEdge); sy = by - o2 * H * 0.42 - Math.sin(o * Math.PI) * H * 0.03; tilt = 0.22 * Math.min(1, o * 3)
       }
       if (sx < -S * 2 || sx > W + S * 2 || sy < -S * 2 || sy > H + S * 2) return
@@ -582,6 +587,7 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
       else flight(g)
       return
     }
+    lastAt.set(b, { x: tx, y: ty })
     if (tx < -S * 2 || tx > W + S * 2 || ty < -S || ty > H + S * 2) return
     a ??= atlasOf(m, K, sunLeft)
     A ??= SP.tinted(a.c, a.key, tint)
