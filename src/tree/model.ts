@@ -227,7 +227,8 @@ export function buildTree(data: YearData): TreeModel {
   const units: Unit[] = []
   weeks.forEach((w, k) => {
     if (!w.commits) return
-    const t0 = Math.max(start, dayOfYear(w.start))
+    // (a first week that began last December starts with the year, not at day 361 of it)
+    const t0 = Math.max(start, w.start.slice(0, 4) < String(data.year) ? start : dayOfYear(w.start))
     units.push({ week: k, t0, grow: unit === 1 ? 1.2 : Math.max(4, Math.min(10, w.days * 2)), commits: w.commits })
   })
   // A young repo (a few busy days) would make a stick with two twigs. Every tree is a whole tree when
@@ -648,7 +649,7 @@ export function buildTree(data: YearData): TreeModel {
   // (they come with the last stretch, as the trunk reaches there).
   const veil = new Set<number>()
   if (live.length > 2 && st.droop < 0.6 && !E) {
-    const zv = zLimb(live.length - 2) + clumpR * 0.6, lastU = units[units.length - 1], src = leafOf[lastU.week]
+    const zv = Math.min(zLimb(live.length - 2) + clumpR * 0.6, st.cy - st.ry * 0.1), lastU = units[units.length - 1], src = leafOf[lastU.week]
     let q = 0
     for (let z = zv; z < zEnd + clumpR * 0.4 && src.length; z += clumpR * 0.85, q++) {
       const ai = Math.max(1, Math.min(NT - 1, Math.round((Math.min(z, zEnd) / zTop) * (NT - 1))))
@@ -870,7 +871,9 @@ export function buildTree(data: YearData): TreeModel {
     if (holes.length) for (const l of leaves) {
       // (a conifer's clearing is only in its near sprays: the dark inside of the cone stays behind the creature)
       if (l.d < (st.kind === 'evergreen' ? 0 : -0.3)) continue
-      for (const [hx, hy, hr] of holes) if ((l.bx - hx) ** 2 + (l.by - hy) ** 2 < hr * hr) { l.t = Infinity; break }
+      // (the trunk's veil opens only right round the creature: a wider hole there is a bare pole)
+      const k = l.limb === -1 ? 0.55 : 1
+      for (const [hx, hy, hr] of holes) if ((l.bx - hx) ** 2 + (l.by - hy) ** 2 < hr * hr * k * k) { l.t = Infinity; break }
     }
   }
   return model
