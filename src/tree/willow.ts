@@ -199,7 +199,8 @@ function readyK(tone: number, K: number) {
   if (atlases.has(`willow|${tone}|${K}`)) return K
   let best = 0
   for (const k of KS) if (atlases.has(`willow|${tone}|${k}`) && (!best || Math.abs(k - K) < Math.abs(best - K))) best = k
-  if (!best) return K
+  // (none yet: the plainest now, the one it wants when idle)
+  if (!best) { if (K > 1) later(tone, K); return 1 }
   later(tone, K)
   return best
 }
@@ -274,7 +275,11 @@ function curtainOf(m: TreeModel): Curtain {
   // (the colours it will have pulled back, at the end of its year, are made ready while the page is idle)
   const turn = turnOf(m, m.end)
   const tones = new Set<number>()
-  for (const l of m.leaves) { const tf = turnFam(m, turn, l.by, l.h1, l.h2); tones.add(toneOf(tf >= 0 ? tf : m.style.greens[Math.floor(l.h1 * m.style.greens.length)], tf >= 0)) }
+  for (const l of m.leaves) {
+    const tf = turnFam(m, turn, l.by, l.h1, l.h2), tone = toneOf(tf >= 0 ? tf : m.style.greens[Math.floor(l.h1 * m.style.greens.length)], tf >= 0)
+    tones.add(tone)
+    if (tf >= 0) { tones.add(paletteTone(pal, tone, l.h2, (l.by - lo) / Math.max(0.05, hi - lo))); if (tone === LEMON) tones.add(LIME_YELLOW) }
+  }
   for (const K of [1, 1.5]) for (const tone of tones) later(tone, K)
   return c
 }
