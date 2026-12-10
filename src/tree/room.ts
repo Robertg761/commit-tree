@@ -66,6 +66,13 @@ const clash = (a: Spot, b: Spot, k: number) => {
   if (b.r2 && near(a.x, a.y, a.r, b.x2!, b.y2!, b.r2)) return true
   return !!(a.r2 && b.r2 && near(a.x2!, a.y2!, a.r2, b.x2!, b.y2!, b.r2))
 }
+/**
+ * Would this one (a bird looking for wood to land on) have room among these, by the same test and
+ * with the same air between as settle below, with a little to spare? So it never lands somewhere
+ * it would at once be asked to leave.
+ */
+export const roomAmong = (s: Spot, spots: Spot[]) =>
+  !spots.some((o) => !o.soft && o.key !== s.key && clash(o, s, 1.1 * (o.rank >= 2.5 && s.rank >= 2.5 ? 1.4 : 1.2)))
 const inBox = (x: number, y: number, r: number, b: Box) => x + r > b.x0 && x - r < b.x1 && y + r > b.y0 && y - r < b.y1
 
 /** How long one stays in, or out, before it may change again (s). */
@@ -85,7 +92,11 @@ export function settle(spots: Spot[], time: number, still: boolean, frame?: Fram
   spots.sort((a, b) => rankOf(b) - rankOf(a) || (a.fly ? 1 : 0) - (b.fly ? 1 : 0) || (a.fly && b.fly ? settled(b) - settled(a) : 0) || b.t - a.t)
   const kept: Spot[] = []
   let big = 0, small = 0, keeps = 0
+  // (up close each stretch of the year has its bird: the owl, the squirrel and the rest leave a
+  // place for one, rather than crowd it out of the picture)
+  let birdsLeft = spots.reduce((n, s) => n + (s.fly ? 1 : 0), 0)
   for (const s of spots) {
+    if (s.fly) birdsLeft--
     const a0 = alpha.get(s.key), pinnedNow = pins.has(s.key)
     const p0 = pinA.get(s.key) ?? 0
     pinA.set(s.key, dt === Infinity ? (pinnedNow ? 1 : 0) : Math.max(0, Math.min(1, p0 + (pinnedNow ? 2 : -2) * dt)))
@@ -104,7 +115,7 @@ export function settle(spots: Spot[], time: number, still: boolean, frame?: Fram
       if (!hide && keep) hide = inBox(s.x, s.y, s.r * m, keep) || (!!s.r2 && inBox(s.x2!, s.y2!, s.r2 * m, keep))
       // (the golden fruit is never one too many; the rest take their turn, the most important and newest first)
       // (and of the keepsakes of quiet stretches, one: three toadstools in a row is a pattern, not a find)
-      if (!hide && s.rank >= 2.5) hide = s.rank < 4 && big >= frame.big
+      if (!hide && s.rank >= 2.5) hide = s.rank < 4 && big >= frame.big - (!s.fly && birdsLeft > 0 ? 1 : 0)
       else if (!hide && s.rank >= 2) hide = small >= frame.small
       else if (!hide && !s.soft) hide = keeps >= 1
     }

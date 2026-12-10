@@ -242,7 +242,7 @@ export function Grow() {
   const fogbank = useRef<HTMLDivElement>(null)
   const barFill = useRef<HTMLElement>(null)
   const barSeed = useRef<HTMLElement>(null)
-  const st = useRef({ t: model.start, p: 0, target: 0, plant: 0, view: null as View | null, cam: null as View | null, camW: 0, camH: 0, tween: null as { from: View; at: number; dur: number; ease: (u: number) => number } | null, glide: null as Glide | null, dir: 1, hold: 0, lowWait: false, sub: null as { x: number; y: number; r: number } | null, text: null as { x0: number; y0: number; x1: number; y1: number } | null, finAt: 0, lastDay: -1, endAt: 0, quietWas: 0, gust: 0, lastT: model.start, fx: new Fx(), shook: 0, finWas: false, v: 0, twig: 0, act: -1, lean: { x: 0, y: 0 }, halo: 0, keep: { x0: 0, x1: 0, y0: 0, y1: 0 }, leave: null as { i: number; at: number; dir: number } | null, vis: 0, tap: null as { x: number; y: number; at: number } | null, holdQ: 1, holdSky: 1, wideWas: false, resumed: false, pv: 0, catch: null as { p: number; until: number } | null, restAt: 0, lastInput: 0, wxs: { ...CLEAR } as Weather, finSky: 0, seedFrom: null as { x: number; y: number } | null, bornAt: 0, ringA: 0, subWas: null as { x: number; y: number } | null, still: 0, leanV: { x: 0, y: 0 } })
+  const st = useRef({ t: model.start, p: 0, target: 0, plant: 0, view: null as View | null, cam: null as View | null, camW: 0, camH: 0, tween: null as { from: View; at: number; dur: number; ease: (u: number) => number } | null, glide: null as Glide | null, dir: 1, hold: 0, lowWait: false, sub: null as { x: number; y: number; r: number } | null, text: null as { x0: number; y0: number; x1: number; y1: number } | null, finAt: 0, lastDay: -1, endAt: 0, quietWas: 0, gust: 0, lastT: model.start, fx: new Fx(), shook: 0, finWas: false, v: 0, twig: 0, act: -1, lean: { x: 0, y: 0 }, halo: 0, keep: { x0: 0, x1: 0, y0: 0, y1: 0 }, leave: null as { i: number; at: number; dir: number } | null, vis: 0, tap: null as { x: number; y: number; at: number } | null, holdQ: 1, holdSky: 1, wideWas: false, resumed: false, pv: 0, catch: null as { p: number; until: number } | null, restAt: 0, lastInput: 0, wxs: { ...CLEAR } as Weather, wxv: { quiet: 0, snow: 0, rain: 0, dry: 0, fog: 0, cold: 0, bow: 0 }, finSky: 0, seedFrom: null as { x: number; y: number } | null, bornAt: 0, ringA: 0, subWas: null as { x: number; y: number } | null, still: 0, leanV: { x: 0, y: 0 } })
   const [ended, setEnded] = useState(false)
   const [quick, setQuick] = useState(false)
   // (the story dissolves in from the sky of the screen before it, never from a flat colour)
@@ -433,6 +433,7 @@ export function Grow() {
     const finOut = Math.min(finP - 0.05, Math.max(lastE + 0.1, finP - 0.3))
     const wholeIn = totalAt >= 0 ? pc.at[totalAt] - 0.12 : Infinity
     const wholeOut = totalAt > 0 ? Math.min(wholeIn - 0.04, Math.max(pc.at[totalAt] - 0.25, pc.at[totalAt - 1] + DWELL + 0.02)) : wholeIn - 0.13
+    let camG = 0
     let raf = 0, frame = 0, prev = 0, shownDay = NaN, shownAt = 0, shownBar = NaN, shownVeil = NaN, shownKind = '', shownFog = NaN
     const vars: Record<string, string> = {}
     const setVar = (k: string, v: string) => { if (vars[k] !== v) { vars[k] = v; stg.style.setProperty(k, v) } }
@@ -498,12 +499,16 @@ export function Grow() {
       }
       // a quiet stretch turns on the weather of its season (weather.ts)
       // (the finale is fair weather: the year is done)
-      // (eased, so a quiet stretch's weather comes and goes over a moment however fast the year moves;
-      // none on a long jump past it, and none on the whole tree at the end)
+      // (eased on a gentle spring, so a quiet stretch's weather starts softly and comes and goes over a moment
+      // however fast the year moves; none on a long jump past it, and none on the whole tree at the end)
       {
-        const tw = s.wideWas || (s.glide?.jump ?? false) ? CLEAR : weatherAt(model, s.t), k = 1 - Math.exp(-dt * 3), w = s.wxs
+        const tw = s.wideWas || (s.glide?.jump ?? false) ? CLEAR : weatherAt(model, s.t), w = s.wxs, vv = s.wxv
         if (s.plant < 1) Object.assign(w, tw)
-        else for (const key of ['quiet', 'snow', 'rain', 'dry', 'fog', 'cold', 'bow'] as const) w[key] += (tw[key] - w[key]) * k
+        else for (const key of ['quiet', 'snow', 'rain', 'dry', 'fog', 'cold', 'bow'] as const) {
+          // (critically damped, about a second to settle; never below zero)
+          const W = 4.5, a = W * W * (tw[key] - w[key]) - 2 * W * vv[key]
+          vv[key] += a * dt; w[key] = Math.max(0, w[key] + vv[key] * dt)
+        }
         if (tw.amt > 0.05) w.kind = tw.kind
         w.amt = w[w.kind === 'snow' ? 'snow' : w.kind === 'rain' ? 'rain' : w.kind === 'dry' ? 'dry' : 'fog']
       }
@@ -623,8 +628,12 @@ export function Grow() {
         else s.cam = zoomBetween(s.tween.from, target, s.tween.ease(uu), W, H)
       } else {
         const k = 1 - Math.exp(-dt * FOLLOW)
-        s.cam = { s: s.cam.s + (target.s - s.cam.s) * k, x0: s.cam.x0 + (target.x0 - s.cam.x0) * k, gy: s.cam.gy + (target.gy - s.cam.gy) * k }
+        // (the zoom eases toward the tree's size on screen, not the camera's own number: the tree grows
+        // with the day at once, and a camera easing behind it made a busy day swell and settle back)
+        const g1 = model.scale(tc), g0 = camG || g1, now0 = s.cam.s * g0
+        s.cam = { s: (now0 + (target.s * g1 - now0) * k) / g1, x0: s.cam.x0 + (target.x0 - s.cam.x0) * k, gy: s.cam.gy + (target.gy - s.cam.gy) * k }
       }
+      camG = model.scale(tc)
       const v = s.cam
       s.view = treeView(model, s.t, v)
       // petals, sparks and whatever falls past the camera are sized to go with the leaves on screen

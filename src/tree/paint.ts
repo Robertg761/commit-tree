@@ -4,6 +4,7 @@
 import type { Leaf, TreeModel } from './model'
 import { FAM } from './model'
 import * as SP from './sprites'
+import { arrive, arriving } from './clock'
 
 /** What the close view needs to know of the camera (camera.ts nearSpec). */
 export interface NearSpec {
@@ -161,6 +162,8 @@ export function poseFlowers(m: TreeModel, n: Near, t: number, leafUnits: number,
 
 export interface SprayCtx {
   m: TreeModel; t: number; st: number; time: number
+  /** Drawn as it is on the calendar, not on the clock (a still picture, or a layer being stamped). */
+  still?: boolean
   /** Tree space to screen. */
   X: (x: number, y: number) => number; Y: (y: number) => number
   lam: Float32Array
@@ -207,7 +210,9 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
   for (const l of m.order) {
     if (l.nk !== 1 || l.t > to || l.t <= from || !want(l)) continue
     const age = t - l.t
-    const pop = Math.min(1, age / c.popDur)
+    // (and on the clock: scrolled past fast, a twig still takes a third of a second to open)
+    const raw = age / c.popDur
+    const pop = raw < 3 || arriving(l) ? arrive(l, raw, c.time, 0.36, c.still) : 1
     const grow = pop < 1 ? 1 + 2.7 * Math.pow(pop - 1, 3) + 1.7 * Math.pow(pop - 1, 2) : 1
     if (grow < 0.05) continue
     const cx = X(l.x, l.y), cy = Y(l.y)
@@ -249,11 +254,9 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
     const mx = (ax + tx) / 2 - uy * bow, my = (ay + ty) / 2 + ux * bow + sag
     const at = (u: number) => { const v = 1 - u; return [v * v * ax + 2 * v * u * mx + u * u * tx, v * v * ay + 2 * v * u * my + u * u * ty, Math.atan2(2 * v * (my - ay) + 2 * u * (ty - my), 2 * v * (mx - ax) + 2 * u * (tx - mx))] as const }
     // colour: fresh growth is lime, it darkens as it matures, and turns in autumn
-    let fam = style.greens[Math.floor(l.h1 * style.greens.length)]
-    if (age < 9 && style.kind !== 'evergreen') fam = age < 4 ? FAM.lime : (l.h1 < 0.5 ? FAM.lime : fam)
-    const green = fam
-    const tfam = turnFam(m, turn, l.by, l.h1, l.h2)
-    if (tfam >= 0) fam = tfam
+    // (a leaf at a time, each on its own day: a whole twig changing colour at once is a flicker)
+    const green = style.greens[Math.floor(l.h1 * style.greens.length)]
+    const young = age < 12 && style.kind !== 'evergreen'
     const shade = l.sl + (l.sr - l.sl) * c.sunR
     const row0 = Math.min(SP.SHADES - 1, Math.floor((0.25 + shade * 0.75) * SP.SHADES))
     // (a conifer's twig is clothed along its length)
@@ -271,9 +274,14 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
       if (droop > 0.6) ang = ang * 0.35 + (Math.PI / 2) * 0.65
       ang += flut * Math.sin(time * (2 + hash(hi + 1) * 1.4) + hi * 3)
       const ll = c.leaf * (0.72 + 0.4 * hash(hi + 2)) * (last ? 1.05 : 0.74 + 0.36 * Math.sin(f * 3)) * grow * (form === 'needle' ? 0.95 : 1)
-      // a turning twig is not all one day's colour: a leaf here and there is a step behind the rest
-      let fm = fam
-      if (tfam >= 0 && hash(hi + 5) < 0.22) { const lagged = turnFam(m, turn, l.by, l.h1, l.h2, 1); fm = lagged >= 0 ? lagged : green }
+      let fm = young && (age < 4 + 2.5 * hash(hi + 11) || (l.h1 < 0.5 && age < 9 + 3 * hash(hi + 12))) ? FAM.lime : green
+      // a turning twig is not all one day's colour: each leaf turns on a day of its own, and a leaf
+      // here and there is a step behind the rest
+      if (turn > 0) {
+        const tn = turn + (hash(hi + 14) - 0.5) * 0.07
+        const tf2 = turnFam(m, tn, l.by, l.h1, l.h2, hash(hi + 5) < 0.22 ? 1 : 0)
+        if (tf2 >= 0) fm = tf2
+      }
       const row = Math.max(0, Math.min(SP.SHADES - 1, row0 + (back ? -1 : hash(hi + 7) < 0.3 ? 1 : 0)))
       const atlas = atlases[fm] ?? (atlases[fm] = SP.singles(fm, form, c.tint, k))
       const co = Math.cos(ang), si = Math.sin(ang)
