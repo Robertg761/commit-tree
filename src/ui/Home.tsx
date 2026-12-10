@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useGame } from '../store'
 import { parseRepo } from '../repo/github'
 import { EXAMPLES } from '../repo/load'
@@ -7,45 +7,100 @@ import { SoundToggle } from './SoundToggle'
 import { iconURL } from '../icons'
 
 const year = new Date().getFullYear()
+/** The full entrance (letters falling into place) plays on the first visit only; coming back is a quick fade. */
+let seen = false
+/** Phones get no autofocus: the keyboard would cover the page before anyone has read it. */
+const finePointer = typeof matchMedia === 'function' && matchMedia('(pointer: fine)').matches
 
-/** The start screen: paste a repo, or pick one that's ready to go. */
+/** What's wrong with a paste that isn't a repo yet, said kindly. */
+function hintFor(text: string): string {
+  const s = text.trim().replace(/^(https?:\/\/)?(www\.)?/i, '')
+  if (/^github\.com\/?$/i.test(s)) return 'Add the owner and repo after it: github.com/owner/repo'
+  if (/^(github\.com\/)?[A-Za-z0-9-]{1,39}\/?$/i.test(s)) return `That's a person, not a repo. Add the repo's name: ${s.replace(/^github\.com\//i, '').replace(/\/$/, '')}/repo`
+  if (/^[a-z0-9.-]+\.[a-z]{2,}\//i.test(s) && !/^github\.com/i.test(s)) return 'Only GitHub repos for now: github.com/owner/repo'
+  return 'Paste a GitHub repo, like github.com/Robertg761/hermit or Robertg761/hermit'
+}
+
+/** The start screen: paste a repo, or pick one that's ready to go. Loading happens right here too. */
 export function Home() {
   const error = useGame((s) => s.error)
+  const phase = useGame((s) => s.phase)
+  const step = useGame((s) => s.step)
   const loadRepo = useGame((s) => s.loadRepo)
   const loadRobert = useGame((s) => s.loadRobert)
+  const cancelLoad = useGame((s) => s.cancelLoad)
   const [text, setText] = useState(error?.repo ?? '')
   const [token, setToken] = useState(() => sessionStorage.getItem('commit-tree:token') ?? '')
   const [showToken, setShowToken] = useState(error?.kind === 'ratelimit')
+  const [nudge, setNudge] = useState(0)          // bumps when Plant is pressed with nothing plantable
+  const [shake, setShake] = useState(false)
+  const [first] = useState(() => !seen)
+  const [slow, setSlow] = useState(false)        // the load has taken a while: offer a way out
+  const [paused, setPaused] = useState(false)    // typing has stopped for a moment: a bad paste can be pointed out
+  const input = useRef<HTMLInputElement>(null)
+  const tokenInput = useRef<HTMLInputElement>(null)
+  const busy = phase === 'loading'
   const parsed = parseRepo(text)
-  const [hint, setHint] = useState(false)
+  useEffect(() => { seen = true }, [])
+  // an error from a deep link (?repo=...) brings its repo back into the box, ready to fix
+  useEffect(() => { if (error?.repo) setText(error.repo) }, [error])
+  useEffect(() => { if (error?.kind === 'ratelimit') setShowToken(true) }, [error])
+  useEffect(() => {
+    setSlow(false)
+    if (!busy) return
+    const id = setTimeout(() => setSlow(true), 2500)
+    return () => clearTimeout(id)
+  }, [busy])
 
   const go = (name: string) => {
+    if (busy) return
     sfx.unlock(); sfx.tick(660)
     if (token.trim()) sessionStorage.setItem('commit-tree:token', token.trim()); else sessionStorage.removeItem('commit-tree:token')
     loadRepo(name)
   }
+  const robert = () => { if (busy) return; sfx.unlock(); sfx.tick(660); loadRobert() }
+  const submit = () => {
+    if (parsed) return go(parsed)
+    setNudge((n) => n + 1); setShake(true); sfx.tick(330)
+    input.current?.focus()
+  }
+  useEffect(() => { setPaused(false); const id = setTimeout(() => setPaused(true), 1200); return () => clearTimeout(id) }, [text])
+  useEffect(() => { if (!shake) return; const id = setTimeout(() => setShake(false), 420); return () => clearTimeout(id) }, [shake])
+  // (said after a press of Plant, or once typing stops: never while someone is halfway through a name)
+  const hint = !busy && (text.trim() ? (!parsed && (paused || nudge) ? hintFor(text) : null) : nudge ? 'Paste a GitHub repo link first, or grow one of the trees below.' : null)
 
   return (
-    <div className="home">
+    <div className={`home ${first ? 'first' : 'again'} ${busy ? 'busy' : ''}`}>
       <div className="topbar"><SoundToggle /></div>
       <p className="kicker">Hackyard Yard #8 · Wrapped</p>
       <h1 aria-label="Commit Tree">{'Commit Tree'.split(' ').map((w, wi) => <span className="word" key={wi}>{[...w].map((ch, ci) => <span key={ci} style={{ animationDelay: `${0.15 + ('Commit Tree'.split(' ').slice(0, wi).join('').length + ci) * 0.07}s` }}>{ch}</span>)}</span>)}</h1>
       <p className="tagline">Plant any GitHub repo and scroll through its&nbsp;{year}. <br />Watch a year of real commits grow into a tree.</p>
-      <form className="paste glass" onSubmit={(e) => { e.preventDefault(); if (parsed) go(parsed); else setHint(true) }}>
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="github.com/owner/repo" aria-label="GitHub repo URL or owner/name" autoFocus spellCheck={false} autoCapitalize="off" autoCorrect="off" />
-        <button className={`primary ${parsed ? '' : 'idle'}`}>Plant the seed</button>
+      <form className={`paste glass ${shake ? 'shake' : ''}`} onSubmit={(e) => { e.preventDefault(); submit() }}>
+        <input ref={input} value={text} onChange={(e) => { setText(e.target.value); setNudge(0) }} placeholder="github.com/owner/repo" aria-label="GitHub repo URL or owner/name" aria-describedby="paste-note" autoFocus={finePointer && first} disabled={busy} spellCheck={false} autoCapitalize="off" autoCorrect="off" enterKeyHint="go" />
+        <button className={`primary ${parsed || busy ? '' : 'idle'}`} aria-busy={busy}>{busy ? <><span className="spinner dark" aria-hidden />Planting…</> : 'Plant the seed'}</button>
       </form>
-      {hint && !parsed && <p className="fine hint" role="status">Paste a GitHub repo, like <b>github.com/Robertg761/hermit</b> or <b>Robertg761/hermit</b></p>}
-      {error && (
-        <p className="err" role="alert">
-          <b>That one didn't take root.</b> {error.message}
-          {error.kind === 'ratelimit' && <> {error.resetAt ? `It resets at ${new Date(error.resetAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : 'It resets within the hour.'} Or add a GitHub token below, or try an example.</>}
-        </p>
-      )}
+      <div className="paste-note" id="paste-note" aria-live="polite">
+        {busy ? (
+          <p className="status" role="status"><span>{step}…</span>{slow && <button type="button" className="link" onClick={() => { sfx.tick(440); cancelLoad() }}>Cancel</button>}</p>
+        ) : error ? (
+          <div className="err" role="alert">
+            <p><b>That one didn't take root.</b> {error.message}
+              {error.kind === 'ratelimit' && <> {error.resetAt ? `It opens up at ${new Date(error.resetAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : 'It opens up within the hour.'}</>}
+            </p>
+            <p className="fix">
+              {error.kind === 'ratelimit' && <><button type="button" className="link" onClick={() => { setShowToken(true); setTimeout(() => tokenInput.current?.focus(), 30) }}>Add a GitHub token</button> to keep going, or grow one of the trees below: they're ready.</>}
+              {error.kind === 'notfound' && <>Only public repos can grow here. Check the name, or try one of the trees below.</>}
+              {error.kind === 'empty' && <>Try a busier repo, or one of the trees below.</>}
+              {(error.kind === 'network' || error.kind === 'stats') && <button type="button" className="pill again" onClick={() => error.repo ? go(error.repo) : robert()}>Try again</button>}
+              {error.kind === 'input' && <button type="button" className="pill again" onClick={() => { setToken(''); sessionStorage.removeItem('commit-tree:token'); if (error.repo) loadRepo(error.repo) }}>Clear the token and try again</button>}
+            </p>
+          </div>
+        ) : hint ? <p className="hint">{hint}</p> : null}
+      </div>
       <div className="examples">
         <small>or grow one of these</small>
-        {EXAMPLES.map((e) => <button className="pill dark" key={e} onClick={() => go(e)}>{e.split('/')[1]}</button>)}
-        <button className="pill dark star" onClick={() => { sfx.unlock(); sfx.tick(660); loadRobert() }}>✦ Robert’s whole {year}</button>
+        {EXAMPLES.map((e) => <button className="pill dark" key={e} disabled={busy} onClick={() => go(e)}>{e.split('/')[1]}</button>)}
+        <button className="pill dark star" disabled={busy} onClick={robert}>✦ Robert’s whole {year}</button>
       </div>
       <p className="fine legend">
         <span><img alt="" src={iconURL('leaf', null)} />leaves are commits</span>
@@ -54,12 +109,12 @@ export function Home() {
         <span><img alt="" src={iconURL('fruit', null)} />the golden fruit is the busiest day</span>
       </p>
       <p className="fine">
-        Reads the default branch from the GitHub API, right in your browser. No sign-in.{' '}
+        Reads public repos from the GitHub API, right in your browser. No sign-in.{' '}
         <button type="button" className="link" onClick={() => setShowToken((v) => !v)}>{showToken ? 'Hide token' : 'Got a token?'}</button>
       </p>
       {showToken && (
         <p className="fine tokenbox glass">
-          <input className="token" type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="GitHub token (optional)" aria-label="GitHub token" />
+          <input ref={tokenInput} className="token" type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="GitHub token (optional)" aria-label="GitHub token" />
           Without one, GitHub allows about 5 repos an hour. A fine-grained token with no permissions raises that. It stays in this tab only.
         </p>
       )}

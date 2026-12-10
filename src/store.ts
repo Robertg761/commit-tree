@@ -43,6 +43,8 @@ interface State {
   goHome: () => void
   loadRepo: (name: string, replace?: boolean) => Promise<void>
   loadRobert: (replace?: boolean) => Promise<void>
+  /** Walk away from a load that is taking too long: back to the start screen, its answer ignored. */
+  cancelLoad: () => void
   /** Back from the share card to the finished tree. */
   backToTree: () => void
   /** Open the story at its finale (back from the share card), not at the seed. */
@@ -61,28 +63,46 @@ interface State {
   finishRun: (r: RunResult) => void
 }
 
+/** The load in flight: a newer load or a cancel aborts it, and its late answer is dropped. */
+let inFlight: AbortController | null = null
+function begin() { inFlight?.abort(); inFlight = new AbortController(); return inFlight.signal }
+
 export const useGame = create<State>((set) => ({
   data: null, error: null, phase: 'home', lightsOn: false, run: null, attempt: 0, step: '', resume: false, veilT: 24,
-  goHome: () => { resetLive(); setUrl(''); set({ phase: 'home', data: null, error: null, run: null, lightsOn: false }) },
+  goHome: () => { inFlight?.abort(); inFlight = null; resetLive(); setUrl(''); set({ phase: 'home', data: null, error: null, run: null, lightsOn: false }) },
   loadRepo: async (name, replace = false) => {
     resetLive()
+    const signal = begin()
     set({ phase: 'loading', error: null, data: null, run: null, step: 'Finding the repo', veilT: 24 })
     try {
-      const data = await loadRepoYear(name, (step) => set({ step }))
-      if (tooQuiet(data)) throw new RepoError(`${data.repo!.fullName} only has ${data.totals.commits} commit${data.totals.commits === 1 ? '' : 's'} on ${data.repo!.branch} this year. That's too quiet for a story. Try a busier repo.`, 'empty')
+      const data = await loadRepoYear(name, (step) => { if (!signal.aborted) set({ step }) }, signal)
+      if (signal.aborted) return
+      if (tooQuiet(data)) throw new RepoError(data.totals.commits
+        ? `${data.repo!.fullName} has only ${data.totals.commits} commit${data.totals.commits === 1 ? '' : 's'} on ${data.repo!.branch} this year, too few to grow a tree.`
+        : `${data.repo!.fullName} has no commits on ${data.repo!.branch} this year, so there's nothing to grow yet.`, 'empty')
       setUrl(`?repo=${data.repo!.fullName}`, !replace)
       set((s) => ({ data, phase: 'play', lightsOn: true, attempt: s.attempt + 1 }))
     } catch (e) {
+      if (signal.aborted) return
       const err = e instanceof RepoError ? { message: e.message, kind: e.kind, resetAt: e.resetAt } : { message: String((e as Error)?.message ?? e), kind: 'network' }
+      // (a shared link that failed: the address goes back to the home page, the repo stays in the box to fix)
+      if (replace) setUrl('')
       set({ phase: 'home', error: { ...err, repo: name } })
     }
   },
   loadRobert: async (replace = false) => {
     resetLive()
+    const signal = begin()
     set({ phase: 'loading', error: null, data: null, run: null, step: 'Gathering a whole year', veilT: 24 })
-    try { const data = await loadYear(); setUrl('?play=robert', !replace); set((s) => ({ data, phase: 'play', lightsOn: true, attempt: s.attempt + 1 })) }
-    catch (e) { set({ phase: 'home', error: { message: String((e as Error).message), kind: 'network' } }) }
+    try {
+      const data = await loadYear()
+      if (signal.aborted) return
+      setUrl('?play=robert', !replace); set((s) => ({ data, phase: 'play', lightsOn: true, attempt: s.attempt + 1 }))
+    } catch {
+      if (!signal.aborted) set({ phase: 'home', error: { message: 'Couldn\'t load Robert\'s year. Check your connection and try again.', kind: 'network', repo: '' } })
+    }
   },
+  cancelLoad: () => { inFlight?.abort(); inFlight = null; set({ phase: 'home', error: null, step: '' }) },
   setData: (data) => set({ data, phase: 'intro' }),
   setError: (error) => set({ error }),
   setPhase: (phase) => set({ phase }),

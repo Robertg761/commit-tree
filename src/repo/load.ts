@@ -15,22 +15,23 @@ async function example(name: string): Promise<RawRepo | null> {
   return res.ok ? res.json() : null
 }
 
-function cached(name: string): RawRepo | null {
+function cached(name: string, hours = CACHE_HOURS): RawRepo | null {
   try {
     const v = JSON.parse(localStorage.getItem(key(name)) ?? 'null') as RawRepo | null
-    return v && Date.now() - Date.parse(v.fetchedAt) < CACHE_HOURS * 3600_000 ? v : null
+    return v && Date.now() - Date.parse(v.fetchedAt) < hours * 3600_000 ? v : null
   } catch { return null }
 }
 
-export async function loadRepoYear(name: string, onStep: (s: string) => void): Promise<YearData> {
+export async function loadRepoYear(name: string, onStep: (s: string) => void, signal?: AbortSignal): Promise<YearData> {
   const token = sessionStorage.getItem('commit-tree:token') || undefined
   let raw = (!token && await example(name)) || cached(name)
   if (!raw) {
     try {
-      raw = await fetchRepo(name, { token, onStep })
+      raw = await fetchRepo(name, { token, onStep, signal })
       try { localStorage.setItem(key(name), JSON.stringify(raw)) } catch { /* full: fine */ }
     } catch (e) {
-      const fallback = e instanceof RepoError && e.kind === 'ratelimit' ? await example(name) : null
+      // out of GitHub calls: an example, or this browser's older copy of the repo, still plays
+      const fallback = e instanceof RepoError && e.kind === 'ratelimit' ? (await example(name)) || cached(name, 24 * 30) : null
       if (!fallback) throw e
       raw = fallback
     }
