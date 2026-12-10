@@ -13,7 +13,7 @@ import { nearFans, settle, type Spot } from './room'
 import { barkLook, paintBark } from './bark'
 import { KEPT, KS, WR, WX, WY, keepWood, resetWood } from './wood'
 import { CLEAR, seasonMix, weatherAt, weatherNow, type Weather } from './weather'
-import { drawWillow, drawWillowDeep } from './willow'
+import { drawWillow, drawWillowDeep, willowFar } from './willow'
 import { SPRAY, drawDapples, drawDeep, drawNear, drawShafts, drawSprays, drawTuft, fallOf, fallen, nearOf, poseFlowers, shedOf, turnFam, turnOf, type NearSpec, type SprayCtx } from './paint'
 
 export interface View { s: number; x0: number; gy: number }
@@ -208,11 +208,14 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   const ratio = nearSet ? (v.s * m.scale(t)) / o.near!.px(t) : 0
   // (the one fades into the other over much of the pull-back: from just below the climbing scale to
   // most of the way to the finale's, which is never more than two thirds of it, camera.ts s1)
-  const lo = Math.min(0.66, Math.pow(Math.min(0.67, o.near?.fin ?? 0.67), 0.8)), hi = 0.88
-  const farA = nearSet ? 1 - smooth((Math.log(Math.max(1e-3, ratio)) - Math.log(lo)) / (Math.log(hi) - Math.log(lo))) : 1, nearA = 1 - farA
+  // (a willow's far curtain starts sooner: its close view's strands hang from a few limbs, and it went bald waiting)
+  const lo = Math.min(0.66, Math.pow(Math.min(0.67, o.near?.fin ?? 0.67), 0.8)), hi = m.style.kind === 'willow' ? 0.99 : 0.88
+  const farA0 = nearSet ? 1 - smooth((Math.log(Math.max(1e-3, ratio)) - Math.log(lo)) / (Math.log(hi) - Math.log(lo))) : 1
+  const farA = m.style.kind === 'willow' && nearSet ? willowFar(farA0, o.sceneT !== undefined, time) : farA0, nearA = 1 - farA
   // (the crown's clumps come in ahead of the twigs going: the twigs are drawn over them and fade on
   // top, so the crown is never two half-there pictures of itself, a pale lace, mid-zoom)
-  const farC = Math.min(1, farA * 1.75)
+  // (a willow's is whole sooner still, while its close strands are still all there: never a see-through curtain over a bare frame)
+  const farC = Math.min(1, farA * (m.style.kind === 'willow' ? 2.6 : 1.75))
   // (and the close view's leaves shrink with the tree as it goes, rather than stay leaf-sized on a shrinking tree)
   const nearLeaf = nearSet ? o.near!.leaf * Math.min(1, ratio / 0.94) : 0
   // (in the close view the only clumps left are the blurred ones behind: the small sprites do)
@@ -787,7 +790,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   // the close view's twigs of leaves, drawn live so every leaf moves on its own
   const sprays: SprayCtx | null = nearSet && nearA > 0.01 ? {
     m, t, st, time, X, Y, lam: lamNow, lx, ly, sunR, tint, leaf: nearLeaf, popDur, gust,
-    wood: rgb(mixc(body, shadow, 0.3)), woodLit: rgb(light, 0.7), alpha: nearA, W, H, quality,
+    wood: rgb(mixc(body, shadow, 0.3)), woodLit: rgb(light, 0.7), alpha: m.style.kind === 'willow' ? Math.min(1, nearA * 1.5) : nearA, W, H, quality,
     sun: (1 - pal.dusk * 0.55) * (1 - Math.max(wth.rain, wth.fog) * 0.9) * (1 - wth.snow * 0.5), ox: v.x0, oy: v.gy,
   } : null
   // A twig is in front of the wood if it's on our side of the crown, grows from thin wood (one off
