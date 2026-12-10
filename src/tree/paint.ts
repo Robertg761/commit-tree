@@ -274,7 +274,7 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
     const shade = l.sl + (l.sr - l.sl) * c.sunR
     const row0 = Math.min(SP.SHADES - 1, Math.floor((0.25 + shade * 0.75) * SP.SHADES))
     // (a conifer's twig is clothed along its length)
-    const n = form === 'needle' ? 13 : droop > 0.6 ? 9 + Math.floor(hash(h0 + 2) * 3) : 5 + Math.floor(hash(h0 + 2) * 3)
+    const n = form === 'needle' ? 13 : droop > 0.6 ? 8 + Math.floor(hash(h0 + 2) * 3) : 5 + Math.floor(hash(h0 + 2) * 3)
     // (a willow's whip is in leaf from where it leaves its wood: not a length of bare wire with leaves at its end)
     const u0 = droop > 0.6 ? 0.06 : Math.max(0.12, 1 - (R * 1.75) / Math.max(1, len))
     const stamp = (i: number, back: boolean) => {
