@@ -447,6 +447,8 @@ const lastSeat = new Map<object, { x: number; y: number }>()
 const airAt = new Map<object, { x: number; y: number }>()
 /** Does a flight path (screen points along it, from its perch out) pass through the story's words? */
 const crosses = (path: (q: number) => number[], S: number) => [0.15, 0.35, 0.55, 0.75].some((q) => { const [x, y] = path(q); return !clearOfKeep(x, y, S * 0.7) })
+/** How much of it does (points along it inside the words' box). */
+const crossN = (path: (q: number) => number[], S: number) => [0.05, 0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85].reduce((n, q) => { const [x, y] = path(q); return n + (clearOfKeep(x, y, S * 0.7) ? 0 : 1) }, 0)
 const underFan = (x: number, y: number, S: number) => nearFans.some((f) => (f.x - x) ** 2 + (f.y - y) ** 2 < (f.r + S * 0.4) ** 2)
 /** Up close a bird stands only on wood that can hold it: the nearest such, if any is near. */
 function birdSeat(tx: number, ty: number, S: number, cr: number, pin = false) {
@@ -661,13 +663,22 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
         } else {
           const dd = L0.cut ? 1 : smooth(Math.min(1, o * 4)), bx = tx + (L0.x - tx) * dd, by = ty + (L0.y - ty) * dd
           // (out to the open side, or where that crosses the story's words, straight up and away)
-          const away = (q: number, x: number, y: number) => [x + q * out * Math.max(W * 0.5, toEdge), y - q * H * 0.42 - Math.sin(q * Math.PI) * H * 0.03]
+          const away = (q: number, x: number, y: number, s = out) => [x + q * s * Math.max(W * 0.5, (s > 0 ? W - x : x) + S * 2.5), y - q * H * 0.42 - Math.sin(q * Math.PI) * H * 0.03]
           const up = (q: number, x: number, y: number) => [x + q * out * W * 0.06, y - q * Math.max(H * 0.42, y + S * 3)]
+          // (where all three cross them, the one that crosses least: a bird perched under the words gets out from under them the shortest way)
           let k = pathOf.get(b)
-          if (k === undefined) { k = keeping() && crosses((q) => away(q, L0!.x, L0!.y), S) && !crosses((q) => up(q, L0!.x, L0!.y), S) ? 1 : 0; pathOf.set(b, k) }
-          ;[sx, sy] = k ? up(o2, bx, by) : away(o2, bx, by)
+          if (k === undefined) {
+            k = 0
+            if (keeping()) {
+              const n = [crossN((q) => away(q, L0!.x, L0!.y), S), crossN((q) => up(q, L0!.x, L0!.y), S), crossN((q) => away(q, L0!.x, L0!.y, -out), S)]
+              k = n[1] < n[k] ? 1 : k; k = n[2] < n[k] ? 2 : k
+            }
+            pathOf.set(b, k)
+          }
+          ;[sx, sy] = k === 1 ? up(o2, bx, by) : away(o2, bx, by, k === 2 ? -out : out)
+          if (k === 2) v = -out
           // (the usual way off arcs with the flight's own time, as it always did)
-          if (!k) sy -= (Math.sin(o * Math.PI) - Math.sin(o2 * Math.PI)) * H * 0.03
+          if (k !== 1) sy -= (Math.sin(o * Math.PI) - Math.sin(o2 * Math.PI)) * H * 0.03
           tilt = 0.22 * Math.min(1, o * 3)
         }
       }
