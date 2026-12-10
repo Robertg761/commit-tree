@@ -199,34 +199,52 @@ export function buildTree(data: YearData): TreeModel {
     for (let i = 0; i < unit; i++) { const v = days[addDays(d, i)] || 0; if (v && addDays(d, i) <= last) { commits += v; n++ } }
     weeks.push({ start: d, len: unit, commits, days: n, msgs: quotes.get(d) ?? [] })
   }
-  const maxC = Math.max(1, ...weeks.map((w) => w.commits))
   const units: Unit[] = []
   weeks.forEach((w, k) => {
     if (!w.commits) return
     const t0 = Math.max(start, dayOfYear(w.start))
     units.push({ week: k, t0, grow: unit === 1 ? 1.2 : Math.max(4, Math.min(10, w.days * 2)), commits: w.commits })
   })
-  // a young repo (a few busy days) would make a stick with two twigs: a big day grows several
-  // branches instead, so the tree still shows how much work went into it
-  if (units.length < 10) {
+  // A young repo (a few busy days) would make a stick with two twigs. Every tree is a whole tree when
+  // it's finished, so its days grow enough branches for a real crown: each day (or week) its share of
+  // them by its commits, one after another through that day. What the small repo keeps as its own is
+  // when those days were, how they shared the work, the slimmer trunk, and the kind of tree.
+  const MIN_UNITS = 14
+  if (units.length && units.length < MIN_UNITS) {
+    const tot = units.reduce((a, u) => a + u.commits, 0) || 1
+    const raw = units.map((u) => (MIN_UNITS * u.commits) / tot)
+    const parts = raw.map((r) => Math.max(1, Math.floor(r)))
+    // (largest remainders take the rest, so the busiest days get the extra branches)
+    const byRem = raw.map((r, i) => [r - Math.floor(r), i] as const).sort((a, b) => b[0] - a[0])
+    for (let k = 0, left = MIN_UNITS - parts.reduce((a, b) => a + b, 0); left > 0; k++, left--) parts[byRem[k % byRem.length][1]]++
     const split: Unit[] = []
-    for (const u of units) {
-      const parts = Math.max(1, Math.min(4, Math.round(u.commits / 30)))
-      for (let i = 0; i < parts; i++) split.push({ ...u, t0: u.t0 + (i / parts) * u.grow * 0.6, commits: u.commits / parts })
-    }
+    units.forEach((u, j) => {
+      const n = parts[j]
+      for (let i = 0; i < n; i++) split.push({ ...u, t0: u.t0 + (i / n) * u.grow * 0.6, commits: u.commits / n })
+    })
     units.splice(0, units.length, ...split)
   }
-  const relOf = (u: Unit) => Math.pow(u.commits / maxC, 0.4)
-  const leafCount = (u: Unit) => Math.max(2, Math.min(70, Math.round(2 + 3.2 * Math.sqrt(u.commits))))
+  const maxU = Math.max(1e-6, ...units.map((u) => u.commits))
+  // (how big a unit is next to the biggest: split parts are measured against each other, not the whole day)
+  const relOf = (u: Unit) => Math.pow(u.commits / maxU, 0.4)
+  const leafCount0 = (u: Unit) => Math.max(2, Math.min(70, Math.round(2 + 3.2 * Math.sqrt(u.commits))))
+  const nLeaves0 = units.reduce((a, u) => a + leafCount0(u), 0)
+  // (and enough leaves to fill that crown: a small repo's leaves are as many as a mid-sized one's, a
+  // little bigger each, so its crown is as full; a busy year's crown is the same size, made of more and smaller)
+  const LEAF_MIN = 280
+  const leafBoost = Math.max(1, LEAF_MIN / Math.max(1, nLeaves0))
+  const leafCount = (u: Unit) => Math.max(2, Math.round(leafCount0(u) * leafBoost))
   const nLeaves = units.reduce((a, u) => a + leafCount(u), 0)
 
   // the shape of this kind of tree, a little narrower when there are fewer leaves to fill it
   const name = treeName(data)
   const st = styleFor(name.noun)
   const fill = clamp01(Math.log(Math.max(2, nLeaves)) / Math.log(900))
+  const fill0 = clamp01(Math.log(Math.max(2, nLeaves0)) / Math.log(900))
   st.rx *= 0.62 + 0.38 * fill
   st.ry *= 0.85 + 0.15 * fill
-  st.trunkR *= 0.5 + 0.5 * fill
+  // (the trunk still says how much grew: a small repo's is slim)
+  st.trunkR *= 0.6 + 0.4 * fill0
   const lean = (rand() - 0.5) * 0.05
 
   // limbs: the active weeks in a few unbroken stretches of the year, each stretch one limb
@@ -464,7 +482,7 @@ export function buildTree(data: YearData): TreeModel {
       const n = leafCount(u)
       const dayList: string[] = []
       for (let i = 0; i < unit; i++) { const d = addDays(w.start, i); const v = d <= last ? days[d] || 0 : 0; for (let r = 0; r < Math.ceil(Math.sqrt(v)); r++) dayList.push(d) }
-      const spread = clumpR * (1.1 + 1.6 * Math.sqrt(n / 70)) * (st.droop > 0.6 ? 0.8 : 1)
+      const spread = clumpR * (1.1 + 1.6 * Math.sqrt(Math.min(n, 90) / 70)) * (st.droop > 0.6 ? 0.8 : 1)
       for (let i = 0; i < n; i++) {
         // some of every week's leaves grow on the leader, wherever its tip was that week
         const zl = zOf(u.t0 + u.grow) + leadAt(u.t0 + u.grow) * (0.3 + 0.62 * rand())
