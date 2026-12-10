@@ -64,7 +64,10 @@ const pinA = new WeakMap<object, number>()
  * always have room, whatever the limits, and anything in their way steps out. Call with [] between
  * highlights. Takes effect from the next frame drawn.
  */
-export function pin(keys: object[]) { if (keys.length !== pins.size || keys.some((k) => !pins.has(k))) pinsMoved = true; pins = new Set(keys) }
+export function pin(keys: object[]) { if (keys.length !== pins.size || keys.some((k) => !pins.has(k))) pinsMoved = true; pins = new Set(keys); pinIx.clear(); keys.forEach((k, i) => pinIx.set(k, i)) }
+/** Where each pinned one is in the list (the story lists the moment it is leaving before the one a glide is going to). */
+const pinIx = new Map<object, number>()
+const ixOf = (key: object) => pinIx.get(key) ?? 0
 /** Is this one pinned now? */
 export const pinned = (key: object) => pins.has(key)
 /** 0..1, easing in over half a second once pinned and out again after: for a subject that grows while it is shown. */
@@ -73,6 +76,10 @@ export const pinNow = (key: object) => pinA.get(key) ?? 0
 export function keepOut(box: Box | null) { keep = box }
 /** Is this circle clear of the box keepOut set (if any)? */
 export const clearOfKeep = (x: number, y: number, r: number) => !keep || !inBox(x, y, r, keep)
+/** Is this circle clear of what the story is showing (as placed in the last frame settled)? */
+export const clearOfPins = (x: number, y: number, r: number) => { for (const k of pins) { const p = placed.get(k); if (p && (p.x - x) ** 2 + (p.y - y) ** 2 < (p.r + r) ** 2) return false } return true }
+/** Is the story showing something (or gliding to it)? */
+export const pinning = () => pins.size > 0
 /** Is there a box of words to keep clear just now? */
 export const keeping = () => !!keep
 const aloft = new Set<object>()
@@ -114,7 +121,7 @@ export function settle(spots: Spot[], time: number, still: boolean, frame?: Fram
   last = time
   if (pinsMoved) { pinAt = time; pinsMoved = false }
   out.clear(); placed.clear(); perched.length = 0
-  const rankOf = (s: Spot) => (pins.has(s.key) ? 99 : s.rank)
+  const rankOf = (s: Spot) => (pins.has(s.key) ? 99 + 0.001 * ixOf(s.key) : s.rank)
   const settled = (s: Spot) => ((alpha.get(s.key) ?? 0) > 0.5 ? 1 : 0)
   // (a bird gives way to what can't fly off and is already there; one that has just landed, or is
   // landing, has its place for a few seconds against what arrives after it: a nest or a hive turning
@@ -144,6 +151,11 @@ export function settle(spots: Spot[], time: number, still: boolean, frame?: Fram
     // flew a lap round the finished tree and came back)
     const stay = keepIn && !!wasIn.get(s.key) && (alpha.get(s.key) ?? 0) > 0.5
     let hide = !pinnedNow && !(stay && s.fly) && kept.some((o) => !(o.soft && s.soft) && clash(o, s, k * gap(o))), edge = false
+    // (two moments at once, early in a glide: the one being left steps out of the way of the one the glide is
+    // going to (a bird and a creature): a junco landed on the squirrel's head, and the robin of the stop before
+    // only left once the owl's words were up, across the trunk under the owl)
+    const yields = pinnedNow && pins.size > 1 && kept.some((o) => o.fly !== s.fly && pins.has(o.key) && ixOf(o.key) > ixOf(s.key) && clash(o, s, k * gap(o)))
+    if (yields) hide = true
     if (!hide && frame && !pinnedNow) {
       // half off the screen, or sunk under the timeline: out, until the camera brings it back
       // (the whole of it, tail and all: the golden fruit too, unless the story is showing it)
@@ -169,6 +181,8 @@ export function settle(spots: Spot[], time: number, still: boolean, frame?: Fram
     if (was !== undefined && !jump && !pinnedNow && !forPin && !(edge && was) && hide === was && time - (since.get(s.key) ?? -Infinity) < DWELL) hide = !was
     if (was === undefined || hide === was) { wasIn.set(s.key, !hide); since.set(s.key, time) }
     if (!hide) { if (s.rank >= 2.5) big++; else if (s.rank >= 2) small++; else if (!s.soft) keeps++ }
+    // (one stepping out for the next moment's bird is still where its ring is, as its words fade)
+    if (yields) placed.set(s.key, { x: s.x, y: s.y, r: s.r })
     if (hide) out.add(s.key); else { kept.push(s); placed.set(s.key, { x: s.x, y: s.y, r: s.r }); if (s.fly) perched.push({ x: s.x, y: s.y, r: s.r }) }
     let want = hide ? 0 : 1
     // (one coming into the picture waits while a bird is still where it is going: in, or on its way off; an
