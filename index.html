@@ -13,8 +13,10 @@
     <style>/* the first paint, before the app arrives: the home page's morning sky, not a navy frame */
       #root:empty { background: linear-gradient(#405c9b, #7281b6 22%, #a6a7cd 44%, #e4c7bc 66%, #a8a89f 78%, #8da094 94%); }
       /* (a reload of the share card or of a late moment: the night meadow it reopens on) */
-      .boot-night #root:empty { background: linear-gradient(#232757, #403c6f 22%, #685487 44%, #af767d 60%, #e49076 72%, #8a6064 78%, #606966 85%, #606e6f 94%); }</style>
-    <script>try { var s = history.state; if (s && (s.card || (typeof s.day === 'number' && s.day > 320))) document.documentElement.classList.add('boot-night') } catch (e) {}</script>
+      .boot-night #root:empty { background: linear-gradient(#232757, #403c6f 22%, #685487 44%, #af767d 60%, #e49076 72%, #8a6064 78%, #606966 85%, #606e6f 94%); }
+      /* (a reload of a moment: the meadow under the story's shade) */
+      .boot-dusk #root:empty { background: linear-gradient(#2a3a67, #474f77 22%, #656584 44%, #89787a 66%, #66666a 78%, #576163 94%); }</style>
+    <script>try { var s = history.state; if (s && (s.card || (typeof s.day === 'number' && s.day > 320))) document.documentElement.classList.add('boot-night'); else if (s && s.at !== undefined) document.documentElement.classList.add('boot-dusk') } catch (e) {}</script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

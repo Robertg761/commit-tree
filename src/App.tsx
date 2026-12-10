@@ -80,9 +80,9 @@ export default function App() {
   return (
     <div className={`app ph-${phase} ${linger !== null ? 'over' : ''} ${cardOut ? 'card-out' : ''} ${treeUp ? 'tree-up' : ''}`}>
       {phase === 'play' ? <Grow key={attempt} /> : linger !== null && <Grow key={linger} />}
-      {(phase !== 'play' || cardOut) && <Backdrop t={phase === 'reveal' || cardOut ? 358 : again ? veilT : 24} seed={phase !== 'reveal' && !cardOut && !again} busy={phase === 'loading'} dim={phase === 'reveal' || cardOut ? 0.5 : 0} />}
+      {(phase !== 'play' || cardOut) && <Backdrop t={phase === 'reveal' || cardOut ? 358 : again ? veilT : 24} seed={phase !== 'reveal' && !cardOut && !again} busy={phase === 'loading'} dim={phase === 'reveal' || cardOut ? 0.5 : again ? 0.42 : 0} />}
       {/* (loading happens on the start screen itself, so an error lands under the box without the page starting over) */}
-      {(phase === 'home' || phase === 'loading') && <div className={`overlay ph-home ${arrive ? 'arrive' : ''}`}><Home /></div>}
+      {(phase === 'home' || phase === 'loading') && <div className={`overlay ph-home ${arrive ? 'arrive' : ''} ${again ? 'reopening' : ''}`}><Home /></div>}
       {(phase === 'reveal' || cardOut || cardHome) && <div className={`overlay ph-reveal ${cardHome ? 'homeward' : ''}`}><Reveal /></div>}
     </div>
   )
