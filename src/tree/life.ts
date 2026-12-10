@@ -224,22 +224,25 @@ export function drawFruit(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
   const f = m.fruit
   if (!f || t < f.t) return
   const { px, py, r, k } = fruitHang(m, t, X, Y, cr)
-  const K = detailFor(g, cr), a = atlasOf(m, K), A = SP.tinted(a.c, a.key, tint)
-  const pulse = still ? 1 : 1 + 0.1 * Math.sin(time * 2.4), gr = r * 3.2 * pulse
-  if (through) { g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.34; g.drawImage(SP.glow(), px - gr * 1.25, py - gr * 1.25, gr * 2.5, gr * 2.5); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 0.6 }
-  else { g.globalAlpha = 0.8; g.drawImage(SP.glow(), px - gr, py - gr, gr * 2, gr * 2); g.globalAlpha = 1 }
-  // (its middle is where it hangs: the stalk rises from there to the wood)
-  g.drawImage(A, FX * K, 0, FW * K, FH * K, px - 40 * k, py - (4 + F0 * 1.55) * k, FW * k, FH * k)
-  g.globalAlpha = 1
+  // (half off the screen's edge, it waits out of the picture until the camera brings it in: room.ts)
+  const al = seen(f)
   if (!through) {
     // (tree space, for whoever asks where it is)
     const S = Y(0) - Y(1), y = (Y(0) - py) / S
     f.y = y; f.x = (px - X(0, y)) / S
   }
+  if (al < 0.01) return
+  const K = detailFor(g, cr), a = atlasOf(m, K), A = SP.tinted(a.c, a.key, tint)
+  const pulse = still ? 1 : 1 + 0.1 * Math.sin(time * 2.4), gr = r * 3.2 * pulse
+  if (through) { g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.34 * al; g.drawImage(SP.glow(), px - gr * 1.25, py - gr * 1.25, gr * 2.5, gr * 2.5); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 0.6 * al }
+  else { g.globalAlpha = 0.8 * al; g.drawImage(SP.glow(), px - gr, py - gr, gr * 2, gr * 2); g.globalAlpha = al }
+  // (its middle is where it hangs: the stalk rises from there to the wood)
+  g.drawImage(A, FX * K, 0, FW * K, FH * K, px - 40 * k, py - (4 + F0 * 1.55) * k, FW * k, FH * k)
+  g.globalAlpha = 1
   // a soft glint of light moving over its skin
   if (!still && through) {
     const gx = px + r * 0.35 * Math.cos(time * 0.9), gy = py - r * 0.4 - r * 0.12 * Math.sin(time * 0.7), gl = r * (0.5 + 0.12 * Math.sin(time * 3))
-    g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.5
+    g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.5 * al
     g.drawImage(SP.glow(), gx - gl, gy - gl, gl * 2, gl * 2)
     g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1
   }
@@ -297,7 +300,8 @@ function perchAt(b: { x: number; y: number }, cr: number) {
   return { x: b.x + (r.x - b.x) * w, y: b.y + (r.y - b.y) * w }
 }
 /** In view, clear of the edges and of the timeline at the foot (`foot` px), with room above for the bird. */
-const roomFor = (x: number, y: number, S: number, W: number, H: number, foot: number) => x > S * 1.1 && x < W - S * 1.1 && y > H * 0.12 + S && y < H - foot - S * 0.35
+const roomFor = (x: number, y: number, S: number, W: number, H: number, foot: number, loose = false) =>
+  loose ? x > S * 0.75 && x < W - S * 0.75 && y > H * 0.06 + S * 0.7 && y < H - foot - S * 0.05 : x > S * 1.1 && x < W - S * 1.1 && y > H * 0.12 + S && y < H - foot - S * 0.35
 function findRoost(m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, S: number, cr: number, W: number, H: number, foot: number, dir: number) {
   const L = m.leaves, goalX = W * (0.5 - 0.14 * dir), goalY = H * 0.42
   let best: { x: number; y: number } | null = null, bd = Infinity, tries = 0
@@ -324,6 +328,8 @@ function findRoost(m: TreeModel, t: number, X: (x: number, y: number) => number,
 
 /** Up close, birds with no wood near enough to stand on (they are not here today: never on a twig, a blossom or air). */
 const perchless = new Set<object>()
+/** Birds on their way off to find other wood: they keep going until they are gone, then come back to it. */
+const departing = new Set<object>()
 /** Up close a bird stands only on wood that can hold it: the nearest such, if any is near. */
 function birdSeat(tx: number, ty: number, S: number, cr: number) {
   return seatOn(tx, ty, S * 0.45) ?? (cr > 28 ? seatOn(tx, ty, S * 0.9) : null)
@@ -336,10 +342,12 @@ export function birdSpots(m: TreeModel, t: number, X: (x: number, y: number) => 
     if (t < b.t || gone[n] > 0.5 || leaving[n]) return
     let p = perchAt(b, cr), tx = X(p.x, p.y), ty = Y(p.y)
     let seat = birdSeat(tx, ty, S, cr)
-    if (close && Number.isFinite(W) && (!seat || !roomFor(seat.x, seat.y, S, W, H, foot))) {
+    // (one already perched there is given a little more room before it decides to go: no musical chairs)
+    const here = n < landed.length && landed[n] > 0.002
+    if (close && Number.isFinite(W) && (!seat || !roomFor(seat.x, seat.y, S, W, H, foot, here))) {
       // its wood is behind the camera now, or too near an edge: once it has flown off, it comes back
       // to wood in view (up close it is never on a twig, a blossom or air)
-      const here = n < landed.length && landed[n] > 0.002
+      if (here) departing.add(b)
       const r = here ? null : findRoost(m, t, X, Y, S, cr, W, H, foot, b.flip ? -1 : 1)
       if (!r) { perchless.add(b); return }
       roost.set(b, r)
@@ -367,11 +375,11 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
   let a: Atlas | null = null, A: SP.Sprite | null = null
   m.birds.forEach((b, n) => {
     // here, unless the rule has sent it on or it would land on top of something (room.ts)
-    const want = t >= b.t && gone[n] <= 0.5 && seen(b) > 0.5 && !perchless.has(b) ? 1 : 0
+    const want = t >= b.t && gone[n] <= 0.5 && seen(b) > 0.5 && !perchless.has(b) && !departing.has(b) ? 1 : 0
     if (landed[n] < 0 || dt === Infinity) landed[n] = want
     else if (want > landed[n]) { landed[n] = Math.min(1, landed[n] + dt / FLIGHT); leaving[n] = 0 }
     else if (want < landed[n]) { landed[n] = Math.max(0, landed[n] - dt / FLIGHT); leaving[n] = 1 }
-    if (landed[n] <= 0.002) { leaving[n] = 0; return }
+    if (landed[n] <= 0.002) { leaving[n] = 0; departing.delete(b); return }
     const fly = landed[n], dir = b.flip ? -1 : 1
     // drawn mirrored when the sun is on the left: the picture facing the other way, so the bird still faces its own
     const mir = sunLeft ? -1 : 1, face = dir * mir

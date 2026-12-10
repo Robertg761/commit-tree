@@ -461,7 +461,8 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     for (let i = 1; i < cnt - (b.kind !== 4 ? 2 : 0); i++) seg = Math.max(seg, DL[i - 1] - DL[i])
     let maxR = 0
     for (let i = 0; i < cnt; i++) if (PR[i] > maxR) maxR = PR[i]
-    const sub = Math.max(1, Math.min(maxR < 2 ? 2 : 6, Math.ceil(seg / 15)))
+    // (a thin twig gets its curve too: drawn in two straight pieces it bends like wire)
+    const sub = Math.max(1, Math.min(maxR < 2 ? 4 : 6, Math.ceil(seg / 12)))
     cnt = refine(cnt, sub)
     if (b.kind === 0) {
       trunkTopX = PX[cnt - 1]; trunkTopY = PY[cnt - 1]
@@ -691,13 +692,14 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     if (leafy > 0) {
       // (in autumn it stays cool: dusk blue behind the turning leaves, so they and the wood stand out from it)
       let c = mixc([26, 80, 72], [52, 64, 92], fallK)
-      c = mixc(mixc(c, air, 0.22), [30, 28, 58], dim * 0.8)
-      const cx = (v.x0 + W / 2) / 2, cy = H * 0.42, rad = Math.hypot(W, H) * 0.62, a = 0.6 * leafy * nearA * (1 - 0.4 * fallOf(m, st))
+      // (lighter than the wood in front of it, and of the sky's own light: depth, not smoke)
+      c = mixc(mixc(c, air, 0.4), [30, 28, 58], dim * 0.8)
+      const cx = (v.x0 + W / 2) / 2, cy = H * 0.42, rad = Math.hypot(W, H) * 0.62, a = 0.46 * leafy * nearA * (1 - 0.4 * fallOf(m, st))
       const gr = dg.createRadialGradient(cx, cy, rad * 0.12, cx, cy, rad)
       gr.addColorStop(0, rgb(c, a)); gr.addColorStop(0.5, rgb(c, a * 0.82)); gr.addColorStop(1, rgb(c, 0))
       dg.fillStyle = gr; dg.fillRect(0, 0, W, H)
       // and on the sun's side the light finds a way in: a pale glade high up
-      const sx = W * (0.5 + 0.36 * (sunR * 2 - 1)), sy = H * 0.12, sr = Math.max(W, H) * 0.52, la = 0.34 * leafy * nearA * sunAmt
+      const sx = W * (0.5 + 0.36 * (sunR * 2 - 1)), sy = H * 0.12, sr = Math.max(W, H) * 0.58, la = 0.44 * leafy * nearA * sunAmt
       const lg = dg.createRadialGradient(sx, sy, 0, sx, sy, sr)
       lg.addColorStop(0, `rgba(250,246,222,${la})`); lg.addColorStop(0.4, `rgba(244,244,222,${la * 0.5})`); lg.addColorStop(1, 'rgba(244,244,222,0)')
       dg.fillStyle = lg; dg.fillRect(0, 0, W, H)
@@ -739,7 +741,8 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   // up close only the newest few blossoms are in bloom and the newest birds here (life.ts): the rest
   // have set, or flown on. Pulled back they are all there.
   const fewK = nearSet ? smooth((nearA - 0.3) / 0.4) : 0, wideView = W > 700
-  setBlooms(m, t, nearSet ? (wideView ? 3 : 2) : 0, fewK, time, still)
+  // (fewer as the leaves fall: one white cluster on bare November twigs is a find, five are the focus)
+  setBlooms(m, t, nearSet ? (fallOf(m, st) > 0.45 ? 1 : wideView ? 3 : 2) : 0, fewK, time, still)
   // the twigs that hang behind the trunk and the limbs in front
   twigs(3)
   if (bloomAt) drawFlowers(g, m, t, X, Y, cr, still, tint, W, H, (k) => bloomAt[k] === 0)
@@ -763,7 +766,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   prepCritters(m, t, fewK)
   birdsHere(m, t, nearSet ? 1 : 0, fewK)
   const spots: Spot[] = []
-  critterSpots(m, t, X, Y, cr, air.cold, spots)
+  critterSpots(m, t, X, Y, cr, air.cold, spots, air.bare)
   const foot = wideView ? 104 : 92
   birdSpots(m, t, X, Y, cr, spots, W, H, foot)
   fruitSpot(m, t, X, Y, cr, spots)
@@ -1057,7 +1060,7 @@ function drawLeaves(g: CanvasRenderingContext2D, m: TreeModel, t: number, st: nu
   for (const l of m.order) {
     if (l.t > to || l.t <= from) continue
     // (as many as up close: the ending shows the tree the climb just left, not a fuller one)
-    if (fallen(shedOf(fall, t, l), l.h1 * 31 + l.h2 * 17, 0.8)) continue
+    if (fallen(shedOf(fall, t, l), l.h1 * 31 + l.h2 * 17, 0.93)) continue
     const shade = l.sl + (l.sr - l.sl) * sunR
     const row = Math.min(SP.SHADES - 1, Math.floor(shade * SP.SHADES))
     if ((l.d < -0.3 ? 0 : row <= 1 ? 1 : 2) !== layer) continue

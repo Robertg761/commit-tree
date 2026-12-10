@@ -367,19 +367,21 @@ export function prepCritters(m: TreeModel, t: number, few: number) {
 }
 
 /** Where each critter that is out today is on screen, for room.ts: `cr` as for drawCritters. */
-export function critterSpots(m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, cold: number, spots: Spot[]) {
+export function critterSpots(m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, cold: number, spots: Spot[], bare = 0) {
   const u = cr / 120
+  // (a butterfly hangs as a chrysalis in the cold, or once the leaves are falling: drawCritters)
+  const tucked = cold > 0.44 || bare > 0.35
   for (const c of m.critters) {
     if (t < c.t || away.has(c) || c.kind === 'sign') continue
     if (c.kind === 'icicle' && cold < 0.03) continue
     const [tx, ty] = critterAt(m, c, t)
     let x = X(tx, ty), y = Y(ty)
     // (where it will be drawn: on the bark, as drawCritters seats it)
-    const on = c.limb < 0 || c.kind === 'ladybug' ? null : seatOn(x, y, 8 * u, HANGS.has(c.kind) || (c.kind === 'butterfly' && cold > 0.3))
+    const on = c.limb < 0 || c.kind === 'ladybug' ? null : seatOn(x, y, 8 * u, HANGS.has(c.kind) || (c.kind === 'butterfly' && (cold > 0.3 || tucked)))
     if (on && c.kind !== 'butterfly') { x = on.x; y = on.y }
     // [how far up its middle is from where it touches the wood, its radius], in picture units
     const [up, r, rank] = c.kind === 'owl' ? [64, 54, 3] : c.kind === 'squirrel' ? (c.limb < 0 ? [10, 36, 3] : [56, 54, 3]) : c.kind === 'nest' ? [22, 58, 3]
-      : c.kind === 'hive' ? [-58, 46, 3] : c.kind === 'butterfly' ? [cr * 0.35 / u, 34, 2] : c.kind === 'ladybug' ? [4, 14, 2]
+      : c.kind === 'hive' ? [-58, 46, 3] : c.kind === 'butterfly' ? (tucked ? [-26, 22, 2] : [cr * 0.35 / u, 34, 2]) : c.kind === 'ladybug' ? [4, 24, 2]
       : c.kind === 'swing' ? [-70, 46, 2.5] : c.kind === 'mushroom' ? [30, 30, 1] : c.kind === 'icicle' ? [-40, 34, 1] : c.kind === 'web' ? [-50, 50, 1] : [0, 30, 1]
     const sp: Spot = { key: c, x, y: y - up * u, r: r * u, rank, t: c.t }
     // (the swing is long: its ropes and its seat below)
@@ -425,7 +427,9 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
   for (const c of m.critters) {
     // (the sign at the tree's foot is for the whole tree, seen whole: up close it is only ever half in the picture)
     // (the name sign at the foot is for a nearer look: pulled right back, or on the card, it is a smudge)
+    // (and the keepsakes of quiet stretches too: pulled back, a toadstool or an icicle is a speck)
     if (t < c.t || away.has(c) || (c.kind === 'sign' && (nearPose || cr < 30))) continue
+    if (cr < 30 && (c.kind === 'mushroom' || c.kind === 'icicle' || c.kind === 'web') && !pinned(c)) continue
     // (keepsakes of quiet stretches sit on a branch, in front of the leaves; only one on a bare trunk goes with the trunk.
     // The squirrel is in the trunk's knothole, or later in the year up on a limb)
     const onTrunk = (c.kind === 'squirrel' && c.limb < 0) || c.kind === 'sign' || ((c.kind === 'mushroom' || c.kind === 'icicle' || c.kind === 'web') && c.limb < 0)
@@ -438,7 +442,7 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
     let x = X(tx, ty), y = Y(ty)
     // On a limb thick enough to be painted, it sits on the bark's upper side (or hangs from its
     // underside), not on the limb's centre line; `on` is null on a thin twig or against the trunk.
-    const on = c.limb < 0 || c.kind === 'sign' || c.kind === 'ladybug' ? null : seatOn(x, y, 8 * u, HANGS.has(c.kind) || (c.kind === 'butterfly' && air.cold > 0.3))
+    const on = c.limb < 0 || c.kind === 'sign' || c.kind === 'ladybug' ? null : seatOn(x, y, 8 * u, HANGS.has(c.kind) || (c.kind === 'butterfly' && (air.cold > 0.3 || (air.bare ?? 0) > 0.35)))
     if (on && c.kind !== 'butterfly') { x = on.x; y = on.y }
     // (on thin wood, the way the model's branch runs there)
     const slope = nearPose && c.near ? c.near.slope : c.slope

@@ -68,7 +68,7 @@ function trackOf(m: TreeModel): Track {
     else { const y = m.trunkAt(t); fx[d] = trunkX(y); fy[d] = y + m.leadAt(t) * 0.5; top[d] = m.tipAt(t) }
     // (while it is a sapling, its leading tip is the newest growth there is: it stays in frame, so the
     // climb starts at once rather than watching a pole leave the top of the screen)
-    if (t - m.start < span * 0.1) top[d] = Math.max(top[d], m.tipAt(t))
+    if (t - m.start < span * 0.3) top[d] = Math.max(top[d], m.tipAt(t))
   }
   // The wood is the picture: the camera looks between the newest leaves and the place where the
   // limb they grow on leaves the trunk, so the thick of the trunk is in frame below the new growth.
@@ -134,6 +134,9 @@ function pathOf(m: TreeModel, W: number, H: number, wide: boolean): Path {
     let g = Math.max(H * ground, H * FRONT + front)
     // keep the highest new leaves in frame too, as long as the eye stays well on screen
     g = Math.max(g, Math.min(H * HEAD + top, H * FRONT_LOW + front))
+    // and it never stands still for long: a slow climb of its own, day by day, for as long as the
+    // newest growth is well in frame (a climb that parks for weeks shows the same picture for weeks)
+    if (d) g = Math.max(g, Math.min(gy[d - 1] + H * 0.0035, H * FRONT_LOW + front))
     gy[d] = d && g < gy[d - 1] ? gy[d - 1] : g
     // tight on the trunk, swaying toward the growth, the trunk never far from the middle
     const off = Math.max(-0.3 * Wv, Math.min(0.3 * Wv, lean * (k.fx[d] - k.tx[d]) * G * z))

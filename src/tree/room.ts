@@ -88,7 +88,7 @@ export function settle(spots: Spot[], time: number, still: boolean, frame?: Fram
     let hide = !pinnedNow && kept.some((o) => !(o.soft && s.soft) && clash(o, s, k))
     if (!hide && frame && !pinnedNow) {
       // half off the screen, or sunk under the timeline: out, until the camera brings it back
-      // (the whole of it, tail and all)
+      // (the whole of it, tail and all: the golden fruit too, unless the story is showing it)
       const m = k < 1 ? 1 : 0.85, off = (x: number, y: number, r: number) => x - r * m < frame.side || x + r * m > frame.W - frame.side || y + r * m > frame.H - frame.foot
       hide = off(s.x, s.y, s.r) || (!!s.r2 && off(s.x2!, s.y2!, s.r2))
       // and clear of the words the story is showing
