@@ -4,7 +4,11 @@
 // always the weather of the season: snow in winter, rain in spring, a dry spell in summer, fog in
 // autumn. The falling and drifting things are placed on the screen, not on the ground, so they
 // are still there when the camera has climbed far up the tree.
+import { LEAF, flakeBit, leafBit } from './bits'
 import { CLEAR, seasonMix, type Weather } from './weather'
+
+// the leaves the autumn wind carries past: rust, gold, wine, ochre
+const FALLEN = ['hsl(20, 68%, 50%)', 'hsl(38, 76%, 55%)', 'hsl(10, 62%, 44%)', 'hsl(48, 70%, 52%)']
 
 type RGB = [number, number, number]
 const hex = (c: string): RGB => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) as RGB
@@ -274,7 +278,7 @@ export function drawFront(g: CanvasRenderingContext2D, o: SceneOpts) {
   // (nearer things more), so climbing the tree feels like moving through the air, not past a sticker.
   const panX = o.cx, panY = o.gy
   // close on the tree, a snowflake the size of a pixel would read as dust: size things with the leaves
-  const nz = Math.min(1.7, Math.max(0.8, Math.sqrt((o.leaf ?? 34) / 34)))
+  const nz = Math.min(2, Math.max(0.8, Math.sqrt((o.leaf ?? 34) / 34)))
   const wrap = (v: number, n: number) => ((v % n) + n) % n
 
   // pollen on the air in spring and summer, when the weather is clear
@@ -293,14 +297,15 @@ export function drawFront(g: CanvasRenderingContext2D, o: SceneOpts) {
   const fall = clamp01((t - 255) / 20) * clamp01((350 - t) / 20) * (1 + wx.fog * 0.7) * (1 - wx.snow)
   for (let i = 0; i < Math.round(14 * fall); i++) {
     // every fourth one is close to the camera: as big as a leaf on the tree, and faster
-    const near = i % 4 === 3, z = (near ? 2.6 : 1) * nz, par = near ? 0.9 : 0.4
+    const near = i % 4 === 3, z = (near ? 2.8 : 1.15) * nz, par = near ? 0.9 : 0.4
     const sp = (40 + hash(i + 600) * 50) * (near ? 1.5 : 1)
     const x = wrap(hash(i + 601) * (W + 200) + time * sp + panX * par, W + 200) - 100
     const y = wrap(hash(i + 602) * H * 0.8 + time * (25 + hash(i + 603) * 25) * (near ? 1.5 : 1) + panY * par, H * 0.95)
     const a = time * (1.5 + hash(i + 604) * 2) + i
-    g.save(); g.translate(x, y + Math.sin(time * 2 + i) * 20); g.rotate(a); g.scale(z, z * (Math.abs(Math.sin(a * 0.7)) + 0.2))
-    g.fillStyle = ['#d9642b', '#e8a43a', '#b8452a', '#c98a2e'][i % 4]
-    g.beginPath(); g.moveTo(-6, 0); g.quadraticCurveTo(0, -5, 6, 0); g.quadraticCurveTo(0, 5, -6, 0); g.fill()
+    // a painted leaf, tumbling: it turns its face to us and away
+    const turn = Math.sin(a * 0.7), lw = 12 * (LEAF.w / LEAF.len), lh = lw * (LEAF.h / LEAF.w)
+    g.save(); g.translate(x, y + Math.sin(time * 2 + i) * 20); g.rotate(a); g.scale(z, z * (turn < 0 ? -1 : 1) * (Math.abs(turn) * 0.8 + 0.2))
+    g.drawImage(leafBit(FALLEN[i % 4]), -lw / 2, -lh / 2, lw, lh)
     g.restore()
   }
   // snow: a quiet stretch in winter
@@ -318,16 +323,15 @@ export function drawFront(g: CanvasRenderingContext2D, o: SceneOpts) {
       }
       g.fill()
     }
-    // a few big soft flakes close to the camera
-    g.fillStyle = `rgba(255,255,255,${wx.snow * 0.5})`
-    g.beginPath()
+    // a few big soft flakes close to the camera, out of focus
+    g.globalAlpha = Math.min(1, wx.snow * 0.8)
     for (let i = 0; i < 12; i++) {
       const x = wrap(hash(i + 741) * W + Math.sin(time * 0.6 + i * 2.3) * 40 + time * 22 + panX * 0.9, W)
-      const y = wrap(hash(i + 742) * H + time * (86 + hash(i + 743) * 30) + panY * 0.9, H + 20) - 10
-      const r = (4 + hash(i + 744) * 3.5) * nz
-      g.moveTo(x + r, y); g.arc(x, y, r, 0, Math.PI * 2)
+      const y = wrap(hash(i + 742) * H + time * (86 + hash(i + 743) * 30) + panY * 0.9, H + 40) - 20
+      const r = (4 + hash(i + 744) * 3.5) * nz * 1.5
+      g.drawImage(flakeBit(), x - r, y - r, r * 2, r * 2)
     }
-    g.fill()
+    g.globalAlpha = 1
   }
   // rain: a quiet stretch in spring. Sheets of slanted streaks, the nearer ones longer and brighter.
   if (wx.rain > 0.01) {
