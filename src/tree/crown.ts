@@ -33,6 +33,8 @@ function hslRgb(h: number, s: number, l: number): [number, number, number] {
   const f = (n: number) => 255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)))
   return [f(0), f(8), f(4)]
 }
+/** How warm (gold to red) a colour is, 0..1: those deepen toward amber in shade, greens don't. */
+const amberOf = (r: number, g: number, b: number) => (r > g && r > 1 ? Math.max(0, Math.min(1, (r - b) / r * 1.2 - 0.1)) : 0)
 /** A family's colour as its clumps read from a distance: their middle shade, the leaves and the shade between them. */
 const FAM_RGB = HSL.map(([h, s, l]) => hslRgb(h, s * 0.95, l * 0.86))
 const SHADE: [number, number, number] = [46, 28, 76], RIM: [number, number, number] = [255, 233, 178]
@@ -224,7 +226,9 @@ function build(key: string, look: CrownLook, old?: Crown): Crown {
       if (v < 0.5) {
         // (the leaves' own colour deepened and cooled toward violet: a glaze of flat violet over gold is mud)
         const dn = DN[q], f = dn > 1e-3 ? Math.min(1, dn * 4) / dn : 0
-        gp[o] = mix(SHADE[0], mix(RR[q] * f * 0.42, SHADE[0], 0.42), Math.min(1, dn * 4)); gp[o + 1] = mix(SHADE[1], mix(GG[q] * f * 0.42, SHADE[1], 0.42), Math.min(1, dn * 4)); gp[o + 2] = mix(SHADE[2], mix(BB[q] * f * 0.42, SHADE[2], 0.42), Math.min(1, dn * 4))
+        // (warm leaves deepen toward amber: gold darkened evenly is olive)
+        const w = amberOf(RR[q], GG[q], BB[q])
+        gp[o] = mix(SHADE[0], mix(RR[q] * f * 0.42 * (1 + 0.1 * w), SHADE[0], 0.42), Math.min(1, dn * 4)); gp[o + 1] = mix(SHADE[1], mix(GG[q] * f * 0.42 * (1 - 0.24 * w), SHADE[1], 0.42), Math.min(1, dn * 4)); gp[o + 2] = mix(SHADE[2], mix(BB[q] * f * 0.42, SHADE[2], 0.42), Math.min(1, dn * 4))
         gp[o + 3] = 255 * GLAZE_SHADE * Math.min(1, (0.5 - v) * 2.2) * (0.6 + 0.4 * sun)
       } else {
         const edge = 1 - sm(0.3, 0.8, depth)
@@ -238,8 +242,9 @@ function build(key: string, look: CrownLook, old?: Crown): Crown {
       const d = Math.max(1e-4, DN[q])
       const br = RR[q] / d, bg = GG[q] / d, bb = BB[q] / d
       const k = Math.max(0, Math.min(1, v * 1.6 - 0.2 + (hash2(i >> 1, j >> 1) - 0.5) * 0.16))
-      let r = mix(mix(br * 0.4, SHADE[0], 0.5), mix(br * 0.7, SHADE[0], 0.14), k)
-      let g = mix(mix(bg * 0.4, SHADE[1], 0.5), mix(bg * 0.7, SHADE[1], 0.14), k)
+      const w = amberOf(br, bg, bb), wr = 1 + 0.1 * w * (1 - k), wg = 1 - 0.24 * w * (1 - k * 0.6)
+      let r = mix(mix(br * 0.4 * wr, SHADE[0], 0.5), mix(br * 0.7 * wr, SHADE[0], 0.14), k)
+      let g = mix(mix(bg * 0.4 * wg, SHADE[1], 0.5), mix(bg * 0.7 * wg, SHADE[1], 0.14), k)
       let b = mix(mix(bb * 0.4, SHADE[2], 0.5), mix(bb * 0.7, SHADE[2], 0.14), k)
       if (snow > 0) { r = mix(r, 232, 0.4 * snow); g = mix(g, 239, 0.4 * snow); b = mix(b, 250, 0.4 * snow) }
       if (dim > 0) { r = mix(r, 36, dim); g = mix(g, 28, dim); b = mix(b, 58, dim) }

@@ -137,18 +137,19 @@ function styleFor(noun: string): Style {
 // What makes each kind of tree look like itself when it's finished, over its shape (styleFor): the
 // colours it turns in autumn, its bark, and how its crown sits. Every repo's tree is a whole tree,
 // so these (and its own limbs) are what tell one from another at a glance.
-const LOOKS: Record<string, Pick<Style, 'turns' | 'bark' | 'leaf'> & { rx?: number; ry?: number; cy?: number; zA?: number }> = {
+const LOOKS: Record<string, Pick<Style, 'turns' | 'bark' | 'leaf'> & { alt?: number[][]; rx?: number; ry?: number; cy?: number; zA?: number }> = {
   // crimson and scarlet over reddish bark with a sheen, a broad rounded crown
-  Cherry: { leaf: 'oval', turns: [FAM.orange, FAM.red, FAM.crimson], bark: { body: [104, 62, 56], light: [184, 132, 116], shadow: [46, 26, 30] } },
+  Cherry: { leaf: 'oval', turns: [FAM.orange, FAM.red, FAM.crimson], alt: [[FAM.gold, FAM.orange, FAM.red], [FAM.red, FAM.crimson, FAM.crimson]], bark: { body: [104, 62, 56], light: [184, 132, 116], shadow: [46, 26, 30] } },
   // butter yellow on white bark marked with black; slender, a narrow upright crown
-  Birch: { leaf: 'small', turns: [FAM.gold, FAM.butter, FAM.butter], bark: { body: [206, 200, 190], light: [250, 246, 236], shadow: [112, 106, 118], marks: 'birch' }, rx: 0.84, ry: 1.1, cy: 0.03, zA: 0.04 },
+  Birch: { leaf: 'small', turns: [FAM.gold, FAM.butter, FAM.butter], alt: [[FAM.butter, FAM.gold, FAM.gold], [FAM.orange, FAM.gold, FAM.butter]], bark: { body: [206, 200, 190], light: [250, 246, 236], shadow: [112, 106, 118], marks: 'birch' }, rx: 0.84, ry: 1.1, cy: 0.03, zA: 0.04 },
   // clear gold, light and wide, on dark furrowed bark
-  'Honey Locust': { leaf: 'fine', turns: [FAM.butter, FAM.gold, FAM.gold], bark: { body: [86, 74, 70], light: [158, 142, 128], shadow: [36, 30, 32] }, rx: 1.08, ry: 0.9 },
+  'Honey Locust': { leaf: 'fine', turns: [FAM.butter, FAM.gold, FAM.gold], alt: [[FAM.gold, FAM.orange, FAM.gold], [FAM.butter, FAM.butter, FAM.gold]], bark: { body: [86, 74, 70], light: [158, 142, 128], shadow: [36, 30, 32] }, rx: 1.08, ry: 0.9 },
   // russet and bronze, a massive spreading crown on grey bark
-  'Thunder Oak': { turns: [FAM.orange, FAM.russet, FAM.russet], bark: { body: [100, 92, 84], light: [172, 160, 142], shadow: [42, 36, 36] }, rx: 1.06, cy: -0.02 },
-  Oak: { turns: [FAM.gold, FAM.orange, FAM.russet] },
+  'Thunder Oak': { turns: [FAM.orange, FAM.russet, FAM.russet], alt: [[FAM.gold, FAM.orange, FAM.russet], [FAM.orange, FAM.red, FAM.russet]], bark: { body: [100, 92, 84], light: [172, 160, 142], shadow: [42, 36, 36] }, rx: 1.06, cy: -0.02 },
+  Oak: { turns: [FAM.gold, FAM.orange, FAM.russet], alt: [[FAM.orange, FAM.red, FAM.russet], [FAM.gold, FAM.gold, FAM.orange]] },
+  Sapling: { turns: [FAM.gold, FAM.orange, FAM.red], alt: [[FAM.gold, FAM.gold, FAM.orange], [FAM.orange, FAM.red, FAM.crimson]] },
   // lemon to gold, falling in curtains; furrowed grey-brown bark
-  Willow: { turns: [FAM.butter, FAM.gold, FAM.gold], bark: { body: [104, 90, 76], light: [176, 160, 136], shadow: [44, 36, 38] } },
+  Willow: { turns: [FAM.butter, FAM.gold, FAM.gold], alt: [[FAM.gold, FAM.butter, FAM.gold]], bark: { body: [104, 90, 76], light: [176, 160, 136], shadow: [44, 36, 38] } },
 }
 
 /** Sample a cubic Bezier into n points. */
@@ -270,7 +271,12 @@ export function buildTree(data: YearData): TreeModel {
   {
     const look = LOOKS[name.noun]
     if (look) {
-      if (look.turns) st.turns = look.turns
+      // (two repos that grow the same kind of tree still aren't twins: each turns its own mix of
+      // the kind's colours, and its crown is a little wider or taller)
+      const vr = rng((data.repo?.fullName ?? data.owner) + '#look')
+      const pick = Math.floor(vr() * (1 + (look.alt?.length ?? 0)))
+      if (look.turns) st.turns = pick ? look.alt![pick - 1] : look.turns
+      if (st.kind !== 'evergreen') { st.rx *= 0.93 + 0.14 * vr(); st.ry *= 0.94 + 0.12 * vr() }
       if (look.bark) st.bark = look.bark
       if (look.leaf) st.leaf = look.leaf
       st.rx *= look.rx ?? 1; st.ry *= look.ry ?? 1; st.cy += look.cy ?? 0; st.zA += look.zA ?? 0
