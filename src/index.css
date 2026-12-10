@@ -131,7 +131,7 @@ canvas.tree { touch-action: pan-y; cursor: crosshair; }
 .stage[data-open="0"] .hl.ov { visibility: hidden; }
 .hl-kick { display: flex; align-items: center; gap: .7rem; min-height: 44px; text-wrap: balance; font: 750 .8rem/1.2 var(--sans); letter-spacing: .17em; text-transform: uppercase; color: var(--pale); text-shadow: 0 1px 3px rgba(12, 10, 30, .6), 0 1px 12px rgba(12, 10, 30, .8); }
 .hl-kick img { width: 44px; height: 44px; margin-left: -4px; filter: drop-shadow(0 3px 8px rgba(12, 10, 30, .45)); }
-.hl-hero { font-family: var(--serif); font-weight: 800; font-variation-settings: "SOFT" 100, "WONK" 1; font-variant-numeric: lining-nums; font-size: clamp(5.4rem, 12.4vw, 11.4rem); line-height: .86; letter-spacing: -.04em; margin: .1em 0 0 -.045em; color: var(--cream); text-shadow: 0 4px 26px rgba(12, 10, 30, .5); white-space: nowrap; }
+.hl-hero { padding-bottom: .07em; font-family: var(--serif); font-weight: 800; font-variation-settings: "SOFT" 100, "WONK" 1; font-variant-numeric: lining-nums; font-size: clamp(5.4rem, 12.4vw, 11.4rem); line-height: .86; letter-spacing: -.04em; margin: .1em 0 0 -.045em; color: var(--cream); text-shadow: 0 4px 26px rgba(12, 10, 30, .5); white-space: nowrap; }
 .hl-hero small { font-size: .4em; letter-spacing: -.01em; margin-left: .14em; font-weight: 750; }
 .hl-hero small.pct { font-size: .46em; margin-left: -.02em; }
 .hl-hero small.pct.after7 { margin-left: -.14em; }
@@ -334,15 +334,23 @@ canvas.tree { touch-action: pan-y; cursor: crosshair; }
 .cardwrap.ready::after { animation: sheen 1.6s ease-in-out .9s; }
 @keyframes sheen { to { transform: translateX(120%); } }
 .reveal { perspective: 1200px; }
-.card { display: block; width: min(92vw, 66vh, 1080px); height: auto; aspect-ratio: 1080 / 1350; }
+.card { display: block; width: min(92vw, 66vh, 1080px); width: min(92vw, calc((100dvh - 160px) / 1.25), 1080px); height: auto; aspect-ratio: 1080 / 1350; }
+.reveal { max-height: 100dvh; }
+/* (a phone: room above the card for the way back, the card sized to what is left with both rows of buttons) */
+@media (max-width: 560px) {
+  .overlay.ph-reveal { justify-content: flex-start; }
+  .reveal { padding-top: calc(66px + env(safe-area-inset-top)); padding-bottom: 12px; gap: .7rem; }
+  .card { width: min(92vw, calc((100dvh - 250px - env(safe-area-inset-top)) / 1.25)); }
+}
 .actions { position: relative; z-index: 1; animation: rise .7s ease-out 1.2s backwards; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .6rem; width: min(92vw, 720px); }
 .actions .lead, .actions .more { display: flex; gap: .6rem; justify-content: center; }
 .actions .button.primary { padding: 0 1.5em; min-height: 48px; }
-.actions .button.primary svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.actions .button svg, .actions .pill svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .actions .button.primary.wait { opacity: .55; pointer-events: none; }
 .actions .pill.dark { min-height: 48px; padding: 0 1.15em; color: #fff4e4; background: rgba(18, 14, 40, .62); border: 1px solid rgba(255, 255, 255, .22); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); font-weight: 650; text-shadow: none; }
 /* the share screen: the scene behind the card steps back */
-.overlay.ph-reveal { background: rgba(12, 10, 32, .5); }
+.overlay.ph-reveal { background: rgba(12, 10, 32, .5); animation: dim-in .6s ease backwards; }
+@keyframes dim-in { from { background: rgba(12, 10, 32, 0); } }
 .cardwrap.ready::after { opacity: .3; }
 @media (max-width: 560px) {
   .actions .lead { width: 100%; } .actions .lead > * { flex: 1; justify-content: center; }
@@ -375,10 +383,11 @@ canvas.tree { touch-action: pan-y; cursor: crosshair; }
 .hl.fin.quick .hl-cta { animation-delay: 1.05s; }
 .hl-fade.fv.quick { animation-delay: 0s; animation-duration: .8s; }
 /* the opening comes up in order, and drifts up as it goes */
-.hl.open { translate: 0 calc((1 - var(--ov)) * -12px); }
-.hl.open.top > *, .hl.open .only-wide > * { animation: rise .8s cubic-bezier(.2, .8, .2, 1) backwards; }
-.hl.open.top > :nth-child(1) { animation-delay: .85s; } .hl.open.top > :nth-child(2) { animation-delay: .97s; } .hl.open.top > :nth-child(3) { animation-delay: 1.09s; }
-.hl.open .only-wide > :nth-child(1) { animation-delay: 1.3s; } .hl.open .only-wide > :nth-child(2) { animation-delay: 1.45s; } .hl.open .only-wide > :nth-child(3) { animation-delay: 1.55s; }
+.hl.open { translate: 0 calc(var(--ovd, 0) * -12px); }
+/* (the rise starts once the block is showing, so it is seen; the drift is only on the way out) */
+.stage[data-open="1"] .hl.open.top > *, .stage[data-open="1"] .hl.open .only-wide > * { animation: rise .8s cubic-bezier(.2, .8, .2, 1) backwards; }
+.hl.open.top > :nth-child(1) { animation-delay: .05s; } .hl.open.top > :nth-child(2) { animation-delay: .17s; } .hl.open.top > :nth-child(3) { animation-delay: .29s; }
+.hl.open .only-wide > :nth-child(1) { animation-delay: .5s; } .hl.open .only-wide > :nth-child(2) { animation-delay: .62s; } .hl.open .only-wide > :nth-child(3) { animation-delay: .72s; }
 .stage { --ov2: 0; }
 .hl.open.bot, .hl-fade.ov.only-narrow { opacity: var(--ov2); }
 .hl-how { margin: .75rem 0 0; font: 550 .86rem/1.35 var(--sans); color: rgba(255, 246, 230, .88); text-shadow: 0 1px 8px rgba(12, 10, 30, .6); }
@@ -397,4 +406,9 @@ button:active, .button:active, .pill:active { transform: scale(.97); }
 .back svg { width: 18px; height: 18px; }
 /* the home page: a box that isn't a repo yet */
 .paste button.idle { opacity: .72; }
-.fine.hint { margin-top: .4rem; }
+.fine.hint { margin-top: .4rem; animation: none; }
+
+/* leaving for the share screen: the words, the bars and the film over the picture go first; the tree stays */
+.grow.leaving .hl, .grow.leaving .hl-fade, .grow.leaving .progress, .grow.leaving .topbar, .grow.leaving .fin-moon, .grow.leaving .post { opacity: 0 !important; transition: opacity .22s ease; animation: none; }
+/* the hint to keep going, on a phone while one of the first moments is up: at the top, clear of the words */
+.stage[data-nudge="2"] .nudge { opacity: 1; top: calc(64px + env(safe-area-inset-top)); bottom: auto; transform: translate(-50%, 0); }

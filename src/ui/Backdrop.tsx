@@ -5,13 +5,17 @@ import { Governor, clear, fitCanvas } from '../tree/stage'
 /** The last frame the meadow showed, so the tree screen can dissolve in from it rather than from a flat colour. */
 export const lastMeadow: { c: HTMLCanvasElement | null; at: number; seed: { x: number; y: number } | null } = { c: null, at: 0, seed: null }
 
-/** The living meadow behind the start screen, the loading screen and the card. */
-export function Backdrop({ t, seed = false, busy = false }: { t: number; seed?: boolean; busy?: boolean }) {
+/** The tree screen's last frame, so the share screen can dissolve up through it. */
+export const handoff: { c: HTMLCanvasElement | null; at: number } = { c: null, at: 0 }
+
+/** The living meadow behind the start screen, the loading screen and the card. `dim`: the shade the screen
+    above it lays over it (kept in the frame it hands on, so what comes next starts from what was seen). */
+export function Backdrop({ t, seed = false, busy = false, dim = 0 }: { t: number; seed?: boolean; busy?: boolean; dim?: number }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const sky = useRef<HTMLCanvasElement>(null)
   const was = useRef<HTMLCanvasElement>(null)
-  const props = useRef({ t, seed, busy })
-  useLayoutEffect(() => { props.current = { t, seed, busy } })
+  const props = useRef({ t, seed, busy, dim })
+  useLayoutEffect(() => { props.current = { t, seed, busy, dim } })
   // (set up before the first paint, and painted once at once: the screen never shows a blank frame)
   useLayoutEffect(() => {
     // the same layering as the tree screen: soft scenery at low resolution, crisp grass on top
@@ -63,6 +67,15 @@ export function Backdrop({ t, seed = false, busy = false }: { t: number; seed?: 
       if (!first) raf = requestAnimationFrame(loop)
     }
     loop(performance.now(), true)
+    // (coming from the tree: its last frame on top, fading)
+    const hc = handoff.c, w0 = was.current
+    if (hc && w0 && performance.now() - handoff.at < 3000) {
+      w0.width = hc.width; w0.height = hc.height; w0.getContext('2d')!.drawImage(hc, 0, 0)
+      w0.style.transition = 'none'; w0.style.opacity = '1'
+      void w0.offsetWidth
+      w0.style.transition = 'opacity .8s cubic-bezier(.4, 0, .2, 1)'; w0.style.opacity = '0'
+    }
+    handoff.c = null
     raf = requestAnimationFrame(loop)
     return () => {
       cancelAnimationFrame(raf)
@@ -71,6 +84,7 @@ export function Backdrop({ t, seed = false, busy = false }: { t: number; seed?: 
       const k = lastMeadow.c ?? document.createElement('canvas'), kg = k.getContext('2d')!
       k.width = c.width; k.height = c.height
       kg.drawImage(sc, 0, 0, k.width, k.height); kg.drawImage(c, 0, 0)
+      if (props.current.dim > 0) { kg.fillStyle = `rgba(12, 10, 32, ${props.current.dim})`; kg.fillRect(0, 0, k.width, k.height) }
       lastMeadow.c = k; lastMeadow.at = performance.now(); lastMeadow.seed = seedAt
     }
   }, [])

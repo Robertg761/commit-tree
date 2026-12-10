@@ -16,10 +16,16 @@ export default function App() {
     if (repo) useGame.getState().loadRepo(repo, true)
     else if (q.get('play') === 'robert') useGame.getState().loadRobert(true)
     // the browser's Back: from the card to the tree, from the tree to the home page
+    // (and Forward from the home page back into the story it came from)
     const onPop = () => {
       const g = useGame.getState()
       if (g.phase === 'reveal') g.backToTree()
       else if (g.phase === 'play' || g.phase === 'loading') g.goHome()
+      else if (g.phase === 'home') {
+        const u = new URLSearchParams(location.search), name = u.get('repo') && parseRepo(u.get('repo')!)
+        if (name) void g.loadRepo(name, true)
+        else if (u.get('play') === 'robert') void g.loadRobert(true)
+      }
     }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
@@ -28,7 +34,7 @@ export default function App() {
     <div className={`app ${phase}`}>
       {phase === 'play' ? <Grow key={attempt} /> : (
         <>
-          <Backdrop t={phase === 'reveal' ? 358 : 24} seed={phase !== 'reveal'} busy={phase === 'loading'} />
+          <Backdrop t={phase === 'reveal' ? 358 : 24} seed={phase !== 'reveal'} busy={phase === 'loading'} dim={phase === 'reveal' ? 0.5 : 0} />
           <div className={`overlay ph-${phase}`}>
             {phase === 'home' && <Home />}
             {phase === 'loading' && <div className="loadbox glass" role="status"><span className="spinner" aria-hidden /><p>{step}…</p></div>}
