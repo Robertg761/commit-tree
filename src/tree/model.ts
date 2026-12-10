@@ -417,7 +417,8 @@ export function buildTree(data: YearData): TreeModel {
     const nR = 4 + Math.floor(rand() * 2)
     for (let i = 0; i < nR; i++) {
       const side = i % 2 ? 1 : -1, k = Math.floor(i / 2)
-      const len = st.trunkR * (1.6 + rand() * 1.2) * (1 - k * 0.25)
+      // (a willow's are short and stout: its trunk flares into them, it doesn't stand on boards)
+      const len = st.trunkR * (1.6 + rand() * 1.2) * (1 - k * 0.25) * (st.kind === 'willow' ? 0.6 : 1)
       const dx = side * (0.35 + 0.25 * k), x0 = dx * st.trunkR * 0.9
       const { xs, ys } = bezier([x0 * 0.4, 0.05], [x0, 0.018], [x0 + side * len * 0.55, -0.002], [x0 + side * len, -0.012 - rand() * 0.01], 6)
       branches.push({ xs, ys, ts: new Float32Array(6).fill(start - 1), taper: taper(6, 0.15, 0.8), kind: 4, parent: 0, at: 0, u0: 0, u1: units.length, share: 0.2 * (1 - k * 0.3), limb: -1, z: 0 })

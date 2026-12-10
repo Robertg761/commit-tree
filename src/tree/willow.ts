@@ -33,10 +33,10 @@ const GREEN = 0, LIME = 1, LIME_YELLOW = 2, LEMON = 3, GOLD = 4, AMBER = 5
 const TONES: [number, number, number][] = [
   [88, 40, 41], // summer: a soft, slightly silvery green
   [80, 56, 49], // fresh growth
-  [57, 78, 54], // the first of the turn, lime-yellow
-  [51, 90, 59], // lemon and butter
-  [45, 90, 55], // gold
-  [37, 86, 49], // deep gold, amber
+  [57, 72, 54], // the first of the turn, lime-yellow
+  [51, 80, 59], // lemon and butter
+  [45, 80, 55], // gold
+  [38, 76, 49], // deep gold, amber
 ]
 /** Which of its colours a leaf family is on a willow (`turned`: it is the autumn's, not the summer's). */
 function toneOf(fam: number, turned: boolean) {
@@ -83,10 +83,11 @@ function colourOf(tone: number, k: number, c: number): RGB {
   // (a yellow in shade goes amber, not olive; a green goes a little blue)
   // (yellow darkened is olive: in shade it goes toward amber instead, and never as dark)
   // (deep in the curtain an olive-gold, a little darker: depth behind the lit strands, never brown)
-  const h = warm ? hueToward(H, 38, 0.6 * Math.pow(1 - k, 1.1) * (0.6 + 0.4 * (3 - c) / 3)) + (c - 1.5) * 2.4 : hueToward(H, 150, 0.22 * (1 - k)) + (c - 1.5) * 2.5
-  const s = S * (warm ? 0.86 + 0.16 * k : 0.72 + 0.3 * k)
+  // (the back of the curtain an olive-gold, deeper and cooler, the front lit: two planes, not one flat tone)
+  const h = warm ? hueToward(H, 44, 0.6 * Math.pow(1 - k, 1.1) * (0.6 + 0.4 * (3 - c) / 3)) + (c - 1.5) * 2.4 : hueToward(H, 150, 0.22 * (1 - k)) + (c - 1.5) * 2.5
+  const s = S * (warm ? 0.76 + 0.26 * k : 0.72 + 0.3 * k)
   const l = L * (warm ? 0.62 + 0.5 * k : 0.6 + 0.52 * k) * (0.76 + 0.16 * c)
-  return mixRgb(hslRgb(h, s, Math.min(90, l)), VIOLET, (warm ? 0.12 : 0.2) * Math.max(0, 1 - k * 2.2))
+  return mixRgb(hslRgb(h, s, Math.min(90, l)), VIOLET, (warm ? 0.22 : 0.2) * Math.max(0, 1 - k * 2.2))
 }
 
 /**
@@ -126,18 +127,19 @@ function paintBundle(g: CanvasRenderingContext2D, ox: number, oy: number, CH: nu
     for (let y = ys + 1.5; y < ye; y += 2.1 + r() * 0.8) {
       const x = xAt(y)
       const tip = clamp01((ye - y) / Math.max(10, CH * 0.14))
-      const ll = (3.9 + 2.2 * r()) * (0.45 + 0.55 * tip)
+      const ll = (3.9 + 2.2 * r()) * (0.3 + 0.7 * tip)
       // (near the twig they point out along the arch; below, they hang)
       const out = clamp01(1 - (y - ys) / (arc * 1.5))
-      const a = Math.PI / 2 - side * (0.14 + 0.3 * r() + 0.35 * out)
-      const w = ll * (0.18 + 0.06 * r())
+      // (hanging close along the strand, not splayed both ways: splayed, a curtain of them read as braid)
+      const a = Math.PI / 2 - side * (0.07 + 0.22 * r() + 0.35 * out)
+      const w = ll * (0.18 + 0.06 * r()) * (0.65 + 0.35 * tip)
       // (lighter near the top, where the dome is in the sun; deeper down the curtain, under it)
       const top = 1 - (y - oy) / CH
       const c = Math.max(0, Math.min(3, Math.floor(r() * 2.2 + top * 1.5 + lit - 0.2)))
       leaf(paths[c], x + side * 0.35, y, ll, w, a)
       side = -side
     }
-    leaf(paths[1], xAt(ye), ye, 2.8 + r() * 1.4, 0.7, Math.PI / 2 + (r() - 0.5) * 0.3)
+    leaf(paths[1], xAt(ye), ye, 2.4 + r() * 1.4, 0.45, Math.PI / 2 + (r() - 0.5) * 0.3)
   }
   g.lineCap = 'round'; g.lineJoin = 'round'
   g.strokeStyle = rgba(mixRgb(colourOf(tone, k, 0), [40, 26, 30], 0.35), 0.45); g.lineWidth = 0.5
@@ -219,12 +221,12 @@ function cellOf(sp: CanvasImageSource, key: string, sx: number, sy: number, w: n
 
 /** What the painter needs of a tree, worked out once: per leaf of m.order, how far its strands
  *  hang on the finished tree (tree units) and which layer of the crown it is in. */
-interface Curtain { hang: Float32Array; layer: Uint8Array; part: Float32Array; rMed: number; lo: number; hi: number; x0: number; x1: number; holes: [number, number, number, number][]; pal: number }
+interface Curtain { deep: number; hang: Float32Array; layer: Uint8Array; lit: Uint8Array; part: Float32Array; rMed: number; lo: number; hi: number; x0: number; x1: number; holes: [number, number, number, number][]; pal: number }
 const curtains = new WeakMap<TreeModel, Curtain>()
 function curtainOf(m: TreeModel): Curtain {
   let c = curtains.get(m)
   if (c) return c
-  const n = m.order.length, hang = new Float32Array(n), layer = new Uint8Array(n), part = new Float32Array(n)
+  const n = m.order.length, hang = new Float32Array(n), layer = new Uint8Array(n), lit = new Uint8Array(n), part = new Float32Array(n)
   // Each willow its own (model.ts seed): its gold (lemon, gold, amber, or still green-tipped), how
   // far down its curtains fall, and how many curtains it hangs in, parted by darker gaps.
   const R = rng(Math.floor((m.style.seed ?? 0.5) * 1e9) + 7)
@@ -243,9 +245,10 @@ function curtainOf(m: TreeModel): Curtain {
   // and the weather's marks can sit on the curtain)
   const holes: [number, number, number, number][] = []
   for (const c of m.critters) {
-    if (c.kind !== 'owl' && c.kind !== 'nest' && c.kind !== 'hive' && c.kind !== 'swing' && c.kind !== 'squirrel') continue
+    // (not a swing's: its window showed the limb it hangs from as a blurred smudge through the strands)
+    if (c.kind !== 'owl' && c.kind !== 'nest' && c.kind !== 'hive' && c.kind !== 'squirrel') continue
     if (c.limb < 0 && c.kind !== 'owl' && c.kind !== 'squirrel') continue
-    holes.push([c.bx, c.by + (c.kind === 'hive' || c.kind === 'swing' ? -0.03 : 0.004), Math.min(0.04, rMed) * (c.kind === 'swing' ? 1.4 : 0.95), c.limb])
+    holes.push([c.bx, c.by + (c.kind === 'hive' ? -0.03 : 0.004), Math.min(0.04, rMed) * 0.95, c.limb])
   }
   if (m.fruit) holes.push([m.fruit.bx, m.fruit.by, Math.min(0.04, rMed) * 0.8, m.fruit.limb])
   let lo = Infinity, hi = -Infinity, x0 = Infinity, x1 = -Infinity
@@ -260,6 +263,10 @@ function curtainOf(m: TreeModel): Curtain {
     const pv = pk * smooth((Math.cos(6.2832 * (u * nC + ph)) - 0.25) / 0.6) * (0.5 + 0.5 * smooth((l.by - lo) / Math.max(0.05, hi - lo) * 1.6))
     part[i] = pv
     if (ly === 2 && (hash(l.h2 * 41.3 + l.v * 0.7) < pv * 0.9 || hash(l.h1 * 19.9 + 0.3) < (1 - 1 / dens) * 0.55)) ly = 1
+    // (that step back is in its light only: every strand on our side of the wood hangs in front of
+    // the limbs, so a limb is inside its curtain, seen only through the gaps, never a dark bar across it)
+    lit[i] = ly
+    if (ly === 1 && l.d >= -0.02) ly = 2
     layer[i] = ly
     // the hem: near the ground all round, a little uneven
     let hem = 0.03 + 0.05 * hash(l.h1 * 13.1 + l.h2 * 7.7)
@@ -269,10 +276,11 @@ function curtainOf(m: TreeModel): Curtain {
     // (a short curtain is short round its sides: in front of the trunk it still hangs over the fork)
     const lk = lenK + (1 - lenK) * smooth(1 - Math.abs(l.bx - tx) / (parts * 3))
     let h = Math.max(l.r * 1.2, (l.by - hem) * f * lk)
-    if (ly > 0 && hash(l.h1 * 7.3 + l.h2 * 29.1) < pv * 0.6) h = 0
+    // (a busy year's crown more so: it parts into curtains with the deep of it between, not one wall)
+    if (ly > 0 && hash(l.h1 * 7.3 + l.h2 * 29.1) < pv * (0.6 + 0.35 * (1 - 1 / dens))) h = 0
     hang[i] = h
   }
-  c = { hang, layer, part, rMed, lo, hi, x0, x1, holes, pal }
+  c = { deep: 1 + 0.5 * (1 - 1 / dens), hang, layer, lit, part, rMed, lo, hi, x0, x1, holes, pal }
   curtains.set(m, c)
   // (the colours it will have pulled back, at the end of its year, are made ready while the page is idle)
   const turn = turnOf(m, m.end)
@@ -284,6 +292,48 @@ function curtainOf(m: TreeModel): Curtain {
   }
   for (const K of [1, 1.5]) for (const tone of tones) later(tone, K)
   return c
+}
+
+const reaches = new WeakMap<TreeModel, Float32Array>()
+/**
+ * How far along each branch a willow's wood is drawn pulled back (its last point; -1: not at all).
+ * Its limbs arch out to the edge of the dome, and their ends and the shoots and twigs out there stood
+ * out past the curtains, or above them where no strand hangs in front: so the wood stops inside
+ * them, the strands hang on from where the year's leaves are. Never short of what sits on it.
+ */
+export function willowReach(m: TreeModel) {
+  let r = reaches.get(m)
+  if (r) return r
+  const bs = m.branches
+  r = new Float32Array(bs.length)
+  for (let i = 0; i < bs.length; i++) {
+    const b = bs[i], last = b.xs.length - 1
+    r[i] = b.kind === 0 || b.kind === 4 ? last : last * (b.kind === 1 ? 0.7 : 0.78)
+    // (a shoot or twig from past where the wood it grows from stops isn't drawn)
+    if (b.kind >= 2 && b.parent > 0 && b.at > r[b.parent] + 0.5) r[i] = -1
+  }
+  const hold = (b0: number | undefined, i0: number | undefined) => {
+    let b = b0 ?? -1, i = (i0 ?? 0) + 1
+    while (b > 0) { r![b] = Math.max(r![b], Math.min(bs[b].xs.length - 1, i)); i = bs[b].at + 1; b = bs[b].parent }
+  }
+  for (const c of m.critters) hold(c.ab, c.ai)
+  for (const c of m.birds) hold(c.ab, c.ai)
+  if (m.fruit) hold(m.fruit.ab, m.fruit.ai)
+  reaches.set(m, r)
+  return r
+}
+
+let pullFrom = -1
+/**
+ * How far pulled back a willow is drawn (draw.ts farA), given how far its camera is (`far`). Pulling
+ * back to the whole tree (`whole`: the finale's crown), its far curtain comes in on the clock from the
+ * moment the pull begins, while the camera is still close: waiting for the zoom left a bare frame of
+ * limbs with a few strands on them, then a curtain snapping on.
+ */
+export function willowFar(far: number, whole: boolean, time: number) {
+  if (!whole) { pullFrom = -1; return far }
+  if (pullFrom < 0 || time < pullFrom) pullFrom = time
+  return Math.max(far, 0.28 * smooth((time - pullFrom) / 0.9))
 }
 
 /** Stamp the strand bundles of one layer of the crown (as draw.ts drawLeaves; see there). */
@@ -361,7 +411,8 @@ export function drawWillow(g0: CanvasRenderingContext2D, m: TreeModel, t: number
     const high = (l.by - cur.lo) / Math.max(0.05, cur.hi - cur.lo)
     // (and the curtain hangs in folds: lit locks and shaded hollows between them, down its length)
     const fold = Math.sin((l.bx - cx) * 34 + 1.7) * 0.5 + Math.sin((l.bx - cx) * 13 + 0.4) * 0.35
-    const rf = [-0.25, 0.45, 1.8][layer] + 1.7 * shade + 1.5 * (high - 0.5) + (l.h2 - 0.5) * 0.7 + fold * (layer ? 0.9 : 0.4) - (layer < 2 ? 1.6 * cur.part[i] : 0)
+    const lt = cur.lit[i]
+    const rf = [-0.6, 0.45, 1.9][lt] + 1.7 * shade + 1.5 * (high - 0.5) + (l.h2 - 0.5) * 0.7 + fold * (lt ? 0.9 : 0.4) - (lt < 2 ? 1.6 * cur.part[i] * cur.deep : 0)
     const row = Math.max(0, Math.min(SHADES - 1, Math.round(rf)))
     // the length of atlas cell nearest its own shape
     const ratio = hang / w

@@ -13,7 +13,7 @@ import { nearFans, settle, type Spot } from './room'
 import { barkLook, paintBark } from './bark'
 import { KEPT, KS, WR, WX, WY, keepWood, resetWood } from './wood'
 import { CLEAR, seasonMix, weatherAt, weatherNow, type Weather } from './weather'
-import { drawWillow, drawWillowDeep } from './willow'
+import { drawWillow, drawWillowDeep, willowFar, willowReach } from './willow'
 import { SPRAY, drawDapples, drawDeep, drawNear, drawShafts, drawSprays, drawTuft, fallOf, fallen, nearOf, poseFlowers, shedOf, turnFam, turnOf, type NearSpec, type SprayCtx } from './paint'
 
 export interface View { s: number; x0: number; gy: number }
@@ -208,11 +208,14 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   const ratio = nearSet ? (v.s * m.scale(t)) / o.near!.px(t) : 0
   // (the one fades into the other over much of the pull-back: from just below the climbing scale to
   // most of the way to the finale's, which is never more than two thirds of it, camera.ts s1)
-  const lo = Math.min(0.66, Math.pow(Math.min(0.67, o.near?.fin ?? 0.67), 0.8)), hi = 0.88
-  const farA = nearSet ? 1 - smooth((Math.log(Math.max(1e-3, ratio)) - Math.log(lo)) / (Math.log(hi) - Math.log(lo))) : 1, nearA = 1 - farA
+  // (a willow's far curtain starts sooner: its close view's strands hang from a few limbs, and it went bald waiting)
+  const lo = Math.min(0.66, Math.pow(Math.min(0.67, o.near?.fin ?? 0.67), 0.8)), hi = m.style.kind === 'willow' ? 0.99 : 0.88
+  const farA0 = nearSet ? 1 - smooth((Math.log(Math.max(1e-3, ratio)) - Math.log(lo)) / (Math.log(hi) - Math.log(lo))) : 1
+  const farA = m.style.kind === 'willow' && nearSet ? willowFar(farA0, o.sceneT !== undefined, time) : farA0, nearA = 1 - farA
   // (the crown's clumps come in ahead of the twigs going: the twigs are drawn over them and fade on
   // top, so the crown is never two half-there pictures of itself, a pale lace, mid-zoom)
-  const farC = Math.min(1, farA * 1.75)
+  // (a willow's is whole sooner still, while its close strands are still all there: never a see-through curtain over a bare frame)
+  const farC = Math.min(1, farA * (m.style.kind === 'willow' ? 2.6 : 1.75))
   // (and the close view's leaves shrink with the tree as it goes, rather than stay leaf-sized on a shrinking tree)
   const nearLeaf = nearSet ? o.near!.leaf * Math.min(1, ratio / 0.94) : 0
   // (in the close view the only clumps left are the blurred ones behind: the small sprites do)
@@ -366,6 +369,13 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     // smooth the steps where limbs leave
     for (let pass = 0; pass < 3; pass++) for (let i = 1; i < NT - 1; i++) TR[i] = Math.max(TR[i + 1], (TR[i - 1] + TR[i] * 2 + TR[i + 1]) / 4)
     for (let i = 0; i < NT; i++) TR[i] *= trunk.taper[i]
+    // (pulled back, a willow's trunk swells again toward its top: the knuckle its limbs fork from, not a stake)
+    if (m.style.kind === 'willow' && m.limbs.length > 1 && farA > 0) {
+      let iA = 0
+      while (iA < NT - 1 && trunk.ys[iA] < m.style.zA) iA++
+      const zt = trunk.ys[NT - 1], r0 = TR[iA]
+      for (let i = iA + 1; i < NT; i++) TR[i] += (Math.max(TR[i], r0 * (0.86 + 0.24 * smooth((trunk.ys[i] - trunk.ys[iA]) / Math.max(0.01, zt - trunk.ys[iA])))) - TR[i]) * farA
+    }
     // (above the last limb the leader is a shoot thinning to a fine tip, not a pipe with a cut end)
     const zTip = trunk.ys[NT - 1]
     if (m.limbs.length > 1 && m.style.droop < 0.6 && m.style.kind !== 'evergreen' && zTip > zFork + 0.01) for (let i = 0; i < NT; i++) TR[i] *= 1 - 0.72 * smooth((trunk.ys[i] - zFork) / (zTip - zFork))
@@ -428,13 +438,14 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   const prune = nearSet ? smooth((nearA - 0.3) / 0.45) : 0
   const bare = nearSet && prune > 0.001 ? nearSet.keep : null, upto = bare ? nearSet!.upto : null
   const leadPx = Math.max(0.02, m.leadAt(t)) * S
+  const willowR = m.style.kind === 'willow' && m.limbs.length > 1 ? willowReach(m) : null
   tips.length = 0; crotches.length = 0
   for (let bi = 0; bi < bs.length; bi++) {
     const b = bs[bi]
     // base radius from the commits flowing through it; never more than a share of the wood it grows from
     let r: number
     if (b.kind === 0) r = TR[0]
-    else if (b.kind === 4) r = TR[0] * 0.5 * Math.sqrt(b.share / 0.2)
+    else if (b.kind === 4) r = TR[0] * 0.5 * Math.sqrt(b.share / 0.2) * (m.style.kind === 'willow' ? 1.2 : 1)
     else {
       let fl = 0
       for (let i = b.u0; i < b.u1; i++) fl += flow[i]
@@ -445,8 +456,8 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       if (m.style.kind === 'evergreen' && b.kind <= 2) r *= 1 - 0.75 * Math.min(1, nearA * 1.8)
     }
     base[bi] = r
-    // (pulled back, a willow's shoots and twigs are inside its curtains: behind all of them)
-    const isBack = b.z < -0.2 || (b.kind >= 2 && farA > 0.5 && m.style.kind === 'willow')
+    // (pulled back, a willow's limbs, shoots and twigs are inside its curtains: behind all of them)
+    const isBack = b.z < -0.2 || (b.kind >= 1 && b.kind !== 4 && farA > 0.5 && m.style.kind === 'willow')
     // how far it has grown
     // (up close a branch stops where the last thing drawn grows from it: past that it would be a bare stick;
     // and a week's branch with nothing drawn on it isn't drawn at all)
@@ -455,6 +466,8 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     if (upto && b.kind >= 1 && b.kind <= 3) cap = Math.min(len - 1, Math.max(1, upto[bi]))
     if (bare && b.kind >= 2 && !bare[bi]) cap = 0
     if (cap < len - 1) cap += (len - 1 - cap) * (1 - prune)
+    // (pulled back, a willow's wood stops inside its curtains: willow.ts)
+    if (willowR && farA > 0) cap = Math.min(cap, len - 1 + (willowR[bi] - len + 1) * farA)
     if (cap < 0.05) continue
     if (t < b.ts[0]) continue
     let endT = 0
@@ -503,11 +516,14 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       // (and never stout for its length: when the limbs have caught up with it and it is short, it is
       // an arm of the fork at the top, not a horn. The cap eases in just below the join.)
       const cap = leadPx * 0.085 + 2
+      // (pulled back, a willow's trunk runs up into no shoot: it ends in the round crotch its limbs fork from)
+      const wk = m.style.kind === 'willow' && m.limbs.length > 1 ? farA : 0
       for (let i = 0; i < cnt; i++) {
-        const f = clamp01(DL[i] / leadPx)
-        let pr = PR[i] * (0.06 + 0.94 * Math.pow(smooth(f / 0.9), 1.2))
+        const f = clamp01(DL[i] / leadPx), p0 = PR[i]
+        let pr = p0 * (0.06 + 0.94 * Math.pow(smooth(f / 0.9), 1.2))
         const slim = cap * (0.1 + 0.9 * Math.pow(Math.min(1.3, DL[i] / leadPx), 0.8))
         if (pr > slim) pr += (slim - pr) * smooth((leadPx * 1.3 - DL[i]) / (leadPx * 0.42))
+        if (wk) pr += (p0 * (0.78 + 0.22 * smooth(f / 0.9)) - pr) * wk
         PR[i] = pr
       }
     } else if (b.kind !== 4) {
@@ -527,7 +543,8 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       // (a twig's is its own: a third wider than it, over a few of its widths; one the size of the bough it
       // grows from made every twig a thorn)
       const small = b.kind >= 2 && b.parent !== 0
-      const reach = small ? Math.min(pr * 1.6, PR[0] * 4) : pr * (b.parent === 0 ? 2.7 : 2.2), amt = b.parent === 0 ? 1 : goesOn ? 0 : cut ? 0.25 : small ? 0.3 : 0.5
+      // (a willow's limb going away behind its trunk swells less there: its collar stood out past the trunk's edge as a pale flap)
+      const reach = small ? Math.min(pr * 1.6, PR[0] * 4) : pr * (b.parent === 0 ? 2.7 : 2.2), amt = b.parent === 0 ? (isBack && m.style.kind === 'willow' ? 0.3 : 1) : goesOn ? 0 : cut ? 0.25 : small ? 0.3 : 0.5
       for (let i = 0; i < cnt; i++) { const d = total - DL[i]; if (d > reach) break; const u = 1 - d / reach; PR[i] *= 1 + amt * u * u }
     }
     // it ends in a bud, not a cut: a growing one in a pointed bud, a finished one rounded off
@@ -777,7 +794,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   // the close view's twigs of leaves, drawn live so every leaf moves on its own
   const sprays: SprayCtx | null = nearSet && nearA > 0.01 ? {
     m, t, st, time, X, Y, lam: lamNow, lx, ly, sunR, tint, leaf: nearLeaf, popDur, gust,
-    wood: rgb(mixc(body, shadow, 0.3)), woodLit: rgb(light, 0.7), alpha: nearA, W, H, quality,
+    wood: rgb(mixc(body, shadow, 0.3)), woodLit: rgb(light, 0.7), alpha: m.style.kind === 'willow' ? Math.min(1, nearA * 1.5) : nearA, W, H, quality,
     sun: (1 - pal.dusk * 0.55) * (1 - Math.max(wth.rain, wth.fog) * 0.9) * (1 - wth.snow * 0.5), ox: v.x0, oy: v.gy,
   } : null
   // A twig is in front of the wood if it's on our side of the crown, grows from thin wood (one off
