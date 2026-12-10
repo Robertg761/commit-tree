@@ -244,7 +244,10 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   // scroll back), the deep of the crown is not repainted every few days for a picture no one can take
   // in: the one it has, once it is well off the day (another season, scrolling back), thins away to
   // the soft colour under it, and a fresh one fades in as the scroll slows.
-  if (!still && time > rateAt) dayRate += (Math.min(200, Math.abs(t - rateT) / (time - rateAt)) - dayRate) * Math.min(1, (time - rateAt) * 6)
+  // (a jump, a month or more in one frame, is not racing: its picture is repainted at once, and thinning
+  // the deep away then would only darken the crown for a moment after the jump has landed)
+  const leap = !still && time > rateAt && time - rateAt < 1 && Math.abs(t - rateT) > 20
+  if (!still && time > rateAt && !leap) dayRate += (Math.min(200, Math.abs(t - rateT) / (time - rateAt)) - dayRate) * Math.min(1, (time - rateAt) * 6)
   const L2 = layers[2]
   const deepOff = !!L2 && L2.m === m && dayRate > 12 && (t < L2.settled - 1 || Math.abs(t - L2.t) > 6)
   if (!still && time > rateAt) deepVis = deepOff ? Math.max(0, deepVis - (time - rateAt) / 0.18) : Math.min(1, deepVis + (time - rateAt) / 0.35)

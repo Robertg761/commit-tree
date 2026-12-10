@@ -290,6 +290,10 @@ let gone = new Float32Array(0)
 /** How far each bird has landed (1: on its perch, 0: away), and whether it is on its way out. */
 let landed = new Float32Array(0), leaving = new Uint8Array(0)
 let flownAt = NaN, flownT = NaN
+/** Was the last frame drawn up close? (A jump in from the pulled-back crown has no perch to take off from.) */
+let wasClose = false
+/** When the words of the story's moment came up (NaN while there are none). */
+let readFrom = NaN
 /** When each bird last came to rest on its perch (seconds; -1: it isn't on it). */
 let sitSince = new Float32Array(0)
 /** How fast the year is going by (days a second, eased): up close, no bird sets off while it races. */
@@ -546,7 +550,15 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
   if (dt !== Infinity && time > flownAt) dayRate += (Math.min(200, Math.abs(t - flownT) / (time - flownAt)) - dayRate) * Math.min(1, (time - flownAt) * 2.5)
   else dayRate = jump ? 100 : 0
   setRacing(close && dayRate > RACING)
-  flownAt = time; flownT = t
+  // (from the pulled-back crown, a bird there is a speck: taking off at its close-up size from that spot
+  // would cross the picture as something ten times bigger, so it is simply not there)
+  const fromFar = jump && close && !wasClose
+  // (while the story's words are being read, a moment after they came up, the birds keep still: none
+  // flies in and none that is due to go leaves; they wait for the next step, when the picture moves anyway)
+  if (!keeping()) readFrom = NaN
+  else if (!(readFrom <= time)) readFrom = time
+  const reading = close && dt !== Infinity && !jump && time - readFrom > 1.5
+  flownAt = time; flownT = t; wasClose = close
   inAir.length = 0
   let a: Atlas | null = null, A: SP.Sprite | null = null
   // (one at a time: a bird that is coming waits until the one that is going is well away, so two
@@ -562,6 +574,7 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
     // waits for it; only losing its wood off the picture sends it on sooner)
     if (!wants[n] && close && dt !== Infinity && t >= dueOf(b) && !perchless.has(b) && !departing.has(b) &&
       ((sitting(n) && seen(b) > 0.5) || (landed[n] > 0.002 && landed[n] < 0.999 && !leaving[n]))) wants[n] = 1
+    if (!wants[n] && reading && landed[n] >= 0.999 && !leaving[n] && t >= dueOf(b) && seen(b) > 0.5 && !perchless.has(b) && !departing.has(b)) wants[n] = 1
     // (one going, or about to: until it is gone, or one still on its way in)
     // (up close: pulled back, the birds coming home may share the sky)
     if (dt !== Infinity && cr > 28 && landed[n] > 0.002 && (!wants[n] || (landed[n] < 1 && !leaving[n]))) busy = true
@@ -573,7 +586,8 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
     if (want && (busy || (dt !== Infinity && cr > 28 && present >= slots)) && landed[n] >= 0 && landed[n] <= 0.002 && !pinned(b)) want = 0
     // (and none sets off while the year races by: it would only have to turn round)
     if (want && close && dayRate > RACING && landed[n] >= 0 && landed[n] <= 0.002 && !pinned(b)) want = 0
-    if (jump && close && !pinned(b)) { want = 0; if (landed[n] > 0.002 && !launch.has(b)) { const at = lastAt.get(b); if (at) launch.set(b, { ...at, cut: true }) } }
+    if (want && reading && landed[n] >= 0 && landed[n] <= 0.002 && !pinned(b)) want = 0
+    if (jump && close && !pinned(b)) { want = 0; if (fromFar) { landed[n] = 0; leaving[n] = 0; launch.delete(b) } else if (landed[n] > 0.002 && !launch.has(b)) { const at = lastAt.get(b); if (at) launch.set(b, { ...at, cut: true }) } }
     if (landed[n] < 0 || dt === Infinity) landed[n] = want
     // (once on its way off it goes all the way: turning back mid-air would swap one flight path for another)
     else if (leaving[n] || want < landed[n]) {
