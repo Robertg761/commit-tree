@@ -87,7 +87,7 @@ export interface BarkLook {
   quality: number
   W: number; H: number
   /** What is drawn on the bark besides its grain: 'birch', short dark marks across it (furrows only near the foot). */
-  marks?: 'birch'
+  marks?: 'birch' | 'cherry'
 }
 
 const LEVELS = 64, UM = [-1, -0.82, -0.5, -0.12, 0.3, 0.68, 1]
@@ -234,7 +234,7 @@ export function paintBark(g: CanvasRenderingContext2D, m: TreeModel, bi: number,
   // plates: long soft streaks of warmer and cooler bark
   // (they and the grain are the first to go on a machine that is falling behind)
   // (a birch's white bark has no long streaks or grain: its marks are across it, below)
-  const fine = K.quality >= 0.5 && K.marks !== 'birch' ? 2 : 0
+  const fine = K.quality >= 0.5 && K.marks !== 'birch' ? (K.marks === 'cherry' ? 1 : 2) : 0
   for (let tone = 0; tone < fine; tone++) {
     let any = false
     for (let k = 0; k < M.np; k++) {
@@ -286,7 +286,8 @@ export function paintBark(g: CanvasRenderingContext2D, m: TreeModel, bi: number,
   // furrows: deep cracks that open and close along the grain; the lip away from the sun catches it
   // (a birch has them only at its foot: above, its white bark is marked across the grain instead,
   // short dark dashes that wrap round the wood, longer and darker low down)
-  const birch = K.marks === 'birch'
+  // (a cherry's is smooth and banded the same way: fine pale-lipped lenticels across it, furrows only at the foot)
+  const cherry = K.marks === 'cherry', birch = K.marks === 'birch' || cherry
   const foot = kind === 0 ? (n - 1) * 0.12 : kind === 4 ? Infinity : -1
   if (maxR >= (birch ? 2.4 : 5)) {
     let any = false, lips = 0, dash = false
@@ -301,9 +302,10 @@ export function paintBark(g: CanvasRenderingContext2D, m: TreeModel, bi: number,
       if (birch && sc > foot) {
         // (fewer than a furrowed bark's cracks, bolder, and more of them low down: white bark with a few black marks, not hatching)
         const low = kind === 0 ? 1 - smooth(sc / Math.max(1, n - 1) / 0.6) : 0.2
-        if (h > w * (0.55 + 0.5 * low)) continue
+        if (h > w * (cherry ? 1.6 : 0.55 + 0.5 * low)) continue
         const u0 = M.f[o + 2] * 0.8, big = M.f[o + 7] / 0.09
-        const wl = (0.1 + 0.42 * (M.f[o + 6] - 1.6) / 3) * (1 + 0.5 * low), t = Math.max(0.7, Math.min(r * 0.12, ref * 0.07) * (0.5 + 1.1 * big) * (1 + 0.4 * low))
+        let wl = (0.1 + 0.42 * (M.f[o + 6] - 1.6) / 3) * (1 + 0.5 * low), t = Math.max(0.7, Math.min(r * 0.12, ref * 0.07) * (0.5 + 1.1 * big) * (1 + 0.4 * low))
+        if (cherry) { wl = 0.05 + 0.12 * (M.f[o + 6] - 1.6) / 3; t = Math.max(0.6, t * 0.42) }
         const ds = (t * 0.5) / SEG[i]
         if (!dash) { DASH.length = 0; dash = true }
         DASH.push(sc, clampU(u0 - wl), clampU(u0 + wl), ds)

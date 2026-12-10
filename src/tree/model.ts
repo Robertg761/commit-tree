@@ -77,7 +77,7 @@ export interface Style {
   /** The three colours a twig turns through in autumn (paint.ts turnFam), if not its kind's. */
   turns?: number[]
   /** Its bark's colours in daylight (draw.ts), and what is drawn on it (bark.ts): a birch's dark marks across the grain. */
-  bark?: { body: number[]; light: number[]; shadow: number[]; marks?: 'birch' }
+  bark?: { body: number[]; light: number[]; shadow: number[]; marks?: 'birch' | 'cherry' }
   /** The leaf of its far clumps (sprites.ts LeafShape), if not the plain broad one. */
   leaf?: 'oval' | 'small' | 'fine'
 }
@@ -142,7 +142,7 @@ function styleFor(noun: string): Style {
 // so these (and its own limbs) are what tell one from another at a glance.
 const LOOKS: Record<string, Pick<Style, 'turns' | 'bark' | 'leaf'> & { alt?: number[][]; rx?: number; ry?: number; cy?: number; zA?: number; trunk?: number }> = {
   // crimson and scarlet over reddish bark with a sheen, a broad rounded crown
-  Cherry: { leaf: 'oval', turns: [FAM.orange, FAM.red, FAM.crimson], alt: [[FAM.gold, FAM.orange, FAM.red], [FAM.red, FAM.crimson, FAM.crimson]], bark: { body: [104, 62, 56], light: [184, 132, 116], shadow: [46, 26, 30] } },
+  Cherry: { leaf: 'oval', turns: [FAM.orange, FAM.red, FAM.crimson], alt: [[FAM.gold, FAM.orange, FAM.red], [FAM.red, FAM.crimson, FAM.crimson]], bark: { body: [116, 64, 56], light: [196, 136, 116], shadow: [52, 26, 30], marks: 'cherry' } },
   // butter yellow on white bark marked with black; slender, a narrow upright crown
   Birch: { leaf: 'small', turns: [FAM.gold, FAM.butter, FAM.butter], alt: [[FAM.butter, FAM.gold, FAM.gold], [FAM.gold, FAM.orange, FAM.gold]], bark: { body: [206, 200, 190], light: [250, 246, 236], shadow: [112, 106, 118], marks: 'birch' }, rx: 0.84, ry: 1.1, cy: 0.03, zA: 0.04 },
   // clear gold, light and wide, on dark furrowed bark
