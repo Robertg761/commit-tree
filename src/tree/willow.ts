@@ -389,7 +389,7 @@ export function drawWillow(g0: CanvasRenderingContext2D, m: TreeModel, t: number
       }
       g.restore()
     }
-    glaze(g, X(cur.x0, 0), X(cur.x1, 0), Y(cur.hi), Y(0), sunR, tint.dim, cur.pal)
+    glaze(g, X(cur.x0, 0), X(cur.x1, 0), Y(cur.hi), Y(0), sunR, tint.dim, cur.pal, turn)
     // (the dusk and the snow's light, as sprites.ts tints them)
     const snow = Math.round(tint.snow / 0.1) * 0.1, dim = Math.round(tint.dim / 0.02) * 0.02
     if (snow >= 0.05 || dim >= 0.01) {
@@ -410,7 +410,7 @@ const asideCv: HTMLCanvasElement | null = typeof document === 'undefined' ? null
  * warm and bright, the far side and the hollow under the dome deeper, toward amber (a violet glaze
  * over gold is mud). (x0, x1) the crown's sides, (yt, yb) its top and the ground, on screen.
  */
-function glaze(g: CanvasRenderingContext2D, x0: number, x1: number, yt: number, yb: number, sunR: number, dim: number, pal = 1) {
+function glaze(g: CanvasRenderingContext2D, x0: number, x1: number, yt: number, yb: number, sunR: number, dim: number, pal = 1, turn = 1) {
   const W = x1 - x0, H = yb - yt, sx = x0 + W * (0.5 + 0.38 * (sunR * 2 - 1)), sy = yt + H * 0.18
   const R = Math.hypot(W, H) * 0.95, sun = 1 - Math.min(1, dim / 0.3) * 0.6
   g.save()
@@ -425,11 +425,14 @@ function glaze(g: CanvasRenderingContext2D, x0: number, x1: number, yt: number, 
   vg.addColorStop(0, 'rgba(150,70,24,0)'); vg.addColorStop(0.55, 'rgba(150,70,24,0)'); vg.addColorStop(1, 'rgba(140,60,30,0.22)')
   g.fillStyle = vg; g.fillRect(x0 - W, yt - H, W * 3, H * 3)
   // (and its own gold: a pale lemon willow, a deep amber one, or one still green toward its hem)
-  if (pal === 0) { g.fillStyle = 'rgba(255,248,160,0.2)'; g.fillRect(x0 - W, yt - H, W * 3, H * 3) }
-  else if (pal === 2) { g.fillStyle = 'rgba(196,96,24,0.17)'; g.fillRect(x0 - W, yt - H, W * 3, H * 3) }
+  // (as far as it has turned: a summer willow is its green)
+  const tk = smooth(turn * 1.4)
+  if (tk < 0.02) pal = 1
+  if (pal === 0) { g.fillStyle = `rgba(255,248,160,${(0.2 * tk).toFixed(3)})`; g.fillRect(x0 - W, yt - H, W * 3, H * 3) }
+  else if (pal === 2) { g.fillStyle = `rgba(196,96,24,${(0.17 * tk).toFixed(3)})`; g.fillRect(x0 - W, yt - H, W * 3, H * 3) }
   else if (pal === 3) {
     const lg = g.createLinearGradient(0, yt, 0, yb)
-    lg.addColorStop(0, 'rgba(150,190,60,0)'); lg.addColorStop(0.45, 'rgba(150,190,60,0.04)'); lg.addColorStop(1, 'rgba(130,180,50,0.34)')
+    lg.addColorStop(0, 'rgba(150,190,60,0)'); lg.addColorStop(0.45, `rgba(150,190,60,${(0.04 * tk).toFixed(3)})`); lg.addColorStop(1, `rgba(130,180,50,${(0.34 * tk).toFixed(3)})`)
     g.fillStyle = lg; g.fillRect(x0 - W, yt - H, W * 3, H * 3)
   }
   g.restore()
