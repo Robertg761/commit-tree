@@ -59,7 +59,7 @@ export function turnFam(m: TreeModel, turn: number, by: number, h1: number, h2: 
   const key = 0.6 * (1 - clamp01(by / Math.max(0.2, m.bounds.maxY))) + 0.4 * h2
   const p = (turn - key * 0.7) / 0.3
   if (p <= 0) return -1
-  const seq = TURNS[m.style.kind] ?? TURNS.sapling
+  const seq = m.style.turns ?? TURNS[m.style.kind] ?? TURNS.sapling
   // (where it ends: most twigs go all the way, some stop a colour short)
   const last = h1 < 0.36 ? 1 : 2
   const i = Math.min(last, Math.floor(Math.min(0.999, p) * 3)) - lag

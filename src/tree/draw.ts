@@ -287,9 +287,11 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
 
   // wood colours for today
   const warm = mixc([255, 190, 130], [255, 255, 255], 1 - pal.dusk * 0.6)
-  let body = mixc([112, 80, 56], [42, 32, 50], dim)
-  let shadow = mixc([50, 34, 28], [22, 18, 34], dim)
-  let light = mixc(mixc([182, 140, 98], warm, 0.25), [74, 60, 84], dim * 0.7)
+  // (each kind of tree has its own bark: model.ts LOOKS)
+  const bk = m.style.bark
+  let body = mixc((bk?.body ?? [112, 80, 56]) as [number, number, number], [42, 32, 50], dim)
+  let shadow = mixc((bk?.shadow ?? [50, 34, 28]) as [number, number, number], [22, 18, 34], dim)
+  let light = mixc(mixc((bk?.light ?? [182, 140, 98]) as [number, number, number], warm, 0.25), [74, 60, 84], dim * 0.7)
   body = mixc(body, pal.horizon, 0.07); shadow = mixc(shadow, pal.top, 0.08)
   if (wth.snow > 0) { body = mixc(body, [196, 202, 214], wth.snow * 0.18); light = mixc(light, [236, 240, 248], wth.snow * 0.3) }
   // wet bark is dark with a cool sheen; in fog it fades; in a dry spell it bakes pale
@@ -377,7 +379,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   const back = woodSet(snowOn), front = woodSet(snowOn), pTrunk = new Path2D(), pStem = new Path2D(), pLimbsB = new Path2D(), pLimbsF = new Path2D()
   let trunkTopX = bx0, trunkTopY = by0, nT = 0
   resetWood()
-  barkLook({ shadow, body, light, lx, ly, dim: pal.dusk * 0.5, ref: refPx, quality, W, H })
+  barkLook({ shadow, body, light, lx, ly, dim: pal.dusk * 0.5, ref: refPx, quality, W, H, marks: m.style.bark?.marks })
   // (up close, a week's branch whose leaves are all too crowded to draw isn't drawn either: no bare sticks)
   const bare = nearSet && nearA > 0.5 ? nearSet.keep : null, upto = bare ? nearSet!.upto : null
   const leadPx = Math.max(0.02, m.leadAt(t)) * S

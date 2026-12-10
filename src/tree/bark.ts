@@ -86,6 +86,8 @@ export interface BarkLook {
   ref: number
   quality: number
   W: number; H: number
+  /** What is drawn on the bark besides its grain: 'birch', short dark marks across it (furrows only near the foot). */
+  marks?: 'birch'
 }
 
 const LEVELS = 64, UM = [-1, -0.82, -0.5, -0.12, 0.3, 0.68, 1]
@@ -281,16 +283,29 @@ export function paintBark(g: CanvasRenderingContext2D, m: TreeModel, bi: number,
   }
 
   // furrows: deep cracks that open and close along the grain; the lip away from the sun catches it
-  if (maxR >= 5) {
-    let any = false, lips = 0
+  // (a birch has them only at its foot: above, its white bark is marked across the grain instead,
+  // short dark dashes that wrap round the wood, longer and darker low down)
+  const birch = K.marks === 'birch'
+  const foot = kind === 0 ? (n - 1) * 0.12 : kind === 4 ? Infinity : -1
+  if (maxR >= (birch ? 2.4 : 5)) {
+    let any = false, lips = 0, dash = false
     for (let k = 0; k < M.nf; k++) {
       const o = k * FS, sc = place(M.f[o])
       if (sc < first || sc > last) continue
       const i = Math.floor(sc), r = pr[off + i]
-      if (r < 5) continue
+      if (r < (birch ? 2.4 : 5)) continue
       const cx = px[off + i], cy = py[off + i]
       if (cx < -pad || cx > W + pad || cy < -pad || cy > H + pad) continue
       const w = want(i, r), h = M.f[o + 1]
+      if (birch && sc > foot) {
+        if (h > w * 1.6) continue
+        const u0 = M.f[o + 2] * 0.8, low = kind === 0 ? 1 - smooth(sc / Math.max(1, n - 1) / 0.6) : 0.2
+        const wl = (0.12 + 0.3 * M.f[o + 6] / 4.6) * (1 + 0.6 * low), t = Math.max(0.55, Math.min(r * 0.09, ref * 0.05) * (0.45 + 0.9 * M.f[o + 7] / 0.09) * (1 + 0.5 * low))
+        const ds = (t * 0.5) / SEG[i]
+        if (!dash) { DASH.length = 0; dash = true }
+        DASH.push(sc, clampU(u0 - wl), clampU(u0 + wl), ds)
+        continue
+      }
       if (h > w) continue
       const u0 = M.f[o + 2], squeeze = Math.sqrt(1 - u0 * u0 * 0.88)
       // (a furrow that has just come in is a hairline: it opens as the wood thickens)
@@ -308,6 +323,16 @@ export function paintBark(g: CanvasRenderingContext2D, m: TreeModel, bi: number,
       if (wmax > 1.1 && lips < LIPS.length - 8 && u0 * (LAT[i] >= 0 ? 1 : -1) > -0.3) { LIPS[lips++] = s0; LIPS[lips++] = s1; LIPS[lips++] = u0; LIPS[lips++] = amp; LIPS[lips++] = ph; LIPS[lips++] = fq; LIPS[lips++] = wu; LIPS[lips++] = LAT[i] }
     }
     if (any) { g.fillStyle = crack; g.fill() }
+    if (dash && DASH.length) {
+      g.beginPath()
+      for (let j = 0; j < DASH.length; j += 4) {
+        const sc = DASH[j], ua = DASH[j + 1], ub = DASH[j + 2], ds = DASH[j + 3], Q = 8
+        for (let q = 0; q <= Q; q++) { const f = q / Q; at(sc - ds * Math.sin(Math.PI * f) * (0.6 + 0.4 * hash(sc * 3.1 + q)), ua + (ub - ua) * f); if (q) g.lineTo(ox, oy); else g.moveTo(ox, oy) }
+        for (let q = Q; q >= 0; q--) { const f = q / Q; at(sc + ds * Math.sin(Math.PI * f), ua + (ub - ua) * f); g.lineTo(ox, oy) }
+        g.closePath()
+      }
+      g.fillStyle = crack; g.fill()
+    }
     if (lips && K.dim < 0.95) {
       g.beginPath()
       for (let j = 0; j < lips; j += 8) {
@@ -375,5 +400,7 @@ export function paintBark(g: CanvasRenderingContext2D, m: TreeModel, bi: number,
 }
 const clampU = (u: number) => u < -0.985 ? -0.985 : u > 0.985 ? 0.985 : u
 const LIPS = new Float32Array(8 * 160)
+/** A birch's dashes this branch: place, from, to (across), half-width along. */
+const DASH: number[] = []
 /** Knots on a trunk from foot to top. */
 const KNOTS = 4

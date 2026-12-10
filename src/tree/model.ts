@@ -72,6 +72,10 @@ export interface Style {
   trunkR: number; shoot: number; droop: number; gnarl: number
   /** Leaf colours: the green families used in spring and summer, and the autumn ones (empty: no autumn). */
   greens: number[]; autumn: number[]
+  /** The three colours a twig turns through in autumn (paint.ts turnFam), if not its kind's. */
+  turns?: number[]
+  /** Its bark's colours in daylight (draw.ts), and what is drawn on it (bark.ts): a birch's dark marks across the grain. */
+  bark?: { body: number[]; light: number[]; shadow: number[]; marks?: 'birch' }
 }
 export interface TreeModel {
   branches: Branch[]; units: Unit[]; limbs: Limb[]
@@ -113,7 +117,7 @@ const lerp = (a: number, b: number, f: number) => a + (b - a) * f
 const BIRD_COLORS = ['#e8553e', '#3d7fd9', '#f2b632', '#8a4fd8', '#2fa37a', '#e27bb1', '#5b6b7a', '#ff8a3d']
 
 // leaf colour families (indices into the sprite palette in draw.ts)
-export const FAM = { lime: 0, green: 1, deep: 2, olive: 3, gold: 4, orange: 5, red: 6, crimson: 7, pine: 8 } as const
+export const FAM = { lime: 0, green: 1, deep: 2, olive: 3, gold: 4, orange: 5, red: 6, crimson: 7, pine: 8, butter: 9, russet: 10 } as const
 
 function styleFor(noun: string): Style {
   const base = { cx: 0, greens: [FAM.green, FAM.deep, FAM.green, FAM.olive], autumn: [FAM.gold, FAM.orange, FAM.red, FAM.orange] }
@@ -124,6 +128,21 @@ function styleFor(noun: string): Style {
     case 'Sapling': return { ...base, kind: 'sapling', zA: 0.3, zB: 0.5, cy: 0.68, rx: 0.38, ry: 0.3, trunkR: 0.036, shoot: 0.18, droop: 0, gnarl: 0.04, greens: [FAM.lime, FAM.green, FAM.lime, FAM.green] }
     default: return { ...base, kind: 'oak', zA: 0.24, zB: 0.47, cy: 0.63, rx: 0.54, ry: 0.35, trunkR: 0.06, shoot: 0.22, droop: 0, gnarl: 0.08, autumn: [FAM.gold, FAM.orange, FAM.gold, FAM.red] }
   }
+}
+
+// What makes each kind of tree look like itself when it's finished, over its shape (styleFor): the
+// colours it turns in autumn, its bark, and how its crown sits. Every repo's tree is a whole tree,
+// so these (and its own limbs) are what tell one from another at a glance.
+const LOOKS: Record<string, Pick<Style, 'turns' | 'bark'> & { rx?: number; ry?: number; cy?: number; zA?: number }> = {
+  // crimson and scarlet over reddish bark with a sheen, a broad rounded crown
+  Cherry: { turns: [FAM.orange, FAM.red, FAM.crimson], bark: { body: [104, 62, 56], light: [184, 132, 116], shadow: [46, 26, 30] } },
+  // butter yellow on white bark marked with black; slender, a narrow upright crown
+  Birch: { turns: [FAM.gold, FAM.butter, FAM.butter], bark: { body: [206, 200, 190], light: [250, 246, 236], shadow: [112, 106, 118], marks: 'birch' }, rx: 0.84, ry: 1.1, cy: 0.03, zA: 0.04 },
+  // clear gold, light and wide, on dark furrowed bark
+  'Honey Locust': { turns: [FAM.butter, FAM.gold, FAM.gold], bark: { body: [86, 74, 70], light: [158, 142, 128], shadow: [36, 30, 32] }, rx: 1.08, ry: 0.9 },
+  // russet and bronze, a massive spreading crown on grey bark
+  'Thunder Oak': { turns: [FAM.olive, FAM.russet, FAM.russet], bark: { body: [100, 92, 84], light: [172, 160, 142], shadow: [42, 36, 36] }, rx: 1.06, cy: -0.02 },
+  Oak: { turns: [FAM.olive, FAM.gold, FAM.russet] },
 }
 
 /** Sample a cubic Bezier into n points. */
@@ -210,6 +229,8 @@ export function buildTree(data: YearData): TreeModel {
   // them by its commits, one after another through that day. What the small repo keeps as its own is
   // when those days were, how they shared the work, the slimmer trunk, and the kind of tree.
   const MIN_UNITS = 14
+  /** For a split young repo: which of its days (or weeks) each branch grew on. */
+  const dayOf: number[] = []
   if (units.length && units.length < MIN_UNITS) {
     const tot = units.reduce((a, u) => a + u.commits, 0) || 1
     const raw = units.map((u) => (MIN_UNITS * u.commits) / tot)
@@ -220,7 +241,7 @@ export function buildTree(data: YearData): TreeModel {
     const split: Unit[] = []
     units.forEach((u, j) => {
       const n = parts[j]
-      for (let i = 0; i < n; i++) split.push({ ...u, t0: u.t0 + (i / n) * u.grow * 0.6, commits: u.commits / n })
+      for (let i = 0; i < n; i++) { split.push({ ...u, t0: u.t0 + (i / n) * u.grow * 0.6, commits: u.commits / n }); dayOf.push(j) }
     })
     units.splice(0, units.length, ...split)
   }
@@ -239,6 +260,14 @@ export function buildTree(data: YearData): TreeModel {
   // the shape of this kind of tree, a little narrower when there are fewer leaves to fill it
   const name = treeName(data)
   const st = styleFor(name.noun)
+  {
+    const look = LOOKS[name.noun]
+    if (look) {
+      if (look.turns) st.turns = look.turns
+      if (look.bark) st.bark = look.bark
+      st.rx *= look.rx ?? 1; st.ry *= look.ry ?? 1; st.cy += look.cy ?? 0; st.zA += look.zA ?? 0
+    }
+  }
   const fill = clamp01(Math.log(Math.max(2, nLeaves)) / Math.log(900))
   const fill0 = clamp01(Math.log(Math.max(2, nLeaves0)) / Math.log(900))
   st.rx *= 0.62 + 0.38 * fill
@@ -248,9 +277,27 @@ export function buildTree(data: YearData): TreeModel {
   const lean = (rand() - 0.5) * 0.05
 
   // limbs: the active weeks in a few unbroken stretches of the year, each stretch one limb
-  const L = units.length <= 2 ? 1 : Math.max(2, Math.min(st.kind === 'evergreen' ? 9 : 6, Math.round(1.05 * Math.sqrt(units.length))))
+  // (a young repo's limbs are its days: each day's work one limb, the busiest days two, so the crown
+  // leans the way the work went: one big day is one big limb, an even few days an even crown)
+  const nDays = dayOf.length ? dayOf[dayOf.length - 1] + 1 : 0
+  const L = nDays ? Math.max(3, Math.min(6, nDays)) : units.length <= 2 ? 1 : Math.max(2, Math.min(st.kind === 'evergreen' ? 9 : 6, Math.round(1.05 * Math.sqrt(units.length))))
   const groups: Unit[][] = Array.from({ length: L }, () => [])
-  {
+  if (nDays && nDays <= L) {
+    const dayC = Array.from({ length: nDays }, (_, j) => units.reduce((a, u, i) => a + (dayOf[i] === j ? u.commits : 0), 0))
+    const dayN = Array.from({ length: nDays }, (_, j) => dayOf.filter((d) => d === j).length)
+    const per = dayC.map(() => 1)
+    for (let left = L - nDays; left > 0; left--) {
+      let best = -1
+      for (let j = 0; j < nDays; j++) if (per[j] < dayN[j] && (best < 0 || dayC[j] / per[j] > dayC[best] / per[best])) best = j
+      if (best < 0) break
+      per[best]++
+    }
+    let gi = 0
+    for (let j = 0; j < nDays; j++) {
+      const mine = units.filter((_, i) => dayOf[i] === j)
+      for (let k = 0; k < per[j]; k++) groups[gi++].push(...mine.slice(Math.round((k * mine.length) / per[j]), Math.round(((k + 1) * mine.length) / per[j])))
+    }
+  } else {
     const tot = units.reduce((a, u) => a + u.commits, 0) || 1
     let c = 0
     units.forEach((u, i) => {
