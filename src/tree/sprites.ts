@@ -126,6 +126,8 @@ const PROFILE: Record<LeafShape, number[]> = {
   fine: [0.05, 1.12, 0.84, 1.14, 0.84, 1.06, 0.05, 1.08],
 }
 const SHAPE_SEED: Record<LeafShape, number> = { broad: 0, oval: 17, small: 39, fine: 61 }
+/** A single leaf's size up close, as [length, its spread, width over length, its spread]. */
+const LEAF_SIZE: Record<LeafShape, number[]> = { broad: [0.9, 0.1, 0.185, 0.05], oval: [0.8, 0.1, 0.27, 0.04], small: [0.6, 0.08, 0.36, 0.05], fine: [0.5, 0.08, 0.24, 0.04] }
 
 /**
  * A broad-leaved clump as the close view draws one (paint.ts): short sprigs of single leaves set
@@ -552,7 +554,7 @@ function paintClump(g: CanvasRenderingContext2D, cx: number, cy: number, fam: nu
 /** Single leaves, for the close view: one leaf to a cell, its stem at the left middle, pointing
  *  right, the half above its midrib turned to the light. */
 export const LEAF_L = 96, LEAF_CW = 104, LEAF_CH = 70, LEAF_VARIANTS = 6, LEAF_STEM = 4
-function paintSingle(g: CanvasRenderingContext2D, ox: number, oy: number, fam: number, shade: number, variant: number, form: Form, cap = false) {
+function paintSingle(g: CanvasRenderingContext2D, ox: number, oy: number, fam: number, shade: number, variant: number, form: Form, cap = false, leaf: LeafShape = 'broad') {
   const [H, S, L] = FAMS[fam]
   const r = rng(4201 + variant * 977 + (form === 'needle' ? 31 : form === 'weep' ? 57 : 0))
   // shadows lean blue, light leans warm
@@ -582,11 +584,14 @@ function paintSingle(g: CanvasRenderingContext2D, ox: number, oy: number, fam: n
     }
     g.restore(); return
   }
-  const len = LEAF_L * (0.9 + 0.1 * r()), w = len * (form === 'weep' ? 0.075 + 0.02 * r() : 0.185 + 0.05 * r()), bend = len * (r() - 0.5) * (form === 'weep' ? 0.22 : 0.16)
+  // (up close each kind keeps the leaf it has pulled back: a birch's small and round, a cherry's oval, a honey locust's leaflets)
+  const lf: LeafShape = form === 'broad' ? leaf : 'broad', LS = LEAF_SIZE[lf]
+  const len = LEAF_L * (LS[0] + LS[1] * r()), w = len * (form === 'weep' ? 0.075 + 0.02 * r() : LS[2] + LS[3] * r()), bend = len * (r() - 0.5) * (form === 'weep' ? 0.22 : 0.16)
+  const P = PROFILE[lf]
   const shape = () => {
     g.beginPath(); g.moveTo(0, 0)
-    g.bezierCurveTo(len * 0.2, -w * 1.08 + bend * 0.25, len * 0.66, -w * 0.9 + bend, len, bend)
-    g.bezierCurveTo(len * 0.7, w * 0.8 + bend, len * 0.24, w * 1.02 + bend * 0.25, 0, 0)
+    g.bezierCurveTo(len * P[0], -w * P[1] + bend * 0.25, len * P[2], -w * P[3] + bend, len, bend)
+    g.bezierCurveTo(len * P[4], w * P[5] + bend, len * P[6], w * P[7] + bend * 0.25, 0, 0)
     g.closePath()
   }
   if (cap) {
@@ -604,7 +609,7 @@ function paintSingle(g: CanvasRenderingContext2D, ox: number, oy: number, fam: n
   g.fillStyle = gr; g.fill()
   g.save(); g.clip()
   // the half that faces the sun
-  g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(len * 0.2, -w * 1.08 + bend * 0.25, len * 0.66, -w * 0.9 + bend, len, bend); g.quadraticCurveTo(len * 0.5, bend * 0.35, 0, 0)
+  g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(len * P[0], -w * P[1] + bend * 0.25, len * P[2], -w * P[3] + bend, len, bend); g.quadraticCurveTo(len * 0.5, bend * 0.35, 0, 0)
   g.fillStyle = hsl(hue - 7, sat * 1.02, Math.min(92, l * 1.24 + 3), 0.5 + 0.32 * k); g.fill()
   // gouache: a few loose dabs of neighbouring colour
   for (let i = 0; i < 5; i++) {
@@ -623,14 +628,14 @@ function paintSingle(g: CanvasRenderingContext2D, ox: number, oy: number, fam: n
   g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(len * 0.5, bend * 0.35, len, bend); g.stroke()
   // sun on the upper edge: the leaf's own colour, lighter, inside its outline only (a line drawn
   // round it, on a curve of its own, reads as a sticker's border)
-  g.beginPath(); g.moveTo(len * 0.06, -w * 0.5); g.bezierCurveTo(len * 0.2, -w * 1.08 + bend * 0.25, len * 0.66, -w * 0.9 + bend, len, bend)
+  g.beginPath(); g.moveTo(len * 0.06, -w * 0.5); g.bezierCurveTo(len * P[0], -w * P[1] + bend * 0.25, len * P[2], -w * P[3] + bend, len, bend)
   g.strokeStyle = hsl(hue - 12, sat * 0.85, Math.min(93, l * 1.45 + 10), 0.06 + 0.22 * k); g.lineWidth = 3; g.stroke()
   g.restore()
   g.restore()
 }
 /** Atlas of single leaves for a family, painted at k pixels per logical pixel: rows are shades, columns variants. */
-function singleAtlas(fam: number, form: Form, k: number) {
-  const key = `one|${fam}|${form}|${k}`
+function singleAtlas(fam: number, form: Form, k: number, leaf: LeafShape = 'broad') {
+  const key = `one|${fam}|${form}|${k}${leaf === 'broad' ? '' : '|' + leaf}`
   let c = baseAtlas.get(key)
   if (c) return c
   c = canvas(Math.ceil(LEAF_CW * k) * LEAF_VARIANTS, Math.ceil(LEAF_CH * k) * SHADES)
@@ -640,7 +645,7 @@ function singleAtlas(fam: number, form: Form, k: number) {
     // (each leaf kept to its own cell, a pixel in from the edge: the round end of a stalk poking into
     // the next cell comes out as a dark speck past the tip of the leaf beside it)
     g.save(); g.beginPath(); g.rect(0.5, 0.5, LEAF_CW - 1.5, LEAF_CH - 1.5); g.clip()
-    paintSingle(g, 0, 0, fam, s, v, form)
+    paintSingle(g, 0, 0, fam, s, v, form, false, leaf)
     g.restore()
   }
   baseAtlas.set(key, c)
@@ -648,8 +653,8 @@ function singleAtlas(fam: number, form: Form, k: number) {
 }
 
 /** Snow for the single leaves: one row, a cap to fit each variant. */
-function capAtlas(form: Form, k: number) {
-  const key = `cap|${form}|${k}`
+function capAtlas(form: Form, k: number, leaf: LeafShape = 'broad') {
+  const key = `cap|${form}|${k}${leaf === 'broad' ? '' : '|' + leaf}`
   let c = baseAtlas.get(key)
   if (c) return c
   c = canvas(Math.ceil(LEAF_CW * k) * LEAF_VARIANTS, Math.ceil(LEAF_CH * k))
@@ -657,7 +662,7 @@ function capAtlas(form: Form, k: number) {
   for (let v = 0; v < LEAF_VARIANTS; v++) {
     g.setTransform(k, 0, 0, k, v * Math.ceil(LEAF_CW * k), 0)
     g.save(); g.beginPath(); g.rect(0.5, 0.5, LEAF_CW - 1.5, LEAF_CH - 1.5); g.clip()
-    paintSingle(g, 0, 0, FAM.lime, 0, v, form, true)
+    paintSingle(g, 0, 0, FAM.lime, 0, v, form, true, leaf)
     g.restore()
   }
   baseAtlas.set(key, c)
@@ -763,9 +768,9 @@ function tintOf(base: HTMLCanvasElement, key: string, tint: Tint) {
 
 export const leaves = (fam: number, form: Form, tint: Tint, leaf: LeafShape = 'broad') => fast(tintOf(leafAtlas(fam, form, leaf), `${fam}|${form}|${leaf}|${K}`, tint))
 /** Single leaves at k pixels per logical pixel: a cell is ceil(LEAF_CW * k) by ceil(LEAF_CH * k). */
-export const singles = (fam: number, form: Form, tint: Tint, k: number) => fast(tintOf(singleAtlas(fam, form, k), `one|${fam}|${form}|${k}`, tint))
+export const singles = (fam: number, form: Form, tint: Tint, k: number, leaf: LeafShape = 'broad') => fast(tintOf(singleAtlas(fam, form, k, leaf), `one|${fam}|${form}|${k}${leaf === 'broad' ? '' : '|' + leaf}`, tint))
 /** Snow caps for the single leaves, in step with `singles` (same cells, one row). */
-export const singleCaps = (form: Form, tint: Tint, k: number) => fast(tintOf(capAtlas(form, k), `cap|${form}|${k}`, { dim: tint.dim, snow: 0 }))
+export const singleCaps = (form: Form, tint: Tint, k: number, leaf: LeafShape = 'broad') => fast(tintOf(capAtlas(form, k, leaf), `cap|${form}|${k}${leaf === 'broad' ? '' : '|' + leaf}`, { dim: tint.dim, snow: 0 }))
 export const snowCaps = (tint: Tint, form?: Form) => form === 'needle' ? fast(tintOf(snowAtlas(form), `snow|n|${K}`, { dim: tint.dim, snow: 0 })) : fast(tintOf(snowAtlas(), `snow|${K}`, { dim: tint.dim, snow: 0 }))
 export const glow = () => fast(glowSprite())
 /** Any other atlas, dimmed for dusk like the leaves. */

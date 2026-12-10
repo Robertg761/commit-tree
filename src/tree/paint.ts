@@ -207,7 +207,7 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
   const cw = Math.ceil(SP.LEAF_CW * k), ch = Math.ceil(SP.LEAF_CH * k)
   const atlases: (SP.Sprite | undefined)[] = []
   // snow lies on the leaves in a quiet winter
-  const snowA = c.tint.snow > 0.05 ? c.tint.snow : 0, caps = snowA ? SP.singleCaps(form, c.tint, k) : null
+  const snowA = c.tint.snow > 0.05 ? c.tint.snow : 0, caps = snowA ? SP.singleCaps(form, c.tint, k, c.m.style.leaf) : null
   const R = c.leaf * SPRAY
   const flut = 0.05 + 0.09 * Math.min(1.5, c.gust)
   const droop = style.droop
@@ -297,7 +297,7 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
         if (tf2 >= 0) fm = tf2
       }
       const row = Math.max(0, Math.min(SP.SHADES - 1, row0 + (back ? -1 : hash(hi + 7) < 0.3 ? 1 : 0)))
-      const atlas = atlases[fm] ?? (atlases[fm] = SP.singles(fm, form, c.tint, k))
+      const atlas = atlases[fm] ?? (atlases[fm] = SP.singles(fm, form, c.tint, k, m.style.leaf))
       const co = Math.cos(ang), si = Math.sin(ang)
       // the lit half of the leaf turns to the sun
       const fl = si * c.lx - co * c.ly < 0 ? -1 : 1
@@ -347,7 +347,7 @@ export function drawTuft(g: CanvasRenderingContext2D, c: SprayCtx, x: number, y:
   const fam = tfam >= 0 ? tfam : fresh
   // (an evergreen's leader ends in a little spruce of its own: coniferNear.ts)
   if (form === 'needle' && lead === 2) { drawSpruceTip(g, c, x, y, ang, size, fam, 3); return }
-  const atlas = SP.singles(fam, form, c.tint, k)
+  const atlas = SP.singles(fam, form, c.tint, k, c.m.style.leaf)
   if (c.alpha < 1) g.globalAlpha = c.alpha
   // [angle off the shoot, length, how far back from the tip]: the smallest and newest leads
   const side = hash(seed * 3.3 + 1) < 0.5 ? -1 : 1
@@ -459,12 +459,12 @@ export function drawShafts(g: CanvasRenderingContext2D, c: SprayCtx) {
 const NEAR_C = 200
 const nears = new Map<string, HTMLCanvasElement>()
 /** A fan of big leaves, out of focus and in shade: what hangs between the eye and the tree. */
-function nearSprite(fam: number, form: SP.Form, tint: SP.Tint) {
-  const key = `${fam}|${form}|${Math.round(tint.dim / 0.08)}|${Math.round(tint.snow * 3)}`
+function nearSprite(fam: number, form: SP.Form, tint: SP.Tint, leaf?: SP.LeafShape) {
+  const key = `${fam}|${form}|${Math.round(tint.dim / 0.08)}|${Math.round(tint.snow * 3)}|${leaf ?? ''}`
   let out = nears.get(key)
   if (out) return out
   if (nears.size > 16) nears.clear()
-  const atlas = SP.singles(fam, form, { dim: Math.min(0.85, tint.dim + 0.42), snow: tint.snow }, 1)
+  const atlas = SP.singles(fam, form, { dim: Math.min(0.85, tint.dim + 0.42), snow: tint.snow }, 1, leaf)
   const a = document.createElement('canvas'); a.width = a.height = NEAR_C
   const g = a.getContext('2d')!
   // five leaves from the lower left corner, reaching up and across
@@ -537,7 +537,7 @@ export function drawNear(g: CanvasRenderingContext2D, c: SprayCtx) {
     // (the dusk deepens over the fan in steps of its picture: the next step is laid over it as it comes, so
     // it darkens smoothly, not in jumps)
     const dq = c.tint.dim / 0.08, dlo = Math.floor(dq), df = dq - dlo
-    const sp = nearSprite(fam, form, { dim: dlo * 0.08, snow: c.tint.snow }), sp2 = df > 0.02 ? nearSprite(fam, form, { dim: (dlo + 1) * 0.08, snow: c.tint.snow }) : null
+    const sp = nearSprite(fam, form, { dim: dlo * 0.08, snow: c.tint.snow }, c.m.style.leaf), sp2 = df > 0.02 ? nearSprite(fam, form, { dim: (dlo + 1) * 0.08, snow: c.tint.snow }, c.m.style.leaf) : null
     // (turning, the last colour fades off it over a few days of the year: a whole fan the size of a
     // third of the screen changing colour in one frame is a flicker)
     const D = 0.05, was = famAt(turn - D)
@@ -561,7 +561,7 @@ export function drawNear(g: CanvasRenderingContext2D, c: SprayCtx) {
     g.globalAlpha = A0 * fa
     g.drawImage(sp, -s * 0.1, -s * 0.9, s, s)
     if (sp2) { g.globalAlpha = A0 * fa * df; g.drawImage(sp2, -s * 0.1, -s * 0.9, s, s); g.globalAlpha = A0 * fa }
-    if (wasA > 0.01) { g.globalAlpha = A0 * fa * Math.min(1, wasA); g.drawImage(nearSprite(was, form, c.tint), -s * 0.1, -s * 0.9, s, s) }
+    if (wasA > 0.01) { g.globalAlpha = A0 * fa * Math.min(1, wasA); g.drawImage(nearSprite(was, form, c.tint, c.m.style.leaf), -s * 0.1, -s * 0.9, s, s) }
     g.globalAlpha = A0
     g.restore()
   }
