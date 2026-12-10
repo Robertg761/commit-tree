@@ -143,7 +143,13 @@ export function drawNearBoughs(g: CanvasRenderingContext2D, c: SprayCtx, want: (
     // right behind it not drawn, the rest in fewer, longer pieces)
     if (b.z < -0.8) continue
     const Ls = Math.hypot(x1 - x0, y1 - y0)
-    const k = Math.max(1, Math.min(7, Math.round(Ls / (piece * (b.z < -0.3 ? 1.7 : 1)))))
+    // (a bough on our side in several short sprays, so those clear of the trunk are in front of it
+    // and its wood is in its needles: in one long one, begun at the trunk, it all went behind and the
+    // bough in front was a bare horn)
+    const front = b.z > -0.25
+    const k = front ? Math.max(Ls > c.leaf * 1.6 ? 2 : 1, Math.min(8, Math.round(Ls / (c.leaf * 1.05)))) : Math.max(1, Math.min(7, Math.round(Ls / (piece * (b.z < -0.3 ? 1.7 : 1)))))
+    // (and a few of those coming straight at us hang across the trunk, in front of it)
+    const cross = b.z > 0.7 && hash(bi * 7.7 + 1.3) < 0.5
     // (which way it droops: out from the trunk, the way the bough goes)
     const flip = b.xs[n - 1] - b.xs[0] >= 0 ? 1 : -1
     const fam = greens[Math.floor(hash(bi * 1.37) * greens.length)]
@@ -151,7 +157,8 @@ export function drawNearBoughs(g: CanvasRenderingContext2D, c: SprayCtx, want: (
       // its piece of the bough: from a little way out from the trunk to the tip
       const ua = 0.1 + 0.9 * (j / k), ub = 0.1 + 0.9 * ((j + 1) / k), um = (ua + ub) / 2
       const fa = ua * (n - 1), fb = ub * (n - 1), fm = um * (n - 1)
-      const im = Math.min(n - 2, Math.floor(fm)), fr = fm - im
+      // (it opens as the bough reaches it: a growing bough's tip is in its needles, not a bare point)
+      const im = Math.min(n - 2, Math.floor(fa)), fr = fa - im
       const open = b.ts[im] + (b.ts[im + 1] - b.ts[im]) * fr
       if (open > to || open <= from) continue
       const grow = c.still ? 1 : clamp01((t - open) / c.popDur)
@@ -168,10 +175,13 @@ export function drawNearBoughs(g: CanvasRenderingContext2D, c: SprayCtx, want: (
       // needles is a horn)
       // (asked where the piece begins, its end toward the trunk: a spray whose middle is clear of the
       // trunk still reaches back over it, over the squirrel's hole and the owl's)
-      const ia = Math.min(n - 1, Math.floor(fa))
-      probe.d = 1; probe.ab = k2; probe.ai = ia; probe.x = lb.ax + (b.xs[ia] - lb.ax) * q; probe.y = lb.ay + (b.ys[ia] - lb.ay) * q
-      const clear = frontPass ? want(probe) : !want(probe)
-      if ((b.z > -0.25 && clear) !== frontPass) continue
+      // (a bough on our side, asked where its piece's middle is: its pieces are short enough that the
+      // spray reaches back only to the trunk's edge)
+      const ia = Math.min(n - 1, Math.floor(front ? fm : fa)), iu = front ? Math.min(1, fm - ia) : 0, ib = Math.min(n - 1, ia + 1)
+      probe.d = 1; probe.ab = k2; probe.ai = ia
+      probe.x = lb.ax + (b.xs[ia] + (b.xs[ib] - b.xs[ia]) * iu - lb.ax) * q; probe.y = lb.ay + (b.ys[ia] + (b.ys[ib] - b.ys[ia]) * iu - lb.ay) * q
+      const clear = cross || (frontPass ? want(probe) : !want(probe))
+      if ((front && clear) !== frontPass) continue
       const dx = (bx - ax) * flip, dy = by - ay
       let ang = Math.hypot(dx, dy) > 2 ? Math.atan2(dy, dx) - 0.2 : 0.15
       ang = Math.max(-0.55, Math.min(0.85, ang)) + sway * Math.sin(c.time * 1.7 + bi * 1.3 + j * 2.1)
@@ -218,4 +228,32 @@ export function drawSpruceTip(g: CanvasRenderingContext2D, c: SprayCtx, x: numbe
   stamp(x - co0 * L * 0.12, y - si0 * L * 0.12, ang + flut * 0.5 * Math.sin(c.time * 2.3), L * 0.3, Math.min(SP.SHADES - 1, row + 1), 3)
   g.setTransform(tf)
   g.globalAlpha = 1
+}
+
+/**
+ * An evergreen's twig up close (paint.ts drawSprays): a short spray of the boughs' own needles, out
+ * from where it leaves its wood (ax, ay) toward its clump (tx, ty), drooping as they do; not a fan of
+ * single pale needles beside them, a second needle style on the same tree.
+ */
+export function drawNearTwig(g: CanvasRenderingContext2D, c: SprayCtx, ax: number, ay: number, tx: number, ty: number, fam: number, row0: number, seed: number, grow: number) {
+  const tf = g.getTransform()
+  const snowA = c.tint.snow > 0.05 ? c.tint.snow : 0
+  const sp = SP.tinted(atlas(fam, false), `nb|${fam}`, snowA ? { dim: c.tint.dim, snow: c.tint.snow * 0.4 } : c.tint)
+  const dx = tx - ax, dy = ty - ay, d = Math.hypot(dx, dy)
+  const flip = dx >= 0 ? 1 : -1
+  const len = Math.min(c.leaf * 1.7, Math.max(c.leaf * 0.9, d * 0.85)) * (0.45 + 0.55 * grow)
+  let ang = d > 2 ? Math.atan2(dy, dx * flip) - 0.15 : 0.3
+  ang = Math.max(-0.6, Math.min(0.9, ang)) + (c.still ? 0 : 0.03 * Math.min(1.5, c.gust) * Math.sin(c.time * 1.6 + seed))
+  const co = Math.cos(ang), si = Math.sin(ang)
+  const cx = ax + co * flip * len * 0.5, cy = ay + si * len * 0.5
+  if (cx + len < 0 || cx - len > c.W || cy + len < 0 || cy - len > c.H) return
+  const sc = len / CHORD, a = co * sc * flip, bq = si * sc, cq = -si * sc * flip, dd = co * sc
+  g.setTransform(tf.a * a + tf.c * bq, tf.b * a + tf.d * bq, tf.a * cq + tf.c * dd, tf.b * cq + tf.d * dd, tf.a * cx + tf.c * cy + tf.e, tf.b * cx + tf.d * cy + tf.f)
+  const row = Math.max(0, Math.min(SP.SHADES - 2, row0 - 1)), v = hash(seed * 1.9) < 0.5 ? 0 : 1
+  g.drawImage(sp, v * HC + CX0, row * HC + CY0, CW, CH, CX0 - HC / 2, CY0 - HC / 2, CW, CH)
+  if (snowA) {
+    const sn = SP.tinted(atlas(FAM.pine, true), 'nb|snow', { dim: c.tint.dim, snow: 0 })
+    const a0 = g.globalAlpha; g.globalAlpha = a0 * snowA; g.drawImage(sn, v * HC + CX0, CY0, CW, CH, CX0 - HC / 2, CY0 - HC / 2, CW, CH); g.globalAlpha = a0
+  }
+  g.setTransform(tf)
 }

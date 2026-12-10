@@ -6,7 +6,7 @@ import { FAM } from './model'
 import * as SP from './sprites'
 import { arrive, arriving } from './clock'
 import { nearFans, perched } from './room'
-import { drawNearBoughs, drawSpruceTip } from './coniferNear'
+import { drawNearBoughs, drawNearTwig, drawSpruceTip } from './coniferNear'
 
 /** What the close view needs to know of the camera (camera.ts nearSpec). */
 export interface NearSpec {
@@ -273,6 +273,8 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
     const young = age < 12 && style.kind !== 'evergreen'
     const shade = l.sl + (l.sr - l.sl) * c.sunR
     const row0 = Math.min(SP.SHADES - 1, Math.floor((0.25 + shade * 0.75) * SP.SHADES))
+    // (an evergreen's twig is a spray of its boughs' own needles: coniferNear.ts)
+    if (style.kind === 'evergreen') { drawNearTwig(g, c, ax, ay, tx, ty, green, row0, h0, grow); continue }
     // (a conifer's twig is clothed along its length)
     const n = form === 'needle' ? 13 : droop > 0.6 ? 8 + Math.floor(hash(h0 + 2) * 3) : 5 + Math.floor(hash(h0 + 2) * 3)
     // (a willow's whip is in leaf from where it leaves its wood: not a length of bare wire with leaves at its end)
@@ -346,8 +348,9 @@ export function drawTuft(g: CanvasRenderingContext2D, c: SprayCtx, x: number, y:
   // one colour for the tip: the tree's own autumn once the front has reached it (the tips are the top)
   const tfam = turnFam(c.m, turnOf(c.m, c.st), c.m.bounds.maxY * 0.9, 0.5, hash(seed * 1.7 + 2))
   const fam = tfam >= 0 ? tfam : fresh
-  // (an evergreen's leader ends in a little spruce of its own: coniferNear.ts)
+  // (an evergreen's leader ends in a little spruce of its own: coniferNear.ts; a bough's tip is in its own needles)
   if (form === 'needle' && lead === 2) { drawSpruceTip(g, c, x, y, ang, size, fam, 3); return }
+  if (form === 'needle' && lead === 0) return
   const atlas = SP.singles(fam, form, c.tint, k, c.m.style.leaf)
   if (c.alpha < 1) g.globalAlpha = c.alpha
   // [angle off the shoot, length, how far back from the tip]: the smallest and newest leads
