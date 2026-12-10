@@ -5,12 +5,13 @@ import type { TreeModel, Branch, Leaf } from './model'
 import { FAM } from './model'
 import { drawBack, drawFront, drawGround, clamp01, hash, palette, mixc, rgb, type SceneOpts } from './scene'
 import * as SP from './sprites'
-import { drawCritters } from './critters'
-import { drawBirds, drawFlowers, drawFruit, setBlooms } from './life'
+import { critterSpots, drawCritters, prepCritters } from './critters'
+import { birdSpots, birdsHere, drawBirds, drawFlowers, drawFruit, fruitSpot, setBlooms } from './life'
+import { settle, type Spot } from './room'
 import { barkLook, paintBark } from './bark'
 import { KEPT, KS, WR, WX, WY, keepWood, resetWood } from './wood'
 import { CLEAR, seasonMix, weatherAt } from './weather'
-import { SPRAY, drawDapples, drawDeep, drawNear, drawShafts, drawSprays, drawTuft, nearOf, poseFlowers, turnFam, turnOf, type NearSpec, type SprayCtx } from './paint'
+import { SPRAY, drawDapples, drawDeep, drawNear, drawShafts, drawSprays, drawTuft, fallOf, fallen, nearOf, poseFlowers, shedOf, turnFam, turnOf, type NearSpec, type SprayCtx } from './paint'
 
 export interface View { s: number; x0: number; gy: number }
 
@@ -185,13 +186,18 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   // pulled back (the finale) as clumps. Between the two, one fades into the other.
   const nearSet = o.near && !still ? nearOf(m, o.near) : null
   const ratio = nearSet ? (v.s * m.scale(t)) / o.near!.px(t) : 0
-  // (the finale's view is never more than two thirds of the climbing camera's scale: camera.ts s1)
-  const farA = nearSet ? 1 - smooth((ratio - 0.72) / 0.2) : 1, nearA = 1 - farA
+  // (the one fades into the other over much of the pull-back: from just below the climbing scale to
+  // most of the way to the finale's, which is never more than two thirds of it, camera.ts s1)
+  const lo = Math.min(0.72, Math.pow(Math.min(0.67, o.near?.fin ?? 0.67), 0.8)), hi = 0.96
+  const farA = nearSet ? 1 - smooth((Math.log(Math.max(1e-3, ratio)) - Math.log(lo)) / (Math.log(hi) - Math.log(lo))) : 1, nearA = 1 - farA
+  // (and the close view's leaves shrink with the tree as it goes, rather than stay leaf-sized on a shrinking tree)
+  const nearLeaf = nearSet ? o.near!.leaf * Math.min(1, ratio / 0.94) : 0
   // (in the close view the only clumps left are the blurred ones behind: the small sprites do)
   const detail = farA < 0.01 ? 1 : detailFor(clumpR(m) * leafK, dev)
   SP.setDetail(detail)
-  const sprayR = nearSet ? o.near!.leaf * SPRAY : 0
-  if (nearSet && nearA > 0.5) poseFlowers(m, nearSet, (o.near!.leaf * 0.9) / S)
+  const sprayR = nearLeaf * SPRAY
+  // (pulling back, they ease from their twigs to their places in the crown, rather than jump there)
+  if (nearSet && nearA > 0.02) poseFlowers(m, nearSet, t, (nearLeaf * 0.9) / S, smooth((nearA - 0.15) / 0.7))
   // what sits in the tree (flowers, birds, the fruit, the critters) is sized by the leaves around it
   const lifeK = leafK * farA + (sprayR / clumpR(m)) * nearA
   // wind: the higher up, the more it moves
@@ -225,7 +231,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   const cache = !still && visible >= 80 && farA > 0.01
   const deepOn = !still && nearA > 0.01
   const turnQ = m.style.autumn.length ? Math.round(24 * clamp01((st - 258) / 62)) : 0
-  const key = `${Math.round(dim / 0.04)}|${Math.round(snow * 3)}|${Math.round(sunR / 0.1)}|${turnQ}|${quality.toFixed(2)}|${detail}`
+  const key = `${Math.round(dim / 0.04)}|${Math.round(snow * 3)}|${Math.round(sunR / 0.1)}|${turnQ}|${Math.round(fallOf(m, st) * 10)}|${quality.toFixed(2)}|${detail}`
   // the back of the crown is cached at half the screen's resolution on a dense screen, and at no
   // more than three quarters once the governor has stepped down (it is shade behind the lit leaves)
   // (the deep of the crown, in the close view, is painted small on purpose: stretched to the screen it is out of focus)
@@ -433,11 +439,13 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       const reach = pr * (b.parent === 0 ? 2.7 : 2.2), amt = b.parent === 0 ? 1 : cut ? 0.25 : 0.5
       for (let i = 0; i < cnt; i++) { const d = total - DL[i]; if (d > reach) break; const u = 1 - d / reach; PR[i] *= 1 + amt * u * u }
     }
-    // it ends in a bud, not a cut
+    // it ends in a bud, not a cut: a growing one in a pointed bud, a finished one rounded off
+    // (a needle there, with no leaves on it, reads as a thorn)
     if (b.kind !== 4) {
       const dx = PX[cnt - 1] - PX[cnt - 2], dy = PY[cnt - 1] - PY[cnt - 2], l = Math.hypot(dx, dy) || 1, rt = PR[cnt - 1]
-      PX[cnt] = PX[cnt - 1] + (dx / l) * rt * 1.3; PY[cnt] = PY[cnt - 1] + (dy / l) * rt * 1.3; PR[cnt] = rt * 0.72; cnt++
-      PX[cnt] = PX[cnt - 2] + (dx / l) * rt * 2.3; PY[cnt] = PY[cnt - 2] + (dy / l) * rt * 2.3; PR[cnt] = rt * 0.1; cnt++
+      const sharp = growing || cut
+      PX[cnt] = PX[cnt - 1] + (dx / l) * rt * (sharp ? 1.3 : 0.8); PY[cnt] = PY[cnt - 1] + (dy / l) * rt * (sharp ? 1.3 : 0.8); PR[cnt] = rt * (sharp ? 0.72 : 0.8); cnt++
+      PX[cnt] = PX[cnt - 2] + (dx / l) * rt * (sharp ? 2.3 : 1.35); PY[cnt] = PY[cnt - 2] + (dy / l) * rt * (sharp ? 2.3 : 1.35); PR[cnt] = rt * (sharp ? 0.1 : 0.42); cnt++
       if (growing && b.kind <= 2 && nearA > 0.5 && rt > 1.2) tips.push(PX[cnt - 1], PY[cnt - 1], Math.atan2(dy, dx), rt, bi)
     }
     // smooth curves: more points where the piece is long on screen
@@ -629,7 +637,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   }
   // the close view's twigs of leaves, drawn live so every leaf moves on its own
   const sprays: SprayCtx | null = nearSet && nearA > 0.01 ? {
-    m, t, st, time, X, Y, lam: lamNow, lx, ly, sunR, tint, leaf: o.near!.leaf, popDur, gust,
+    m, t, st, time, X, Y, lam: lamNow, lx, ly, sunR, tint, leaf: nearLeaf, popDur, gust,
     wood: rgb(mixc(body, shadow, 0.3)), woodLit: rgb(light, 0.7), alpha: nearA, W, H, quality,
     sun: (1 - pal.dusk * 0.55) * (1 - Math.max(wth.rain, wth.fog) * 0.9) * (1 - wth.snow * 0.5), ox: v.x0, oy: v.gy,
   } : null
@@ -672,7 +680,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       // (in autumn it stays cool: dusk blue behind the turning leaves, so they and the wood stand out from it)
       let c = mixc([26, 80, 72], [52, 64, 92], fallK)
       c = mixc(mixc(c, air, 0.22), [30, 28, 58], dim * 0.8)
-      const cx = (v.x0 + W / 2) / 2, cy = H * 0.42, rad = Math.hypot(W, H) * 0.62, a = 0.6 * leafy * nearA
+      const cx = (v.x0 + W / 2) / 2, cy = H * 0.42, rad = Math.hypot(W, H) * 0.62, a = 0.6 * leafy * nearA * (1 - 0.4 * fallOf(m, st))
       const gr = dg.createRadialGradient(cx, cy, rad * 0.12, cx, cy, rad)
       gr.addColorStop(0, rgb(c, a)); gr.addColorStop(0.5, rgb(c, a * 0.82)); gr.addColorStop(1, rgb(c, 0))
       dg.fillStyle = gr; dg.fillRect(0, 0, W, H)
@@ -684,7 +692,9 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     }
     const L = layer(2)
     // (a sapling has no far side: a few blurred clumps behind its first leaves would be a smudge)
-    const deepA = nearA * smooth((visible - 25) / 110)
+    // (it leaves first as the camera pulls back: stretched to a wider view its blurred clumps read as flat
+    // dark shapes in the sky, and the far view's crown already stands in for it)
+    const deepA = smooth((nearA - 0.35) / 0.6) * smooth((visible - 25) / 110)
     // (and the far side of an autumn crown is hazed further, toward that blue: embers in the dusk, not a wall of red)
     const haze = mixc(air, [44, 50, 82], fallK * 0.7).map((c) => Math.round(c / 8) * 8) as [number, number, number]
     if (L && deepA > 0.01) { dg.globalAlpha = deepA; composite(dg, soften(L, rgb(haze), Math.round((0.36 + 0.26 * fallK) * 25) / 25), sway); dg.globalAlpha = 1 }
@@ -713,7 +723,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   // up close only the newest few blossoms are in bloom and the newest birds here (life.ts): the rest
   // have set, or flown on. Pulled back they are all there.
   const fewK = nearSet ? smooth((nearA - 0.3) / 0.4) : 0, wideView = W > 700
-  setBlooms(m, t, nearSet ? (wideView ? 4 : 3) : 0, fewK)
+  setBlooms(m, t, nearSet ? (wideView ? 3 : 2) : 0, fewK)
   // the twigs that hang behind the trunk and the limbs in front
   twigs(3)
   if (bloomAt) drawFlowers(g, m, t, X, Y, cr, still, tint, W, H, (k) => bloomAt[k] === 0)
@@ -733,7 +743,15 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   // (in the close view, of a twig of leaves)
   const tintC = (c: HTMLCanvasElement, key: string) => SP.tinted(c, key, tint)
   const air = { cold: seasonMix(st).winter, wet: wth.rain }
-  drawCritters(g, m, t, X, Y, cr, time, still, tintC, 'trunk', air, lx < 0, fewK)
+  // who is here today, and where: where two would sit on top of each other, one steps out (room.ts)
+  prepCritters(m, t, fewK)
+  birdsHere(m, t, nearSet ? 1 : 0, fewK)
+  const spots: Spot[] = []
+  critterSpots(m, t, X, Y, cr, air.cold, spots)
+  birdSpots(m, t, X, Y, cr, spots)
+  fruitSpot(m, t, X, Y, cr, spots)
+  settle(spots, time, still)
+  drawCritters(g, m, t, X, Y, cr, time, still, tintC, 'trunk', air, lx < 0, -1)
   paintWood(g, front, false)
 
   // two baby leaves at the tip, until the first real ones arrive
@@ -761,7 +779,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   drawFlowers(g, m, t, X, Y, cr, still, tint, W, H, bloomAt ? (k) => bloomAt[k] === 2 : undefined)
   drawFruit(g, m, t, X, Y, cr, time, still, tint)
   drawCritters(g, m, t, X, Y, cr, time, still, tintC, 'front', air, lx < 0)
-  drawBirds(g, m, t, X, Y, cr, time, still, tint, W, H, lx < 0, nearSet ? 1 : 0, fewK)
+  drawBirds(g, m, t, X, Y, cr, time, still, tint, W, H, lx < 0)
   // the close view's air: shafts of sun, and the leaves nearest the eye
   if (sprays) { drawShafts(g, sprays); drawNear(g, sprays) }
   // (the golden fruit's light comes through whatever hangs in front of it)
@@ -1012,8 +1030,11 @@ function drawLeaves(g: CanvasRenderingContext2D, m: TreeModel, t: number, st: nu
   const caps = snow > 0.05 ? SP.snowCaps(tint) : null
   const fl = still ? 0 : 0.0028 * Math.min(1, FLUTTER_REF / leafK)
   const spark = Math.min(0.9, popDur * 0.6)
+  // (late in autumn the crown thins: whole clumps of the older growth are gone)
+  const fall = fallOf(m, st)
   for (const l of m.order) {
     if (l.t > to || l.t <= from) continue
+    if (fallen(shedOf(fall, t, l), l.h1 * 31 + l.h2 * 17, 0.6)) continue
     const shade = l.sl + (l.sr - l.sl) * sunR
     const row = Math.min(SP.SHADES - 1, Math.floor(shade * SP.SHADES))
     if ((l.d < -0.3 ? 0 : row <= 1 ? 1 : 2) !== layer) continue

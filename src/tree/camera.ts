@@ -172,7 +172,8 @@ export function nearSpec(m: TreeModel, W: number, H: number, wide: boolean): Nea
   const Wv = wide ? W - CARDS : W
   const k = trackOf(m)
   const eye = (t: number) => { const q = Math.max(0, Math.min(k.n - 1.001, t - m.start)), i = Math.floor(q); return k.fy[i] + (k.fy[i + 1] - k.fy[i]) * (q - i) }
-  return { px: (t) => climbView(m, t, W, H, wide).s * m.scale(t), key: `${W}x${H}`, leaf: leafLen(Wv, H), trunk: eyeTrunkPx(Wv), eye }
+  const fin = finaleView(m, W, H, wide).s / climbView(m, m.end, W, H, wide).s
+  return { px: (t) => climbView(m, t, W, H, wide).s * m.scale(t), key: `${W}x${H}`, leaf: leafLen(Wv, H), trunk: eyeTrunkPx(Wv), eye, fin }
 }
 
 /** How big a clump of leaves is on screen on day t, as a radius in CSS pixels: a twig of single

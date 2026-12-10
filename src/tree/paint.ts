@@ -17,11 +17,15 @@ export interface NearSpec {
   trunk: number
   /** How high on the trunk the camera looks on day t (tree space). */
   eye: (t: number) => number
+  /** The finale's scale as a share of the climbing camera's at the year's end: how far the pull-back goes. */
+  fin?: number
 }
 /** The radius of a twig of leaves, in leaf lengths. */
 export const SPRAY = 1.45
 /** How far apart drawn twigs are, in twig radii: far enough that the wood shows between them. */
 const GAP = 1.25
+/** The longest a drawn twig reaches from its wood, in twig radii. */
+const REACH = 1.9
 
 const hash = (n: number) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x) }
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x))
@@ -32,6 +36,19 @@ const clamp01 = (x: number) => Math.max(0, Math.min(1, x))
 const TURNS: Record<string, number[]> = { cherry: [FAM.gold, FAM.orange, FAM.red], oak: [FAM.olive, FAM.gold, FAM.orange], willow: [FAM.olive, FAM.gold, FAM.gold], sapling: [FAM.gold, FAM.orange, FAM.red] }
 /** How far through autumn day st is, 0..1 (nothing turns on an evergreen). */
 export const turnOf = (m: TreeModel, st: number) => (m.style.autumn.length ? clamp01((st - 258) / 62) : 0)
+/** How far into leaf fall day st is, 0..1: from late October to the start of December (an evergreen keeps its needles). */
+export const fallOf = (m: TreeModel, st: number) => (m.style.autumn.length ? clamp01((st - 292) / 42) : 0)
+/**
+ * How bare the twig (or clump) of leaf l is on day t, 0..1, `q` into the fall. The leaves of the
+ * last few weeks hold on: the newest growth is still in leaf when the old crown is thinning, so
+ * late in the year the picture opens up and the wood shows, and the tree isn't a wall of red.
+ */
+export function shedOf(q: number, t: number, l: Leaf) {
+  if (q <= 0) return 0
+  return q * clamp01((t - l.t - 8) / 34)
+}
+/** Has this leaf (or clump) fallen? `h` is its own seed, `most`: the share of leaves that go when a twig is bare. */
+export const fallen = (shed: number, h: number, most: number) => shed > 0 && hash(h * 7.13 + 0.5) < shed * most
 /**
  * The colour family a twig at height `by` has turned to (-1: still green). h1 and h2 are the twig's
  * own two random numbers; `lag` holds a leaf a step behind its twig.
@@ -120,13 +137,25 @@ export function nearOf(m: TreeModel, spec: NearSpec): Near {
   return n
 }
 
-/** After model.pose: move each flower onto the twig it grows on in the close view. */
-export function poseFlowers(m: TreeModel, n: Near, leafUnits: number) {
+/**
+ * After model.pose: move each flower onto the twig it grows on in the close view (where drawSprays
+ * draws that twig: no further from its wood than a twig reaches). `w` 0..1: how far to move it
+ * there from its place in the crown (the pull-back to the whole tree eases it back).
+ */
+export function poseFlowers(m: TreeModel, n: Near, t: number, leafUnits: number, w = 1) {
+  if (w <= 0) return
+  const reach = (leafUnits / 0.9) * SPRAY * REACH
   m.flowers.forEach((f, k) => {
     const i = n.host[k]
     if (i < 0) return
     const l = m.leaves[i], a = hash(k * 7.31 + 3) * Math.PI * 2, r = leafUnits * (0.25 + 0.6 * hash(k * 3.17 + 1))
-    f.x = l.x + Math.cos(a) * r; f.y = l.y + Math.sin(a) * r * 0.6
+    const b = m.branches[l.ab], lb = b.limb >= 0 ? m.limbs[b.limb] : null, q = lb ? m.lam(b.limb, t) : 1
+    const wx = lb ? lb.ax + (b.xs[l.ai] - lb.ax) * q : b.xs[l.ai], wy = lb ? lb.ay + (b.ys[l.ai] - lb.ay) * q : b.ys[l.ai]
+    let cx = l.x, cy = l.y
+    const d = Math.hypot(cx - wx, cy - wy)
+    if (d > reach) { cx = wx + ((cx - wx) / d) * reach; cy = wy + ((cy - wy) / d) * reach }
+    const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r * 0.6
+    f.x += (x - f.x) * w; f.y += (y - f.y) * w
   })
 }
 
@@ -174,6 +203,7 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
   if (c.alpha < 1) g.globalAlpha = c.alpha
   const from = c.from ?? -Infinity, to = Math.min(t, c.to ?? t)
   const bx0 = c.box ? c.box.x0 : 0, by0 = c.box ? c.box.y0 : 0, bx1 = c.box ? c.box.x1 : c.W, by1 = c.box ? c.box.y1 : c.H
+  const fall = fallOf(m, st)
   for (const l of m.order) {
     if (l.nk !== 1 || l.t > to || l.t <= from || !want(l)) continue
     const age = t - l.t
@@ -189,9 +219,10 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
     let ux = cx - ax, uy = cy - ay, d = Math.hypot(ux, uy)
     const h0 = l.h1 * 53.7 + l.h2 * 17.3 + l.v
     if (d < R * 0.35) { const a = droop > 0.6 ? Math.PI / 2 + (hash(h0) - 0.5) : -Math.PI / 2 + (hash(h0) - 0.5) * 2.6; ux = Math.cos(a); uy = Math.sin(a); d = 0 } else { ux /= d; uy /= d }
-    // a twig never longer than a few leaves: a far clump hangs from a point nearer to it
-    const reach = R * 1.9
-    if (d > reach) { ax = cx - ux * reach; ay = cy - uy * reach; d = reach }
+    // a twig is never longer than a few leaves: a clump that sits further out than that is drawn
+    // nearer the wood it grows from (never hung from a point in the air, leaving its stalk bare)
+    const reach = R * REACH
+    if (d > reach) d = reach
     const len = (d + R * 0.55) * grow
     const tx = ax + ux * len, ty = ay + uy * len
     // it bows a little, and sags under its leaves
@@ -209,9 +240,12 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
     // (a conifer's twig is clothed along its length)
     const n = form === 'needle' ? 13 : 5 + Math.floor(hash(h0 + 2) * 3)
     const u0 = Math.max(0.12, 1 - (R * 1.75) / Math.max(1, len))
+    // (late in autumn the older twigs are letting their leaves go: a few cling on, the rest are bare twig)
+    const shed = shedOf(fall, t, l), most = 0.55 + 0.4 * hash(h0 + 21)
     const stamp = (i: number, back: boolean) => {
       const hi = h0 + i * 9.13
       if ((hash(hi + 4) < 0.42) !== back) return
+      if (fallen(shed, hi + 13, most)) return
       const last = i === n
       const u = last ? 1 : u0 + (1 - u0) * ((i + 0.5) / n), f = (u - u0) / (1 - u0 || 1)
       const [px, py, ta] = at(u)
@@ -292,8 +326,10 @@ export function drawDeep(g: CanvasRenderingContext2D, m: TreeModel, _t: number, 
   const C = SP.cell(), span = SP.CELL / SP.CLUMP_R
   const deep: SP.Tint = { dim: Math.min(0.8, tint.dim + 0.3), snow: tint.snow }
   const atlases: (SP.Sprite | undefined)[] = []
+  const fall = fallOf(m, st)
   for (const l of m.order) {
     if (l.nk !== 2 || l.t > to || l.t <= from) continue
+    if (fallen(shedOf(fall, _t, l), l.h1 * 31 + l.h2 * 17, 0.75)) continue
     const px = X(l.x, l.y), py = Y(l.y), rr = R * (0.85 + 0.5 * l.h2), d = rr * span, h = d / 2
     if (px + h < box.x0 || px - h > box.x1 || py + h < box.y0 || py - h > box.y1) continue
     let fam = style.greens[Math.floor(l.h1 * style.greens.length)]
@@ -418,7 +454,7 @@ export function drawNear(g: CanvasRenderingContext2D, c: SprayCtx) {
   // (a young tree has no crown to look out through yet)
   let leaves = 0
   for (const l of m.leaves) if (l.t <= c.t && ++leaves >= 160) break
-  const leafy = clamp01((leaves - 40) / 120)
+  const leafy = clamp01((leaves - 40) / 120) * (1 - 0.75 * fallOf(m, c.st))
   if (leafy <= 0) return
   const k0 = Math.floor((-size - y0) / P), k1 = Math.ceil((H + size - y0) / P)
   g.globalAlpha = c.alpha * 0.9 * leafy

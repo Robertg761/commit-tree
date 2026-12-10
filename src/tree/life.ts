@@ -8,6 +8,7 @@ import type { TreeModel } from './model'
 import * as SP from './sprites'
 import { BIRD_BOX, BLOOMS, SET_BOX, SPRAY_BOX, coatOf, paintBird, paintFruit, paintSet, paintSpray, rng, soft } from './painters'
 import { seatOn } from './seat'
+import { seen, type Spot } from './room'
 
 /** The sizes things are painted at for detail 1: right for a clump radius of 120 px. */
 const R0 = 20, S0 = 104, F0 = 29
@@ -86,7 +87,7 @@ const DRIFT = 3
 /** A cherry is named for its releases: it keeps more of them, in bigger drifts, so that pulled back it is a tree in bloom. */
 const CHERRY_BLOOMS = 60, CHERRY_DRIFT = 5
 /** How many set blossoms stay on the tree, for each one still in bloom. */
-const HIPS_PER = 1.5
+const HIPS_PER = 0.6
 /** After a frame is drawn: is blossom n long over, its hips gone too? (So a tap where it was finds nothing.) */
 export const bloomGone = (n: number) => n < goneOf.length && goneOf[n] > 0.5
 /**
@@ -154,72 +155,151 @@ export function drawFlowers(g: CanvasRenderingContext2D, m: TreeModel, t: number
   }
 }
 
+/** How far under the wood its stalk is tied to the model has the fruit's middle (tree units: model.ts). */
+const HANG = 0.028
+/**
+ * Where the fruit hangs on screen: tied by its stalk to the wood above it (to the underside of
+ * it, where that wood is painted), its middle a stalk's length below. Its size and the picture's scale too.
+ */
+function fruitHang(m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number) {
+  const f = m.fruit!
+  const r = Math.max(7, cr * 0.25) * Math.min(1, (t - f.t) / 2 + 0.2), k = r / F0
+  let ax = f.bx, ay = f.by + HANG
+  if (f.limb >= 0) { const L = m.limbs[f.limb], q = m.lam(f.limb, t); ax = L.ax + (ax - L.ax) * q; ay = L.ay + (ay - L.ay) * q }
+  let px = X(ax, ay), py = Y(ay)
+  const seat = seatOn(px, py, r * 1.2, true)
+  if (seat) { px = seat.x; py = seat.y }
+  return { px, py: py + F0 * 1.5 * k, r, k }
+}
+
+/** Where the fruit is on screen this frame, for room.ts. */
+export function fruitSpot(m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, spots: Spot[]) {
+  const f = m.fruit
+  if (!f || t < f.t) return
+  const h = fruitHang(m, t, X, Y, cr)
+  spots.push({ key: f, x: h.px, y: h.py - h.r * 0.4, r: h.r * 1.5, rank: 4, t: f.t })
+}
+
 /**
  * The golden fruit of the busiest day, hanging on its stalk, glowing. Drawn once in its place
  * and, with `through`, once more after the leaves nearest the eye: its light comes through them,
- * so the year's biggest day is never just a dark shape behind a leaf.
+ * so the year's biggest day is never just a dark shape behind a leaf. (After it is drawn, the
+ * fruit's x and y are where it hangs on screen, in tree space: for a tap, or a halo.)
  */
 export function drawFruit(g: CanvasRenderingContext2D, m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, time: number, still: boolean, tint: SP.Tint, through = false) {
   const f = m.fruit
   if (!f || t < f.t) return
-  const px = X(f.x, f.y), py = Y(f.y)
-  const r = Math.max(7, cr * 0.25) * Math.min(1, (t - f.t) / 2 + 0.2), k = r / F0
+  const { px, py, r, k } = fruitHang(m, t, X, Y, cr)
   const K = detailFor(g, cr), a = atlasOf(m, K), A = SP.tinted(a.c, a.key, tint)
   const pulse = still ? 1 : 1 + 0.1 * Math.sin(time * 2.4), gr = r * 3.2 * pulse
   if (through) { g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.34; g.drawImage(SP.glow(), px - gr * 1.25, py - gr * 1.25, gr * 2.5, gr * 2.5); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 0.6 }
   else { g.globalAlpha = 0.8; g.drawImage(SP.glow(), px - gr, py - gr, gr * 2, gr * 2); g.globalAlpha = 1 }
-  // (its middle is where the model has it: the stalk rises from there to the twig)
+  // (its middle is where it hangs: the stalk rises from there to the wood)
   g.drawImage(A, FX * K, 0, FW * K, FH * K, px - 40 * k, py - (4 + F0 * 1.55) * k, FW * k, FH * k)
   g.globalAlpha = 1
-  if (!still && through) sparkle(g, px + r * 1.0 * Math.cos(time), py - r * 0.9 * Math.abs(Math.sin(time * 0.7)), 0.6 + 0.4 * Math.sin(time * 3), r * 0.8)
-}
-
-function sparkle(g: CanvasRenderingContext2D, x: number, y: number, a: number, r: number) {
-  if (a <= 0.02) return
-  g.fillStyle = `rgba(255,252,232,${Math.min(1, a)})`
-  g.beginPath()
-  for (let i = 0; i < 8; i++) { const ang = (i / 8) * Math.PI * 2, d = i % 2 ? r * 0.16 : r * 0.62; g.lineTo(x + Math.cos(ang) * d, y + Math.sin(ang) * d) }
-  g.closePath(); g.fill()
+  if (!through) {
+    // (tree space, for whoever asks where it is)
+    const S = Y(0) - Y(1), y = (Y(0) - py) / S
+    f.y = y; f.x = (px - X(0, y)) / S
+  }
+  // a soft glint of light moving over its skin
+  if (!still && through) {
+    const gx = px + r * 0.35 * Math.cos(time * 0.9), gy = py - r * 0.4 - r * 0.12 * Math.sin(time * 0.7), gl = r * (0.5 + 0.12 * Math.sin(time * 3))
+    g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.5
+    g.drawImage(SP.glow(), gx - gl, gy - gl, gl * 2, gl * 2)
+    g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1
+  }
 }
 
 // Up close only the newest few birds stay: as another flies in, the one that has been here longest
-// flies on. (Pulled back, at the end of the year, they are all in the tree again.)
+// flies on. (Pulled back, at the end of the year, they are all in the tree again, coming back one
+// at a time.) Whether a bird is here follows the scroll; its flight in or out doesn't: it takes
+// its second or so whenever it happens, so a bird is never left hanging in the air because the
+// scroll stopped.
 let gone = new Float32Array(0)
-/** After a frame is drawn: has bird n flown on? (So a tap on its empty perch finds nothing.) */
-export const birdGone = (n: number) => n < gone.length && gone[n] > 0.5
+/** How far each bird has landed (1: on its perch, 0: away), and whether it is on its way out. */
+let landed = new Float32Array(0), leaving = new Uint8Array(0)
+let flownAt = NaN, flownT = NaN
+/** Seconds a bird takes to fly in or out. */
+const FLIGHT = 1.3
+/** After a frame is drawn: is bird n away? (So a tap on its empty perch finds nothing.) */
+export const birdGone = (n: number) => (n < gone.length && gone[n] > 0.5) || (n < landed.length && landed[n] < 0.5)
+
+/**
+ * Which birds are here on day t (call before birdSpots and drawBirds). `keep`: how many stay at a
+ * time (0: all), `k`: 0..1, how far that rule is on.
+ */
+let birdsOf: TreeModel | null = null
+export function birdsHere(m: TreeModel, t: number, keep = 0, k = 1) {
+  const B = m.birds
+  if (birdsOf !== m || gone.length < B.length) { birdsOf = m; gone = new Float32Array(B.length); landed = new Float32Array(B.length).fill(-1); leaving = new Uint8Array(B.length) }
+  if (keep <= 0 || k <= 0) { gone.fill(0); return }
+  let total = 0
+  for (const b of B) total += Math.max(0, Math.min(1, (t - b.t) / 3))
+  let before = 0
+  const away: number[] = []
+  for (const i of byDay(B)) {
+    before += Math.max(0, Math.min(1, (t - B[i].t) / 3))
+    gone[i] = smooth(total - before - (keep - 1))
+    if (gone[i] > 0.5) away.push(i)
+  }
+  // (as the rule lets go, the ones that left most recently come back first)
+  if (k < 1) away.reverse().forEach((i, r) => { if (k <= 0.9 - (0.8 * r) / Math.max(1, away.length - 1)) gone[i] = 0 })
+}
+
+/** Where each bird that is here, or landing, sits on screen, for room.ts. */
+export function birdSpots(m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, spots: Spot[]) {
+  const S = Math.max(11, cr * 0.87)
+  m.birds.forEach((b, n) => {
+    if (t < b.t || gone[n] > 0.5 || leaving[n]) return
+    let tx = X(b.x, b.y), ty = Y(b.y)
+    const seat = seatOn(tx, ty, S * 0.45)
+    if (seat) { tx = seat.x; ty = seat.y }
+    spots.push({ key: b, x: tx - (b.flip ? -0.12 : 0.12) * S, y: ty - S * 0.5, r: S * 0.6, rank: 3, t: b.t })
+  })
+}
 
 /**
  * Arrivals: each bird flies in, wings beating, and settles with its feet on the wood.
  * `sunLeft`: the sun is on the left of the sky (the first half of the year), so their shaded side is on the right.
  * `keep`: how many stay at a time (0: all), `k`: 0..1, how far that rule is on.
  */
-export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, time: number, still: boolean, tint: SP.Tint, W: number, H: number, sunLeft = false, keep = 0, k = 1) {
+export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, time: number, still: boolean, tint: SP.Tint, W: number, H: number, sunLeft = false) {
   if (!m.birds.length) return
   const S = Math.max(11, cr * 0.87), ks = S / S0
   const K = detailFor(g, cr)
-  if (gone.length < m.birds.length) gone = new Float32Array(m.birds.length)
-  if (keep > 0 && k > 0) {
-    let total = 0
-    for (const b of m.birds) total += Math.max(0, Math.min(1, (t - b.t) / 3))
-    let before = 0
-    for (const i of byDay(m.birds)) { before += Math.max(0, Math.min(1, (t - m.birds[i].t) / 3)); gone[i] = smooth(total - before - (keep - 1)) * k }
-  } else gone.fill(0)
+  if (birdsOf !== m) birdsHere(m, t)
+  // (the first frame, or a jump through the year: everyone is simply where they are)
+  const dt = still || !(time >= flownAt) || !(Math.abs(t - flownT) < 6) ? Infinity : Math.min(0.2, time - flownAt)
+  flownAt = time; flownT = t
   let a: Atlas | null = null, A: SP.Sprite | null = null
   m.birds.forEach((b, n) => {
-    if (t < b.t || gone[n] > 0.995) return
-    const fly = Math.min(1, (t - b.t) / 3), dir = b.flip ? -1 : 1
+    // here, unless the rule has sent it on or it would land on top of something (room.ts)
+    const want = t >= b.t && gone[n] <= 0.5 && seen(b) > 0.5 ? 1 : 0
+    if (landed[n] < 0 || dt === Infinity) landed[n] = want
+    else if (want > landed[n]) { landed[n] = Math.min(1, landed[n] + dt / FLIGHT); leaving[n] = 0 }
+    else if (want < landed[n]) { landed[n] = Math.max(0, landed[n] - dt / FLIGHT); leaving[n] = 1 }
+    if (landed[n] <= 0.002) { leaving[n] = 0; return }
+    const fly = landed[n], dir = b.flip ? -1 : 1
     // drawn mirrored when the sun is on the left: the picture facing the other way, so the bird still faces its own
     const mir = sunLeft ? -1 : 1, face = dir * mir
     let tx = X(b.x, b.y), ty = Y(b.y)
     // where the branch under it is thick enough to stand on, its feet are on the bark, not in it
-    const seat = seatOn(tx, ty, S * 0.1)
+    // (and a bird near such a branch goes to it, rather than stand on a twig among the leaves)
+    const seat = seatOn(tx, ty, S * 0.45)
     if (seat) { tx = seat.x; ty = seat.y }
-    if (fly < 1 || gone[n] > 0.005) {
+    if (fly < 1) {
       // on its way in, from up and out to the side; or off again, up and on the way it faces
-      const e = 1 - Math.pow(1 - fly, 2), o = gone[n] * gone[n]
-      const sx = tx - (1 - e) * dir * W * 0.3 + o * dir * W * 0.5, sy = ty - (1 - e) * H * 0.25 - Math.sin(e * Math.PI) * H * 0.05 - o * H * 0.42 - Math.sin(gone[n] * Math.PI) * H * 0.03
+      let sx: number, sy: number, tilt: number
+      if (!leaving[n]) {
+        const e = 1 - Math.pow(1 - fly, 2)
+        sx = tx - (1 - e) * dir * W * 0.3; sy = ty - (1 - e) * H * 0.25 - Math.sin(e * Math.PI) * H * 0.05; tilt = 0.18 * (1 - e)
+      } else {
+        const o = 1 - fly, o2 = o * o
+        sx = tx + o2 * dir * W * 0.5; sy = ty - o2 * H * 0.42 - Math.sin(o * Math.PI) * H * 0.03; tilt = 0.22 * Math.min(1, o * 3)
+      }
       if (sx < -S * 2 || sx > W + S * 2 || sy < -S * 2 || sy > H + S * 2) return
-      g.save(); g.translate(sx, sy); g.rotate(-dir * (0.18 * (1 - e) + 0.22 * Math.min(1, gone[n] * 3))); g.scale(mir, 1)
+      g.save(); g.translate(sx, sy); g.rotate(-dir * tilt); g.scale(mir, 1)
       paintBird(g, S, coatOf(b.color, tint.dim), face, rng(n * 13 + 5), still ? 0.4 : Math.sin(time * 22 + b.t), tint.dim)
       g.restore()
       return

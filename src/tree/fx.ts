@@ -7,6 +7,9 @@ import { glowSprite, hash } from './scene'
 // the ring around a release is the colour of its season (rows as weather.ts SEASONS: winter, spring, summer, autumn)
 const RINGS = ['226,236,255', '255,210,230', '255,214,150', '240,170,110']
 
+/** At most this many loose petals in the air at once. */
+const PETALS_MAX = 12
+
 interface P { x: number; y: number; vx: number; vy: number; life: number; max: number; kind: 'petal' | 'spark' | 'leaf' | 'lantern' | 'ring'; color: string; rot: number; vr: number; size: number; img?: HTMLCanvasElement }
 
 export class Fx {
@@ -18,8 +21,23 @@ export class Fx {
   private get k() { return Math.min(2.6, Math.max(0.8, this.cr / 34)) }
   private n = 0
   private r() { return hash(++this.n * 1.618) }
+  /** Seconds since this was made, and when the last release let its petals go. */
+  private clock = 0
+  private lastBurst = -9
+  /** The screen, as of the last frame drawn. */
+  private W = Infinity
+  private H = Infinity
 
+  /** A year with hundreds of releases would snow petals all autumn: a few loose ones at a time, a
+   *  breath between bursts, and the ones off screen let go of nothing. */
   petals(x: number, y: number, count = 16, season = 1) {
+    if (x < -40 || y < -40 || x > this.W + 40 || y > this.H + 40) return
+    // (a scroll past a run of releases lets the petals of one go at a time)
+    if (this.clock - this.lastBurst < 0.7) return
+    this.lastBurst = this.clock
+    let loose = 0
+    for (const p of this.ps) if (p.kind === 'petal') loose++
+    count = Math.max(0, Math.min(Math.round(count * 0.5), PETALS_MAX - loose))
     const k = this.k, bloom = Math.max(4.2, this.cr / 6)
     for (let i = 0; i < count; i++) {
       const a = this.r() * Math.PI * 2, sp = (40 + this.r() * 120) * k
@@ -49,6 +67,7 @@ export class Fx {
 
   step(dt: number) {
     const k = this.k
+    this.clock += dt
     this.flash = Math.max(0, this.flash - dt * 1.4)
     for (const p of this.ps) {
       p.life += dt
@@ -62,6 +81,7 @@ export class Fx {
   }
 
   draw(g: CanvasRenderingContext2D, W: number, H: number) {
+    this.W = W; this.H = H
     for (const p of this.ps) {
       if (p.life < 0) continue
       const k = p.life / p.max, a = Math.min(1, (1 - k) * 2)

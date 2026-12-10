@@ -67,8 +67,86 @@ function leaf(g: CanvasRenderingContext2D, x: number, y: number, len: number, wi
   g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo(ua, va, x1, y1); g.quadraticCurveTo(ub, vb, x0, y0); g.fill()
 }
 
+/**
+ * A broad-leaved clump as the close view draws one (paint.ts): a few short twigs fanning up from
+ * one point, single pointed leaves set alternately along each and one at its tip, the lower ones in
+ * shade. So pulled back, the crown is made of the same twigs of the same leaves as up close.
+ */
+function paintSprayClump(g: CanvasRenderingContext2D, cx: number, cy: number, fam: number, shade: number, variant: number) {
+  const [H, S, L] = FAMS[fam]
+  const r = rng(2203 + variant * 6151)
+  const k = shade / (SHADES - 1)
+  // (the shaded side recedes: a little lighter and greyer than a solid clump's, so a spray at the
+  // crown's dark edge reads as distance, not as a flat dark cut-out against the sky)
+  const lMul = 0.62 + 0.54 * k
+  const hue = k < 0.5 ? hueToward(H, 232, 0.12 * (1 - k * 2)) : hueToward(H, 52, 0.14 * (k * 2 - 1))
+  const sat = S * (0.7 + 0.38 * k)
+  const R = CLUMP_R
+  // a soft body of shade under the leaves, so neighbouring clumps read as one mass
+  g.fillStyle = hsl(hueToward(hue, 232, 0.1), sat * 0.9, L * lMul * 0.6, 0.9)
+  g.beginPath()
+  for (let i = 0; i <= 14; i++) {
+    const a = (i / 14) * Math.PI * 2, rr = R * (0.36 + 0.07 * Math.sin(a * 3 + variant * 2.1) + 0.05 * Math.sin(a * 5 + variant))
+    const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr * 0.85 + R * 0.1
+    if (i) g.lineTo(x, y); else g.moveTo(x, y)
+  }
+  g.fill()
+  const items: { x: number; y: number; a: number; len: number; wid: number; bend: number; top: number; j: number }[] = []
+  const twigs: number[][] = []
+  const bx = cx + (r() - 0.5) * R * 0.2, by = cy + R * 0.5
+  const n = 3
+  for (let t = 0; t < n; t++) {
+    const ta = -Math.PI / 2 + (t - (n - 1) / 2) * (0.78 + r() * 0.2) + (r() - 0.5) * 0.3
+    const tl = R * (0.72 + r() * 0.3) * (t === 1 ? 1.08 : 1)
+    const sag = (r() - 0.3) * 0.35
+    const at = (u: number) => { const a = ta + sag * u; return [bx + Math.cos(ta) * tl * u + Math.cos(a) * tl * u * 0.04, by + Math.sin(ta) * tl * u + R * 0.18 * u * u * Math.abs(Math.cos(ta)), a] as const }
+    const pts: number[] = []
+    for (let i = 0; i <= 6; i++) { const [x, y] = at(i / 6); pts.push(x, y) }
+    twigs.push(pts)
+    const pairs = 4
+    for (let i = 0; i <= pairs; i++) {
+      const last = i === pairs, u = last ? 1 : 0.3 + 0.62 * (i / pairs)
+      const [x, y, a] = at(u)
+      const side = i % 2 ? 1 : -1
+      const la = last ? a + (r() - 0.5) * 0.4 : a + side * (0.62 + 0.4 * r())
+      const len = R * (0.44 + 0.14 * r()) * (last ? 1.05 : 0.95 - 0.2 * u)
+      items.push({ x, y, a: la, len, wid: len * (0.2 + 0.05 * r()), bend: len * (r() - 0.5) * 0.16, top: (cy - y) / R, j: r() })
+    }
+  }
+  // the twigs, then the leaves: the lowest first, the highest (in the sun) over them
+  g.lineCap = 'round'; g.lineJoin = 'round'
+  g.strokeStyle = hsl(28, 30, 22 * (0.6 + 0.5 * k)); g.lineWidth = 1.4
+  for (const p of twigs) { g.beginPath(); g.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]); g.stroke() }
+  items.sort((p, q) => q.y - p.y)
+  for (const it of items) {
+    const lit = Math.max(0, Math.min(1, 0.5 + it.top * 0.7))
+    const l = L * lMul * (0.74 + 0.4 * lit + (it.j - 0.5) * 0.14)
+    const h = hue + (it.j - 0.5) * 10
+    const { len, wid: w, bend } = it
+    g.save(); g.translate(it.x, it.y); g.rotate(it.a)
+    const shape = () => {
+      g.beginPath(); g.moveTo(0, 0)
+      g.bezierCurveTo(len * 0.2, -w * 1.08 + bend * 0.25, len * 0.66, -w * 0.9 + bend, len, bend)
+      g.bezierCurveTo(len * 0.7, w * 0.8 + bend, len * 0.24, w * 1.02 + bend * 0.25, 0, 0)
+      g.closePath()
+    }
+    // its shadow on what is under it, then the leaf: darker at the stalk, lighter to the tip, its lit half lighter still
+    g.save(); g.translate(0.5, 1.1); shape(); g.fillStyle = hsl(h + 6, sat, l * 0.55, 0.55); g.fill(); g.restore()
+    shape()
+    const gr = g.createLinearGradient(0, 0, len, bend)
+    gr.addColorStop(0, hsl(h + 5, sat, l * 0.72)); gr.addColorStop(0.55, hsl(h, sat, l)); gr.addColorStop(1, hsl(h - 5, sat, Math.min(90, l * 1.1)))
+    g.fillStyle = gr; g.fill()
+    g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(len * 0.2, -w * 1.08 + bend * 0.25, len * 0.66, -w * 0.9 + bend, len, bend); g.quadraticCurveTo(len * 0.5, bend * 0.35, 0, 0)
+    g.fillStyle = hsl(h - 7, sat, Math.min(92, l * 1.22 + 3), 0.35 + 0.3 * lit); g.fill()
+    g.strokeStyle = hsl(h - 12, sat * 0.7, Math.min(94, l * 1.5), 0.35); g.lineWidth = 0.6
+    g.beginPath(); g.moveTo(len * 0.06, 0); g.quadraticCurveTo(len * 0.5, bend * 0.35, len * 0.92, bend * 0.9); g.stroke()
+    g.restore()
+  }
+}
+
 /** A clump of leaves, lit from above, centred on (cx, cy). */
 function paintClump(g: CanvasRenderingContext2D, cx: number, cy: number, fam: number, shade: number, variant: number, form: Form) {
+  if (form === 'broad') { paintSprayClump(g, cx, cy, fam, shade, variant); return }
   const [H, S, L] = FAMS[fam]
   const r = rng(1013 + variant * 7919 + (form === 'needle' ? 31 : form === 'weep' ? 57 : 0))
   // shadows lean blue, light leans warm
