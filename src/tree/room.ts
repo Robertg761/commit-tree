@@ -41,8 +41,12 @@ export const nearFans: { x: number; y: number; r: number }[] = []
 /** The birds in the picture as of the last frame settled (CSS px, their middle and radius): the nearest leaves thin where one is under them. */
 export const perched: { x: number; y: number; r: number }[] = []
 /** Is the year racing by up close (life.ts, as of the last frame)? Then nothing new comes into the picture until it settles. */
-let racing = false
-export function setRacing(on: boolean) { racing = on }
+let racing = false, racedAt = -Infinity
+export function setRacing(on: boolean) { racing = on; if (on) racedAt = last }
+/** Put out of the picture by the story's subject (stepped out of its way): such a one comes back only once the
+ *  story has moved on and the scroll has come to rest, not half way through the glide to the next stop, see-through. */
+const ousted = new Set<object>()
+let pinAt = -Infinity, pinsMoved = false
 
 const alpha = new WeakMap<object, number>()
 /** when each last changed its mind (in or out), so that nothing flickers: it stays a while either way */
@@ -60,7 +64,7 @@ const pinA = new WeakMap<object, number>()
  * always have room, whatever the limits, and anything in their way steps out. Call with [] between
  * highlights. Takes effect from the next frame drawn.
  */
-export function pin(keys: object[]) { pins = new Set(keys) }
+export function pin(keys: object[]) { if (keys.length !== pins.size || keys.some((k) => !pins.has(k))) pinsMoved = true; pins = new Set(keys) }
 /** Is this one pinned now? */
 export const pinned = (key: object) => pins.has(key)
 /** 0..1, easing in over half a second once pinned and out again after: for a subject that grows while it is shown. */
@@ -108,6 +112,7 @@ export function settle(spots: Spot[], time: number, still: boolean, frame?: Fram
   const jump = still || !(time >= last)
   const dt = jump ? Infinity : Math.min(0.25, time - last)
   last = time
+  if (pinsMoved) { pinAt = time; pinsMoved = false }
   out.clear(); placed.clear(); perched.length = 0
   const rankOf = (s: Spot) => (pins.has(s.key) ? 99 : s.rank)
   const settled = (s: Spot) => ((alpha.get(s.key) ?? 0) > 0.5 ? 1 : 0)
@@ -173,8 +178,13 @@ export function settle(spots: Spot[], time: number, still: boolean, frame?: Fram
     if (want && !s.fly && (a0 ?? 0) < 1 && dt !== Infinity &&
       (gone.some((o) => clash(o, s, 1)) || spots.some((o) => o.fly && o !== s && (alpha.get(o.key) ?? 0) > 0.02 && clash(o, s, 1)))) want = a0 ?? 0
     // (and while the year races by, nothing new fades in (it would be a grey ghost for the few frames it is
-    // passed), and what goes, goes at once)
-    if (racing && !s.fly && !pinnedNow && dt !== Infinity) { if (want && (a0 ?? 0) < 0.02) want = 0; else if (!want) { alpha.set(s.key, 0); continue } }
+    // passed); what goes shrinks away as ever: gone in one frame, a creature blinking out read as a glitch)
+    if (racing && !s.fly && !pinnedNow && dt !== Infinity && want && (a0 ?? 0) < 0.02) want = 0
+    // (what stepped out of the story's subject's way stays out until the story has moved on and the scroll is at rest)
+    if (!s.fly && !pinnedNow && dt !== Infinity) {
+      if (hide && forPin) ousted.add(s.key)
+      else if (want && ousted.has(s.key)) { if ((a0 ?? 0) < 0.02 && (time - pinAt < 0.8 || time - racedAt < 0.8)) want = 0; else ousted.delete(s.key) }
+    }
     // (coming in, a creature is solid within a fifth of a second: half see-through over the leaves it is a ghost)
     // (pulled back, what comes back into the crown (the owl, the hive, the nest) fades in over half a second, not with a pop)
     const up = s.fly ? 3 : frame ? 5 : 2
