@@ -13,7 +13,7 @@ let used = 0
 export const KEPT: number[] = []
 export const KS = 8
 
-export function resetWood() { used = 0; KEPT.length = 0 }
+export function resetWood() { used = 0; KEPT.length = 0; found.clear() }
 
 export function keepWood(bi: number, n: number, from: number, group: number, px: Float32Array, py: Float32Array, pr: Float32Array, sub = 1, grown = n - 1, fade = 0) {
   if (used + n > WX.length) {
@@ -29,6 +29,7 @@ export function keepWood(bi: number, n: number, from: number, group: number, px:
   BOX[kb] = x0; BOX[kb + 1] = y0; BOX[kb + 2] = x1; BOX[kb + 3] = y1
   KEPT.push(bi, used, n, from, group, sub, grown, fade)
   used += n
+  if (found.size) found.clear()
 }
 let BOX = new Float32Array(1024)
 
@@ -39,6 +40,17 @@ let BOX = new Float32Array(1024)
  * are not kept.
  */
 export function woodAt(px: number, py: number, reach = 14): { x: number; y: number; a: number; r: number } | null {
+  // (asked again in the same frame about the same place, to the pixel: the same answer, without searching all the wood again)
+  const key = ((Math.round(px) + 8192) * 32768 + (Math.round(py) + 8192)) * 512 + Math.min(511, Math.round(reach * 2))
+  const was = found.get(key)
+  if (was !== undefined) return was
+  const w = search(px, py, reach)
+  if (found.size < 4096) found.set(key, w)
+  return w
+}
+/** This frame's answers to woodAt, by place and reach. */
+const found = new Map<number, { x: number; y: number; a: number; r: number } | null>()
+function search(px: number, py: number, reach: number): { x: number; y: number; a: number; r: number } | null {
   let best = Infinity, bx = 0, by = 0, ba = 0, br = 0
   for (let k = 0, kb = 0; k < KEPT.length; k += KS, kb += 4) {
     if (px < BOX[kb] - reach || px > BOX[kb + 2] + reach || py < BOX[kb + 1] - reach || py > BOX[kb + 3] + reach) continue

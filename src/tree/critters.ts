@@ -101,9 +101,11 @@ export function placeCritters(m: TreeModel, data: YearData): Critter[] {
     return Math.atan2(dy, dx || 1e-6)
   }
   /** A seat on the limb that is growing on day t, about `f` of the way along what has grown of it. */
-  const seat = (t: number, f: number) => {
+  const seat = (t: number, f: number, age = 0) => {
     const limbs = m.branches.filter((b) => b.kind === 1)
-    const b = limbs.filter((l) => l.ts[0] <= t).sort((p, q) => q.ts[0] - p.ts[0])[0] ?? limbs[0]
+    // (`age`: on a limb at least that many days old, if there is one: stout enough to hang something from)
+    const old = limbs.filter((l) => l.ts[0] <= t - age)
+    const b = (old.length ? old : limbs.filter((l) => l.ts[0] <= t)).sort((p, q) => q.ts[0] - p.ts[0])[0] ?? limbs[0]
     if (!b) return null
     let end = 0
     while (end < b.ts.length - 1 && b.ts[end + 1] <= t) end++
@@ -207,12 +209,18 @@ export function placeCritters(m: TreeModel, data: YearData): Critter[] {
       const x = low.xs[li], y = low.ys[li]
       const t = clampT(rest ? rest.t1 : low.ts[Math.min(low.ts.length - 1, 6)] + 3)
       // on the lowest limb while that's in the frame; after a rest late in the year, on the limb that's growing
-      let s = inFrame(x, y, low.limb, t) ? null : seat(t, 0.4)
+      // (on a limb some weeks old, between a quarter and three fifths of the way along what has grown of
+      // it: a swing tied near a young limb's tip hung from a needle)
+      let s = inFrame(x, y, low.limb, t) ? null : seat(t, 0.4, 24)
       if (s) {
         // (there too, the most level wood near it)
         const b = m.branches[s.ab]
-        let bi = s.ai, bv = Math.abs(s.slope)
-        for (let d = -4; d <= 4; d++) { const j = s.ai + d; if (j < 1 || j >= b.xs.length - 1 || b.ts[j] > s.t) continue; const v = Math.abs(slopeAt(b, j)) + Math.abs(d) * 0.02; if (v < bv) { bv = v; bi = j } }
+        let end = 0
+        while (end < b.ts.length - 1 && b.ts[end + 1] <= s.t) end++
+        const lo = Math.max(1, Math.round(end * 0.25)), hi = Math.max(lo, Math.round(end * 0.6))
+        let bi = s.ai, bv = s.ai >= lo && s.ai <= hi ? Math.abs(s.slope) : Infinity
+        for (let d = -4; d <= 4; d++) { const j = s.ai + d; if (j < lo || j > hi || j >= b.xs.length - 1 || b.ts[j] > s.t) continue; const v = Math.abs(slopeAt(b, j)) + Math.abs(d) * 0.02; if (v < bv) { bv = v; bi = j } }
+        if (bv === Infinity) bi = Math.min(hi, Math.max(lo, s.ai))
         if (bi !== s.ai) s = { ...s, x: b.xs[bi], y: b.ys[bi], ai: bi, slope: slopeAt(b, bi) }
       }
       add({ kind: 'swing', bx: s ? s.x : x, by: s ? s.y : y, limb: s ? s.limb : low.limb, ab: s ? s.ab : m.branches.indexOf(low), ai: s ? s.ai : li, slope: s ? s.slope : slopeAt(low, li), t: s ? clampT(s.t) : t, size: 1, kicker: rest ? `${fmtDate(dateOf(data.year, rest.t0))} to ${fmtDate(dateOf(data.year, rest.t1 - 1))}` : 'No long rests', title: rest ? `The longest rest: ${rest.len} days off` : 'Not one week off all year. Have a swing.' })
@@ -364,6 +372,19 @@ const HANGS = new Set<string>(['hive', 'icicle', 'web', 'swing'])
 /** The owl beside a songbird: a good head taller (painted at the songbird's size it read as a toy). */
 const OWL = 1.35
 const EITHER_WAY = new Set<ArtKind>(['mushroom', 'mushroom2', 'hive', 'owl', 'hole', 'icicle', 'chrysalis', 'egg', 'acorn'])
+/** Up close, what has to have real wood to sit on or hang from: never a twig, a stalk or air. */
+const NEEDS_WOOD = new Set<string>(['nest', 'owl', 'squirrel', 'hive', 'swing'])
+/**
+ * Where a critter meets the wood on screen (as for seatOn), and whether, up close, it has none to be
+ * on (`bare`: it steps out of the picture until it has). One that has wood a little way off moves to it.
+ */
+function placeOf(c: Critter, x: number, y: number, u: number, under: boolean): { on: ReturnType<typeof seatOn>; bare: boolean } {
+  if (c.limb < 0 || c.kind === 'sign' || c.kind === 'ladybug') return { on: null, bare: false }
+  const on = seatOn(x, y, 8 * u, under)
+  if (on || !nearPose || !NEEDS_WOOD.has(c.kind)) return { on, bare: false }
+  const far = seatOn(x, y, 44 * u, under, 0.8)
+  return { on: far, bare: !far }
+}
 /**
  * Draw the critters of one layer: those that go with the trunk (under the limbs in front), or
  * those in front of the leaves. `cr` is the radius of a leaf clump on screen, in CSS pixels:
@@ -392,13 +413,13 @@ export function critterSpots(m: TreeModel, t: number, X: (x: number, y: number) 
     const [tx, ty] = critterAt(m, c, t)
     let x = X(tx, ty), y = Y(ty)
     // (where it will be drawn: on the bark, as drawCritters seats it)
-    const on = c.limb < 0 || c.kind === 'ladybug' ? null : seatOn(x, y, 8 * u, HANGS.has(c.kind) || (c.kind === 'butterfly' && (cold > 0.3 || tucked)))
+    const { on, bare } = placeOf(c, x, y, u, HANGS.has(c.kind) || (c.kind === 'butterfly' && (cold > 0.3 || tucked)))
     if (on && c.kind !== 'butterfly') { x = on.x; y = on.y }
     // [how far up its middle is from where it touches the wood, its radius], in picture units
     const [up, r, rank] = c.kind === 'owl' ? [70 * OWL, 60 * OWL, 3] : c.kind === 'squirrel' ? (c.limb < 0 ? [10, 36, 3] : [56, 54, 3]) : c.kind === 'nest' ? [22, 58, 3]
       : c.kind === 'hive' ? [-58, 46, 3] : c.kind === 'butterfly' ? (tucked ? [-26, 22, 2] : [cr * 0.35 / u, 34, 2]) : c.kind === 'ladybug' ? [4, 24, 2]
       : c.kind === 'swing' ? [-50, 56, 2.5] : c.kind === 'mushroom' ? [30, 30, 1] : c.kind === 'icicle' ? [-40, 34, 1] : c.kind === 'web' ? [-50, 50, 1] : [0, 30, 1]
-    const sp: Spot = { key: c, x, y: y - up * u, r: r * u, rank, t: c.t }
+    const sp: Spot = { key: c, x, y: y - up * u, r: r * u, rank, t: c.t, out: bare && !pinned(c) }
     // (the swing is long: its ropes and its seat below)
     if (c.kind === 'swing') { sp.x2 = x; sp.y2 = y + cr * 1.6; sp.r2 = 56 * u }
     // (and the squirrel's tail, up behind it on the left)
@@ -409,6 +430,8 @@ export function critterSpots(m: TreeModel, t: number, X: (x: number, y: number) 
 
 /** How much of the critter being drawn is seen (room.ts): every stamp of it is drawn at that. */
 let fadeNow = 1
+/** How far the critter being drawn has faded in on arriving. */
+let arriveA = 1
 
 export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, time: number, still: boolean, tinted: (c: HTMLCanvasElement, key: string) => CanvasImageSource, layer: 'trunk' | 'front', air: { cold: number; wet: number; bare?: number } = { cold: 0, wet: 0 }, sunLeft = false, few = 0) {
   if (!m.critters.length) return
@@ -426,7 +449,7 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
     const s = SLOTS.get(k)!, z = u * size * fz, sy = o.sy ?? 1
     // (with the sun on the left, the ones that are the same both ways round are turned, so their lit side faces it)
     const flip = !!o.flip !== (sunLeft && EITHER_WAY.has(k))
-    const al = (o.alpha ?? 1) * Math.min(1, fadeNow * 2.2)
+    const al = (o.alpha ?? 1) * Math.min(1, fadeNow * 2.2) * arriveA
     if (al < 1) g.globalAlpha = Math.max(0, al)
     if (flip || o.rot) {
       g.save(); g.translate(x, y); if (o.rot) g.rotate(o.rot); if (flip) g.scale(-1, 1)
@@ -439,7 +462,7 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
   const shade = (x: number, y: number, w: number, alpha = 0.6, a = 0) => {
     const s = SLOTS.get('shadow')!
     g.save(); g.translate(x, y); if (a) g.rotate(a)
-    g.globalAlpha = alpha * fadeNow; g.drawImage(A, s.x * K, s.y * K, s.w * K, s.h * K, -w * u * (sunLeft ? 0.38 : 0.62), -w * u * 0.1, w * u, w * u * 0.3)
+    g.globalAlpha = alpha * fadeNow * arriveA; g.drawImage(A, s.x * K, s.y * K, s.w * K, s.h * K, -w * u * (sunLeft ? 0.38 : 0.62), -w * u * 0.1, w * u, w * u * 0.3)
     g.restore()
   }
   for (const c of m.critters) {
@@ -456,12 +479,14 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
     fadeNow = c.kind === 'sign' ? 1 : seen(c)
     if (fadeNow < 0.01) continue
     // (it settles in over a day of the year, and over at least half a second: scrolled past fast, not in one frame)
-    const age = t - c.t, pop = arrive(c, age / 1.2, time, 0.55, still), e = 1 - Math.pow(1 - pop, 3)
+    // (it comes in near its size, fading in as it settles: swelling up from a speck it read as a balloon)
+    const age = t - c.t, pop = arrive(c, age / 1.2, time, 0.55, still), e = 0.82 + 0.18 * (1 - Math.pow(1 - pop, 3))
+    arriveA = Math.min(1, pop * 2.2)
     const [tx, ty] = critterAt(m, c, t)
     let x = X(tx, ty), y = Y(ty)
     // On a limb thick enough to be painted, it sits on the bark's upper side (or hangs from its
     // underside), not on the limb's centre line; `on` is null on a thin twig or against the trunk.
-    const on = c.limb < 0 || c.kind === 'sign' || c.kind === 'ladybug' ? null : seatOn(x, y, 8 * u, HANGS.has(c.kind) || (c.kind === 'butterfly' && (air.cold > 0.3 || (air.bare ?? 0) > 0.35)))
+    const { on } = placeOf(c, x, y, u, HANGS.has(c.kind) || (c.kind === 'butterfly' && (air.cold > 0.3 || (air.bare ?? 0) > 0.35)))
     if (on && c.kind !== 'butterfly') { x = on.x; y = on.y }
     // (on thin wood, the way the model's branch runs there)
     const slope = nearPose && c.near ? c.near.slope : c.slope
@@ -529,7 +554,7 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
         const bx = x + Math.sin(ph) * cr * 0.7, by = y - cr * 0.35 + Math.sin(ph * 2.3) * cr * 0.26
         const flap = still ? 0.8 : 0.2 + 0.8 * Math.abs(Math.sin(tm * 9 + c.seed * 5))
         const s = SLOTS.get('wing')!, z = u * e
-        g.save(); g.translate(bx, by); g.rotate(Math.sin(ph) * 0.3 + 0.2); g.globalAlpha = (1 - tucked) * fadeNow
+        g.save(); g.translate(bx, by); g.rotate(Math.sin(ph) * 0.3 + 0.2); g.globalAlpha = (1 - tucked) * fadeNow * arriveA
         for (const d of [1, -1]) { g.save(); g.scale(d * flap, 1); g.drawImage(A, s.x * K, s.y * K, s.w * K, s.h * K, 0, (-s.h / 2) * z, s.w * z, s.h * z); g.restore() }
         g.restore()
         stamp('bfbody', bx, by, e, { alpha: 1 - tucked, rot: Math.sin(ph) * 0.3 + 0.2 })
@@ -564,7 +589,7 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
         const sw = still ? 0 : Math.sin(tm * 1.4 + c.seed * 6) * 0.18
         const sx = x + Math.sin(sw) * len, sy = y + Math.cos(sw) * len
         // two ropes, each a dark strand with the sun along it
-        g.lineCap = 'round'; g.globalAlpha = fadeNow
+        g.lineCap = 'round'; g.globalAlpha = fadeNow * arriveA
         for (const [col, lw, off] of [['rgba(92,70,58,.96)', Math.max(1, u * 2.6), 0], ['rgba(232,204,160,.75)', Math.max(0.5, u * 0.9), u * 0.7]] as [string, number, number][]) {
           g.strokeStyle = col; g.lineWidth = lw
           // (each rope is tied where the branch is above it)
@@ -577,5 +602,5 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
       }
     }
   }
-  fadeNow = 1
+  fadeNow = 1; arriveA = 1
 }
