@@ -64,13 +64,14 @@ function weeks(days: number) {
 /** Every highlight the year has, in the order they are shown. */
 export function buildHighlights(data: YearData, m: TreeModel): Highlight[] {
   const T = data.totals, r = data.repo, y = data.year, last = data.sim.lastDay
+  const firstDay = Object.keys(data.days).filter((d) => data.days[d] > 0).sort()[0] ?? `${y}-01-01`
   const span = Math.max(1, m.end - m.start)
   const inYear = (t: number) => Math.max(m.start + 0.6, Math.min(m.end - 1.2, t))
   const critter = (k: Critter['kind']) => m.critters.find((c) => c.kind === k)
   const out: Highlight[] = []
   /** Who: the subject of a sentence. */
   const who = r ? r.name : `@${data.owner}`
-  const its = r ? 'its' : 'the year\'s'
+  const its = r ? 'its' : 'the year\u2019s'
 
   // ---- releases: a same-day spree, or the first one
   const rel = r ? r.releases.map((x) => ({ name: x.tag, date: x.date, of: '' }))
@@ -105,10 +106,16 @@ export function buildHighlights(data: YearData, m: TreeModel): Highlight[] {
   if (!r && data.topRepos.length >= 3) {
     const nameOf = (repo: string) => data.shifts.find((s) => s.repo === repo)?.name ?? repo
     const top = data.topRepos.slice(0, 3).map((x) => ({ name: nameOf(x.repo), share: x.commits / Math.max(1, T.commits) }))
-    const bi = m.birds.findIndex((b) => b.name === top[0].name)
+    // shown as a bird lands, so the ring is round one the camera is looking at: one of the top three
+    // if one of them arrives once the year is going, else the first that does
+    const names = new Set(top.map((x) => x.name))
+    // (not a bird with its own highlight, nor one landing beside the golden fruit)
+    const own = new Set([[...data.sim.crunches].sort((p, q) => q.n - p.n)[0]?.name, data.shifts.find((x) => /\b(1st|2nd|3rd) place\b/.test(x.note ?? x.blurb ?? ''))?.name])
+    const going = m.birds.map((x, i) => ({ x, i })).filter(({ x }) => x.t > m.start + 20 && !own.has(x.name) && !(m.fruit && Math.abs(x.t - m.fruit.t) < 6)).sort((p, q) => p.x.t - q.x.t)
+    const bi = (going.find(({ x }) => names.has(x.name)) ?? going[0])?.i ?? m.birds.findIndex((x) => x.name === top[0].name)
     const b = m.birds[bi]
     out.push({
-      id: 'top', t: 0, free: true, after: b ? b.t + 4 : m.start + 2, icon: b ? `bird:${b.name}` : 'leaf', kicker: 'The birds · projects',
+      id: 'top', t: b ? b.t + LANDED : 0, free: !b, after: m.start + 2, icon: b ? `bird:${b.name}` : 'leaf', kicker: 'The birds · projects',
       unit: 'Top projects by commits', list: top,
       line: b ? `Each bird is a project landing on the tree. This one is **${keep(b.name)}**, here since ${MONTHS[+b.date.slice(5, 7) - 1]}.` : undefined, opt: true,
       anchor: b ? { kind: 'bird', idx: bi } : undefined, weight: 6,
@@ -141,8 +148,8 @@ export function buildHighlights(data: YearData, m: TreeModel): Highlight[] {
     out.push({
       id: 'quiet', t: kept ? Math.max(kept.t + 0.6, gap.t0 + 2) : (gap.t0 + gap.t1) / 2, icon: season === 'snow' ? 'snow' : kind,
       kicker: `${kind === 'icicle' ? 'Icicles' : kind === 'web' ? 'The web' : 'Mushrooms'} · ${short ? 'longest break' : 'longest quiet stretch'}`,
-      hero: { n: gap.len }, unit: short ? `days off, the longest all year` : 'days without a commit',
-      line: `${short ? `Just **${fmtDate(from)}** to **${fmtDate(to)}**: the longest the tree goes without growing.` : `From **${fmtDate(from)}** to **${fmtDate(to)}** nothing lands.`} ${after}`,
+      hero: { n: gap.len }, unit: short ? 'days off: the longest break all year' : 'days without a commit',
+      line: `${short ? `**${fmtDate(from)}** to **${fmtDate(to)}**.` : `From **${fmtDate(from)}** to **${fmtDate(to)}** nothing lands.`} ${after}`,
       anchor: kept ? { kind: 'critter', c: kept } : undefined, weight: 7,
     })
   }
@@ -155,9 +162,9 @@ export function buildHighlights(data: YearData, m: TreeModel): Highlight[] {
     const labels: [number, string][] = [[0, '12 AM'], [6, '6 AM'], [12, 'Noon'], [18, '6 PM']].filter(([i]) => Math.abs((i as number) - h) > 2) as [number, string][]
     const when = `**${fmtHour(h).split(' ')[0]} and ${fmtHour((h + 1) % 24)}**`
     out.push({
-      id: 'hour', t: owl ? owl.t + 0.6 : 0, free: !owl, after: m.start + span * 0.3, icon: owl ? 'owl' : 'clock', kicker: `${owl ? 'The owl' : 'The clock'} · busiest hour`,
+      id: 'hour', t: owl ? owl.t + 0.6 : 0, free: !owl, after: m.start + span * 0.3, icon: owl ? 'owl' : 'clock', kicker: owl ? 'The owl · busiest hour' : 'Busiest hour',
       hero: { text: fmtHour(h).split(' ')[0], small: fmtHour(h).split(' ')[1] }, unit: 'is the busiest hour',
-      line: nb(r ? `Over ${r.name}${r.name.endsWith('s') ? '\'' : '\'s'} whole life, one commit in ${say(n)} lands between ${when}, by each committer's own clock.`
+      line: nb(r ? `${r.createdAt.startsWith(String(y)) ? 'One' : 'Over its whole life, one'} commit in ${say(n)} lands between ${when}.`
         : `One commit in ${say(n)} lands between ${when}.${hrs[quiet] > 0 && hrs[quiet] < hrs[h] / 4 ? ` ${fmtHour(quiet)}, the quietest hour, gets **${fmtNum(hrs[quiet])}** all year.` : ''}`),
       opt: !r, chart: { values: hrs, labels, top: h, topLabel: fmtHour(h).replace(':00', '') },
       anchor: owl ? { kind: 'critter', c: owl } : undefined, weight: 6,
@@ -174,9 +181,12 @@ export function buildHighlights(data: YearData, m: TreeModel): Highlight[] {
     out.push({
       id: 'ai', t: hive.t + 0.6, free: !readAll, after: hive.t + 1, icon: 'hive', kicker: 'The hive · made with AI',
       hero: { n: pct(aiN, aiOf), small: '%' },
-      unit: readAll ? `of ${its} commits have an AI author or co-author` : `of ${fmtNum(aiOf)} sampled commits have an AI author or co-author`,
-      line: !readAll ? `Read from the year${'\''}s first and latest commits and its busiest day. Each one keeps the hive busy.`
-        : first ? `The first lands on **${fmtDate(first)}**, and the hive has been humming ever since.` : 'Each one keeps the hive busy.',
+      unit: `of ${its} commits have an AI author or co-author`,
+      line: !readAll ? `Checked on ${fmtNum(aiOf)} of ${its} ${fmtNum(T.commits)} commits: the first, the latest and all of ${fmtDate(T.biggestDay)}.`
+        : !first ? 'Each one keeps the hive busy.'
+        : aiN >= aiOf ? `Every single commit, from the first on **${fmtDate(first)}**.`
+        : first <= firstDay ? `From the very first commit, on **${fmtDate(first)}**.`
+        : `The first lands on **${fmtDate(first)}**, and the hive has been humming ever since.`,
       anchor: { kind: 'critter', c: hive }, weight: 6,
     })
   }
@@ -200,7 +210,7 @@ export function buildHighlights(data: YearData, m: TreeModel): Highlight[] {
       out.push({
         id: 'crunch', t: m.birds[bi].t + LANDED, icon: `bird:${cr.name}`, kicker: `${cr.name} · Hackyard Yard #${cr.yard}`,
         hero: { n: cr.n }, unit: `commits to ${keep(cr.name)} in ${say(days)} days`,
-        line: `Hackyard is a one-week build jam: something from nothing, by Friday. This bird is **${keep(cr.name)}**, the biggest build of the year.`,
+        line: `Built for Hackyard\u2019s one-week jam${days > 8 ? ', with a few days of polish after' : ''}: something from nothing. The biggest jam build of the year.`,
         anchor: { kind: 'bird', idx: bi }, weight: 5,
       })
     }
@@ -213,7 +223,7 @@ export function buildHighlights(data: YearData, m: TreeModel): Highlight[] {
       out.push({
         id: 'placed', t: m.birds[pi].t + LANDED, icon: `bird:${placed.name}`, kicker: `${placed.name} · Hackyard Yard #${pc.yard}`,
         hero: { text: place.slice(0, -2), small: place.slice(-2) }, unit: 'place, voted by the other builders',
-        line: `Built in **${say(days)} days** and **${fmtNum(pc.n)} commits**, and voted into the top three.`,
+        line: `${cap(say(days))} days and **${fmtNum(pc.n)} commits**, from an empty repo to ${place === '1st' ? 'first place' : place === '2nd' ? 'runner-up' : 'third place'}.`,
         anchor: { kind: 'bird', idx: pi }, weight: 5,
       })
     }
@@ -227,7 +237,7 @@ export function buildHighlights(data: YearData, m: TreeModel): Highlight[] {
     const endM = addDays(`${y}-${String(pm + 2 > 12 ? 12 : pm + 2).padStart(2, '0')}-01`, pm === 11 ? 30 : -1)
     out.push({
       id: 'month', t: inYear(Math.min(dayOfYear(endM), dayOfYear(last)) + 0.5), icon: 'leaf', kicker: `Busiest month · ${MONTHS[pm]}`,
-      hero: { n: pct(pmN, T.commits), small: '%' }, unit: `of the year's commits land in ${MONTHS[pm]}`,
+      hero: { n: pct(pmN, T.commits), small: '%' }, unit: `of the year\u2019s commits land in ${MONTHS[pm]}`,
       chart: { values: months, labels: [], top: pm, topLabel: MONTHS[pm].slice(0, 3), months: true }, weight: 4,
     })
   }
@@ -242,9 +252,9 @@ export function buildHighlights(data: YearData, m: TreeModel): Highlight[] {
     const big = share >= 0.3
     out.push({
       id: 'peak', t: m.fruit.t + RIPE, icon: 'fruit', kicker: `The golden fruit · ${fmtDate(day)}`, cls: 'peak', peak: true,
-      hero: big ? { n: Math.round(share * 100), small: '%', size: 'gold' } : { n, size: 'gold' },
-      unit: big ? `of ${its} commits in one day` : 'commits in one day',
-      line: big ? `**${fmtNum(n)}** of ${who}${who.endsWith('s') ? '\'' : '\'s'} ${fmtNum(T.commits)} commits land on ${fmtDate(day)}.`
+      hero: { n, size: 'gold' },
+      unit: 'commits in one day',
+      line: big ? `That\u2019s **${Math.round(share * 100)}%** of ${who}${who.endsWith('s') ? '\u2019' : '\u2019s'} ${fmtNum(T.commits)} commits this year, all on ${fmtDate(day)}.`
         : `${combined}${every < 30 ? `One every **${every.toFixed(every < 10 ? 1 : 0)} minutes**, if nobody slept, ate or blinked.` : `The busiest day of ${y}.`}`.trim(),
       anchor: { kind: 'fruit' }, weight: 10,
     })
@@ -264,15 +274,30 @@ export function buildHighlights(data: YearData, m: TreeModel): Highlight[] {
     })
   }
 
-  // keep the most telling, at most nine
-  const best = [...out].sort((a, b) => b.weight - a.weight).slice(0, 9)
+  // ---- the year's total, as the last leaves land: every commit is a leaf
+  if (T.commits >= 20) {
+    out.push({
+      id: 'leaves', t: m.end - 1.4, icon: 'leaf', kicker: `The leaves · ${y}`,
+      hero: { n: T.commits }, unit: `commits in ${y}`,
+      line: `${r ? `On **${fmtNum(T.activeDays)}** ${T.activeDays === 1 ? 'day' : 'days'}` : `Across **${fmtNum(T.reposTouched)}** public repos, on **${fmtNum(T.activeDays)}** days`}. Every one is a leaf on this tree.`,
+      weight: 6,
+    })
+  }
+
+  // keep the most telling, at most ten
+  const best = [...out].sort((a, b) => b.weight - a.weight).slice(0, 10)
   // (a commit message isn't on the tree: if its day is another highlight's, it goes where the year has room)
   const sy = best.find((h) => h.id === 'say')
-  if (sy && best.some((h) => h !== sy && !h.free && Math.abs(h.t - sy.t) < 3)) { sy.free = true; sy.after = m.start + 2; sy.kicker = 'A commit message' }
+  if (sy && best.some((h) => h !== sy && !h.free && Math.abs(h.t - sy.t) < 3)) {
+    sy.free = true; sy.kicker = 'A commit message'
+    sy.after = Math.min(m.end - 3, ...best.filter((h) => !h.free && h !== sy).map((h) => h.t + 1)) // (never the first thing a year shows)
+  }
   const dated = best.filter((h) => !h.free).map((h) => ({ ...h, t: inYear(h.t) })).sort((a, b) => a.t - b.t)
   // each undated one goes in the middle of the longest stretch of the year without a highlight,
   // on a day that grows (not in the fog of a quiet stretch) if the year has one with room
-  const quietOn = (d: number) => m.gaps.some((g) => d >= g.t0 - 1 && d < g.t1 + 1)
+  let lastGrow = m.end
+  while (lastGrow > m.start && m.commitsBy(lastGrow) <= m.commitsBy(lastGrow - 1)) lastGrow--
+  const quietOn = (d: number) => d > lastGrow + 1 || m.gaps.some((g) => d >= g.t0 - 1 && d < g.t1 + 1)
   for (const h of best.filter((x) => x.free)) {
     const lo = Math.max(m.start + 2, h.after ?? m.start), hi = m.end - 2
     let at = -1, room = 0, atQ = -1, roomQ = 0
@@ -293,7 +318,8 @@ export function buildHighlights(data: YearData, m: TreeModel): Highlight[] {
 export function openingOf(data: YearData) {
   const r = data.repo, y = data.year
   if (!r) return { kick: `Commit Tree · ${y}`, name: `@${data.owner}`, sub: `${fmtNum(data.totals.reposTouched)} public repos, grown as one tree.`, birds: 'projects' }
-  const created = r.createdAt.slice(0, 10)
+  const firstDay = Object.keys(data.days).filter((d) => data.days[d] > 0).sort()[0]
+  const created = firstDay && firstDay < r.createdAt.slice(0, 10) ? firstDay : r.createdAt.slice(0, 10)
   let sub: string
   if (created.slice(0, 4) === String(y)) sub = `A seed, planted on ${fmtDate(created)}.`
   else {
@@ -304,11 +330,15 @@ export function openingOf(data: YearData) {
   return { kick: `Commit Tree · ${y} · ${r.owner}`, name: r.name, sub, birds: 'people' }
 }
 
+/** The sky of the hour the tree is named for (the year is one long day: scene.ts), for the finale and the card. */
+const SKY: Record<string, number> = { Midnight: 364, Sleepless: 365, Dawn: 8, Morning: 64, Noonday: 196, Sunlit: 262, Sunset: 314, Dusk: 330, Starlit: 360, Moonlit: 364 }
+export const skyOf = (word: string) => SKY[word] ?? 312
+
 /** What the finale says: the tree's name, why, and the three numbers the share card carries. */
 export function finaleOf(data: YearData, m: TreeModel) {
   const r = data.repo, n = m.name
   return {
-    kick: r ? `${r.fullName} in ${data.year} grew into` : `@${data.owner}'s ${data.year} grew into`,
+    kick: r ? `${r.fullName} in ${data.year} grew into` : `@${data.owner}\u2019s ${data.year} grew into`,
     title: n.title,
     why: [{ b: n.word, rest: ` ${nb(n.hourWhy)} ` }, { b: n.noun, rest: ` ${n.nounWhy}` }],
     facts: factsOf(data),
@@ -316,11 +346,11 @@ export function finaleOf(data: YearData, m: TreeModel) {
 }
 
 /** The three numbers of the finale and the share card: the total, the peak, and the streak (or the days). */
-export function factsOf(data: YearData): { n: string; label: string; icon: Icon }[] {
+export function factsOf(data: YearData): { n: string; label: string; short?: string; icon: Icon }[] {
   const T = data.totals
   return [
     { n: fmtNum(T.commits), label: 'commits', icon: 'leaf' },
-    { n: fmtNum(T.biggestDayCount), label: 'commits in one day', icon: 'fruit' },
+    { n: fmtNum(T.biggestDayCount), label: 'commits in one day', short: 'in one day', icon: 'fruit' },
     T.longestStreak >= 7 ? { n: fmtNum(T.longestStreak), label: 'day streak', icon: 'squirrel' } : { n: fmtNum(T.activeDays), label: T.activeDays === 1 ? 'active day' : 'active days', icon: 'sun' },
   ]
 }
