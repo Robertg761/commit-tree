@@ -365,6 +365,8 @@ canvas.tree { touch-action: pan-y; cursor: default; }
 
 /* the finale's kicker keeps the repo's name on one line */
 .hl-kick .nw { white-space: nowrap; }
+/* (on a phone a long repo name may break at its own hyphens, rather than leave "In 2026," alone on a line) */
+@media (max-width: 599px) { .hl.fin .hl-kick .nw { white-space: normal; } .hl.fin .hl-kick > span { text-wrap: balance; } }
 
 /* the finale's moon, for a night name: where the sky paints it, but over the shade behind the words */
 .fin-moon { --mr: max(14px, 3.2vh); position: absolute; z-index: 3; left: 90%; top: 13%; width: 0; height: 0; pointer-events: none; opacity: 0; animation: moon-in 3.4s ease-in-out forwards; transition: opacity .4s; }

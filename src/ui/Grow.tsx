@@ -279,7 +279,7 @@ export function Grow() {
   const fogbank = useRef<HTMLDivElement>(null)
   const barFill = useRef<HTMLElement>(null)
   const barSeed = useRef<HTMLElement>(null)
-  const st = useRef({ t: model.start, p: 0, target: 0, plant: 0, view: null as View | null, cam: null as View | null, camW: 0, camH: 0, tween: null as { from: View; at: number; dur: number; ease: (u: number) => number } | null, glide: null as Glide | null, dir: 1, hold: 0, lowWait: false, sub: null as { x: number; y: number; r: number } | null, text: null as { x0: number; y0: number; x1: number; y1: number } | null, finAt: 0, lastDay: -1, endAt: 0, quietWas: 0, gust: 0, lastT: model.start, fx: new Fx(), shook: 0, finWas: false, v: 0, twig: 0, act: -1, lean: { x: 0, y: 0 }, halo: 0, keep: { x0: 0, x1: 0, y0: 0, y1: 0 }, leave: null as { i: number; at: number; dir: number } | null, vis: 0, tap: null as { x: number; y: number; at: number } | null, holdQ: 1, holdSky: 1, wideWas: false, resumed: false, pv: 0, catch: null as { p: number; until: number } | null, restAt: 0, lastInput: 0, wxs: { ...CLEAR } as Weather, wxv: { quiet: 0, snow: 0, rain: 0, dry: 0, fog: 0, cold: 0, bow: 0 }, finSky: 0, seedFrom: null as { x: number; y: number } | null, bornAt: 0, baseX: null as number | null, queued: 0, glideX: null as { from: number; to: number } | null, jumped: 0, dissolveAt: 0, touching: false, finOff: 0, going: null as number | null, clampTop: -1, ringA: 0, subWas: null as { x: number; y: number } | null, still: 0, leanV: { x: 0, y: 0 }, wheelAt: 0, wheelGap: 30, firstAt: 0, unveilWait: false, hurry: false, lastTap: 0, hoverAt: 0, openBand: null as { y0: number; y1: number } | null, unveilJump: 0, snapLean: false, subMix: 0, fruitDue: false, flashAt: 0, goUntil: 0 })
+  const st = useRef({ t: model.start, p: 0, target: 0, plant: 0, view: null as View | null, cam: null as View | null, camW: 0, camH: 0, tween: null as { from: View; at: number; dur: number; ease: (u: number) => number } | null, glide: null as Glide | null, dir: 1, hold: 0, lowWait: false, sub: null as { x: number; y: number; r: number } | null, text: null as { x0: number; y0: number; x1: number; y1: number } | null, finAt: 0, lastDay: -1, endAt: 0, quietWas: 0, gust: 0, lastT: model.start, fx: new Fx(), shook: 0, finWas: false, v: 0, twig: 0, act: -1, lean: { x: 0, y: 0 }, halo: 0, keep: { x0: 0, x1: 0, y0: 0, y1: 0 }, leave: null as { i: number; at: number; dir: number } | null, vis: 0, tap: null as { x: number; y: number; at: number } | null, holdQ: 1, holdSky: 1, wideWas: false, resumed: false, pv: 0, catch: null as { p: number; until: number } | null, restAt: 0, lastInput: 0, wxs: { ...CLEAR } as Weather, wxv: { quiet: 0, snow: 0, rain: 0, dry: 0, fog: 0, cold: 0, bow: 0 }, finSky: 0, seedFrom: null as { x: number; y: number } | null, bornAt: 0, baseX: null as number | null, queued: 0, glideX: null as { from: number; to: number } | null, jumped: 0, dissolveAt: 0, touching: false, finOff: 0, going: null as number | null, clampTop: -1, ringA: 0, subWas: null as { x: number; y: number } | null, still: 0, leanV: { x: 0, y: 0 }, wheelAt: 0, wheelGap: 30, firstAt: 0, unveilWait: false, hurry: false, lastTap: 0, hoverAt: 0, openBand: null as { y0: number; y1: number } | null, unveilJump: 0, snapLean: false, subMix: 0, fruitDue: false, flashAt: 0, goUntil: 0, holdLevel: 0 })
   // (where to open: a link with &at=N or &at=end, or back from the share card at the finale)
   const [resume] = useState<number | 'end' | null>(() => {
     const r = useGame.getState().resume
@@ -663,7 +663,9 @@ export function Grow() {
       const dt = prev ? Math.min(0.1, (now - prev) / 1000) : 0
       // (the governor learns from the growing tree, not from the cheap sapling of the opening; and the
       // glass blur behind the words is only dropped between highlights, never while one is being read)
-      if (prev) { if (s.plant >= 1 && s.p > OPEN * 0.8 && !s.hold && gov.frame(now - prev)) s.lowWait = true; meter.frame(now - prev, gov) }
+      // (it keeps learning while a highlight holds the picture, so a slow machine steps down over the first few moments
+      // rather than only in the short glides between them; one step at most per hold, as the held frames don't get cheaper)
+      if (prev) { if (s.plant >= 1 && s.p > OPEN * 0.8 && (!s.hold || gov.level === s.holdLevel) && gov.frame(now - prev)) s.lowWait = true; meter.frame(now - prev, gov) }
       // a glide (a key, a click on the month bar, settling onto a highlight) moves the scroll itself
       if (s.glide) {
         const gl = s.glide
@@ -802,7 +804,7 @@ export function Grow() {
       if (stg.dataset.in !== inNow) stg.dataset.in = inNow
       if (s.lowWait && vis < 0.05) { s.lowWait = false; setLowFx(gov.lowFx) }
       // (nor does the picture go softer, or sharper, while a highlight is up: its resolution is held)
-      if (!s.hold && (vis > 0.05 || fin)) { s.holdQ = gov.quality; s.holdSky = gov.skyScale }
+      if (!s.hold && (vis > 0.05 || fin)) { s.holdQ = gov.quality; s.holdSky = gov.skyScale; s.holdLevel = gov.level }
       s.hold = vis > 0.05 || fin ? s.hold || gov.dpr : 0
       // (after a jump home, the opening's words wait for the words that were up to go)
       const open = s.plant < 0.25 ? 0 : (1 - smooth(0.04, 0.3, s.p)) * smooth(0.25, 0.6, s.plant) * smooth(0.3, 0.65, (now - s.dissolveAt) / 1000)
