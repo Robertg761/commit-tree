@@ -67,7 +67,8 @@ export function drawNearBoughs(g: CanvasRenderingContext2D, c: SprayCtx, want: (
   const sway = c.still ? 0 : 0.035 * Math.min(1.5, c.gust)
   /** Stamp spray column `v` (0 or 1) of family `fam`, row `row`, centred at (cx, cy), `len` long, at angle `ang` (in its own frame, mirrored by `flip`). */
   const stamp = (fam: number, cx: number, cy: number, len: number, ang: number, flip: number, row: number, v: number) => {
-    const sp = sprites[fam] ?? (sprites[fam] = SP.tinted(atlas(fam, false), `nb|${fam}`, c.tint))
+    // (the needles stay dark under the snow on them, as they do pulled back: draw.ts drawLeaves)
+    const sp = sprites[fam] ?? (sprites[fam] = SP.tinted(atlas(fam, false), `nb|${fam}`, snowA ? { dim: c.tint.dim, snow: c.tint.snow * 0.4 } : c.tint))
     const sc = len / CHORD, co = Math.cos(ang) * sc, si = Math.sin(ang) * sc
     // translate to the piece, mirror to droop outward, turn along it, scale
     const a = co * flip, bq = si, cq = -si * flip, d = co

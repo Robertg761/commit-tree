@@ -870,23 +870,28 @@ export function buildTree(data: YearData): TreeModel {
   // golden fruit: pulled back, the crown would otherwise hide the branch it sits on and it would
   // float on the leaves. (Small: about a clump across, so the crown still reads as full.)
   {
-    const holes: [number, number, number][] = []
+    // (the fourth number: 1 for what sits on a bough or hangs from one, not in a hollow of the trunk)
+    const holes: [number, number, number, number][] = []
     for (const c of model.critters) {
       if (c.limb < 0 && c.kind !== 'owl' && c.kind !== 'squirrel') continue
       const hang = c.kind === 'hive' || c.kind === 'swing' ? -0.022 : c.kind === 'nest' || c.kind === 'owl' || c.kind === 'squirrel' ? 0.012 : NaN
       if (Number.isNaN(hang)) continue
-      holes.push([c.bx, c.by + hang, clumpR * (c.kind === 'swing' ? 1.35 : 1.05)])
+      holes.push([c.bx, c.by + hang, clumpR * (c.kind === 'swing' ? 1.35 : 1.05), c.kind === 'nest' || c.kind === 'swing' ? 1 : 0])
     }
-    if (fruit) holes.push([fruit.bx, fruit.by, clumpR * 0.9])
+    if (fruit) holes.push([fruit.bx, fruit.by, clumpR * 0.9, 1])
     if (holes.length) for (const l of leaves) {
       // (a conifer's clearing is only in its near sprays: the dark inside of the cone stays behind the creature)
       if (l.d < (st.kind === 'evergreen' ? 0 : -0.3)) continue
       // (the trunk's veil opens only right round the creature: a wider hole there is a bare pole)
       const k = l.limb === -1 ? 0.55 : 1
-      // (and in a conifer only above the bough it sits on: that bough's sprays stay under it, and the
-      // tier isn't cut through to the dark inside of the cone)
+      // (and in a conifer, round what sits on a bough only above that bough: its sprays stay under
+      // it, and the tier isn't cut through to the dark inside of the cone)
       const ev = st.kind === 'evergreen'
-      for (const [hx, hy, hr] of holes) if ((l.bx - hx) ** 2 + (l.by - hy) ** 2 < hr * hr * k * k * (ev ? 0.72 : 1) && !(ev && l.by < hy - hr * 0.25)) { l.t = Infinity; break }
+      // (a conifer's sprays are broad: one whose centre is past the clearing can still cover it)
+      for (const [hx, hy, hr, sit] of holes) {
+        const rr = ev ? hr * (sit ? 0.85 : 1) + l.r * 0.5 : hr * k
+        if ((l.bx - hx) ** 2 + (l.by - hy) ** 2 < rr * rr && !(ev && sit && l.by < hy - hr * 0.25)) { l.t = Infinity; break }
+      }
     }
   }
   return model

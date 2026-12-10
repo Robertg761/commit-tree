@@ -161,7 +161,7 @@ export function coniferTier(E: TierCtx, grp: Unit[], gi: number) {
       for (let i = 1; i < o.n; i++) anchors.push({ b: o.b, i })
       // (a bird sits out on a bough to the side: on one coming straight at us it sits on the trunk)
       // (and well out along it: up close, a third of the way out is still against the bark)
-      if (o.b !== limbIdx && Math.abs(Math.cos(o.theta)) > 0.5) seats.push({ b: o.b, i: 5 }, { b: o.b, i: 6 }, { b: o.b, i: K - 1 })
+      if (o.b !== limbIdx && Math.abs(Math.cos(o.theta)) > 0.5) seats.push({ b: o.b, i: 4 }, { b: o.b, i: 5 }, { b: o.b, i: K - 1 })
     }
     if (!seats.length) for (const o of mine) if (o.b !== limbIdx) seats.push({ b: o.b, i: 5 }, { b: o.b, i: K - 1 })
     E.tipsOf[u.week] = anchors.slice(-4)
@@ -543,8 +543,12 @@ function paintCore(g: CanvasRenderingContext2D, cx: number, cy: number, fam: num
     for (let i = 0; i < pts.length; i += 2) { const x = pts[i] * s, y = pts[i + 1] * s + dy; if (i) g.lineTo(x, y); else g.moveTo(x, y) }
     g.closePath(); g.fillStyle = col; g.fill()
   }
-  body(hsl(190 + h, 30, 12), 1, 0)
-  body(hsl(196 + h, 32, 9.5), 0.74, R * 0.05)
+  // (its edge soft, in steps: where a clearing shows it, a hard dark shape reads as a cut-out wedge)
+  g.globalAlpha = 0.3; body(hsl(190 + h, 30, 12), 1.14, -R * 0.02)
+  g.globalAlpha = 0.45; body(hsl(190 + h, 30, 12), 1.06, -R * 0.01)
+  g.globalAlpha = 1
+  body(hsl(190 + h, 30, 12), 0.96, 0)
+  body(hsl(196 + h, 32, 9.5), 0.72, R * 0.05)
   // its edge in needle tips, all round (no smooth outline: it shows between the sprays)
   g.lineCap = 'round'
   g.beginPath()
