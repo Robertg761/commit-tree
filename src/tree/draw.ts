@@ -258,6 +258,9 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     const L = layers[i]
     if (!on[i]) return 0
     if (!L || L.m !== m) return 2
+    // (a jump through the year, or well back before what it holds: it is another crown, and shown
+    // until its turn came it would be a hard-edged slab of the wrong season: at once)
+    if (Math.abs(t - L.t) > 20 || t < L.settled - 1) return 2
     if (L.k !== kWant[i]) return 1
     if (L.key !== key && time - L.when > 0.5) return 1
     // scrolled back: at once. Leaves ageing: within a few days of the year, but a fast scroll
@@ -1088,8 +1091,8 @@ function composite(g: CanvasRenderingContext2D, L: Layer, now: { S: number; x0: 
 // picture fades in over the last one (a repaint that took in a few new clumps, or the autumn's
 // next colour, would otherwise swap the whole back of the crown in one frame).
 const FADE = 0.55
-interface Soft { c: HTMLCanvasElement[]; stamp: string; prev: Layer | null; now: Layer | null; t0: number; mixed: boolean; dur: number }
-const soft: Soft | null = typeof document === 'undefined' ? null : { c: [0, 1, 2, 3, 4, 5].map(() => document.createElement('canvas')), stamp: '', prev: null, now: null, t0: -99, mixed: false, dur: FADE }
+interface Soft { c: HTMLCanvasElement[]; stamp: string; prev: Layer | null; now: Layer | null; t0: number; mixed: boolean; dur: number; lin: boolean }
+const soft: Soft | null = typeof document === 'undefined' ? null : { c: [0, 1, 2, 3, 4, 5].map(() => document.createElement('canvas')), stamp: '', prev: null, now: null, t0: -99, mixed: false, dur: FADE, lin: false }
 /** Fade out the sides of a w x h picture where it was cut (open: 1 left, 2 top, 4 right, 8 bottom). */
 function feather(out: CanvasRenderingContext2D, w: number, h: number, open: number) {
   if (!open) return
@@ -1122,8 +1125,11 @@ function soften(L: Layer, haze = '', hazeA = 0, time = 0): Layer {
     // (mid-fade, what is on screen is the mix: that is what the next fade starts from)
     const was = soft.now, c = soft.c
     if (was && was.m === L.m) {
-      if (soft.prev && soft.mixed && time - soft.t0 < soft.dur) { soft.prev = { ...was, cv: c[5] }; [c[4], c[5]] = [c[5], c[4]] }
-      else { soft.prev = was; [c[3], c[4]] = [c[4], c[3]] }
+      // (and from there it goes on at the pace it had, not from a standstill: scrolling, a repaint comes
+      // every few frames, and a fade that eased in afresh each time would never get far from the
+      // first picture: a slab of last season's crown held behind this one's for as long as the scroll)
+      if (soft.prev && soft.mixed && time - soft.t0 < soft.dur) { soft.prev = { ...was, cv: c[5] }; [c[4], c[5]] = [c[5], c[4]]; soft.lin = true }
+      else { soft.prev = was; [c[3], c[4]] = [c[4], c[3]]; soft.lin = false }
       soft.t0 = time; soft.mixed = false
     } else { soft.prev = null; soft.t0 = -99 }
     soft.stamp = stamp
@@ -1148,16 +1154,17 @@ function soften(L: Layer, haze = '', hazeA = 0, time = 0): Layer {
     feather(out, w, h, L.open)
     out.globalCompositeOperation = 'source-over'
     soft.now = { ...L, cv: O }
-    // (a long way through the year since the last picture, or back: it is a different crown, and a
-    // slow fade from it would hold last season's colour behind this one's leaves)
-    soft.dur = soft.prev && (L.t < soft.prev.t - 0.5 || L.t - soft.prev.t > 4) ? 0.16 : FADE
+    // (the slow fade is for a few new clumps taking their place as the year goes on; a long way through
+    // the year since the last picture, or back, or only the haze over it changing, a quick one: a slow
+    // fade from another season's crown would hold its colour behind this one's leaves)
+    soft.dur = soft.prev && L.t > soft.prev.t + 0.01 && L.t - soft.prev.t <= 4 ? FADE : 0.16
   }
   const now = soft.now!
   const prev = soft.prev, u = (time - soft.t0) / soft.dur
   if (!prev || u >= 1 || u < 0) return now
   // the old picture and the new, mixed (added at a and 1 - a: the mass behind never thins mid-fade),
   // in the new one's frame of the tree
-  const a = u * u * (3 - 2 * u)
+  const a = soft.lin ? u : u * u * (3 - 2 * u)
   const x = fit(soft.c[5], w, h)
   x.globalCompositeOperation = 'lighter'
   x.globalAlpha = a; x.drawImage(now.cv, 0, 0, w, h, 0, 0, w, h)
@@ -1167,7 +1174,7 @@ function soften(L: Layer, haze = '', hazeA = 0, time = 0): Layer {
   x.globalAlpha = 1 - a; x.drawImage(prev.cv, 0, 0, prev.cw, prev.ch, px, py, prev.cw * r, prev.ch * r)
   x.globalAlpha = 1
   // (the old picture is cut where the new one's canvas ends: feathered there too, never a straight edge)
-  feather(x, w, h, now.open | prev.open)
+  feather(x, w, h, 15)
   x.globalCompositeOperation = 'source-over'
   soft.mixed = true
   return { ...now, cv: soft.c[5] }

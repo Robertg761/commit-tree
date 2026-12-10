@@ -380,6 +380,8 @@ const sought = new Map<object, { t: number; n: number; r: { x: number; y: number
 let soughtN = 0
 /** Up close, birds with no wood near enough to stand on (they are not here today: never on a twig, a blossom or air). */
 const perchless = new Set<object>()
+/** Where on screen each bird on its way off took off from. */
+const launch = new Map<object, { x: number; y: number }>()
 /** Birds whose place on the wood is fixed (tree space, in roost) since they set off for it. */
 const held = new Set<object>()
 /** Birds on their way off to find other wood: they keep going until they are gone, then come back to it. */
@@ -469,6 +471,7 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
     else if (want < landed[n]) { landed[n] = Math.max(0, landed[n] - dt / FLIGHT); leaving[n] = 1 }
     if (landed[n] <= 0.002) { leaving[n] = 0; departing.delete(b); if (held.delete(b)) roost.delete(b); return }
     const fly = landed[n], dir = b.flip ? -1 : 1
+    if (!leaving[n] && launch.size) launch.delete(b)
     // drawn mirrored when the sun is on the left: the picture facing the other way, so the bird still faces its own
     const mir = sunLeft ? -1 : 1, face = dir * mir
     const p = perchAt(b, cr)
@@ -493,7 +496,12 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
       } else {
         const o = 1 - fly, o2 = o * o
         v = out
-        sx = tx + o2 * out * Math.max(W * 0.5, toEdge); sy = ty - o2 * H * 0.42 - Math.sin(o * Math.PI) * H * 0.03; tilt = 0.22 * Math.min(1, o * 3)
+        // (once in the air it is off the wood: it leaves from where it took off, not riding down with
+        // its perch as the camera climbs)
+        let L0 = launch.get(b)
+        if (!L0) { L0 = { x: tx, y: ty }; launch.set(b, L0) }
+        const dd = smooth(Math.min(1, o * 4)), bx = tx + (L0.x - tx) * dd, by = ty + (L0.y - ty) * dd
+        sx = bx + o2 * out * Math.max(W * 0.5, toEdge); sy = by - o2 * H * 0.42 - Math.sin(o * Math.PI) * H * 0.03; tilt = 0.22 * Math.min(1, o * 3)
       }
       if (sx < -S * 2 || sx > W + S * 2 || sy < -S * 2 || sy > H + S * 2) return
       g.save(); g.translate(sx, sy); g.rotate(-v * tilt); g.scale(mir, 1)

@@ -91,10 +91,11 @@ export function settle(spots: Spot[], time: number, still: boolean, frame?: Fram
   out.clear(); placed.clear()
   const rankOf = (s: Spot) => (pins.has(s.key) ? 99 : s.rank)
   const settled = (s: Spot) => ((alpha.get(s.key) ?? 0) > 0.5 ? 1 : 0)
-  // (a bird gives way to what can't fly off; but one that has just landed, or is landing, has its
-  // place for a few seconds first: a nest or a hive arriving doesn't send it off the moment it lands)
-  const flyer = (s: Spot) => (s.fly && !(settled(s) && wasIn.get(s.key) && time - (since.get(s.key) ?? -Infinity) < LANDED) ? 1 : 0)
-  spots.sort((a, b) => rankOf(b) - rankOf(a) || flyer(a) - flyer(b) || (a.fly && b.fly ? settled(b) - settled(a) : 0) || b.t - a.t)
+  // (a bird gives way to what can't fly off and is already there; one that has just landed, or is
+  // landing, has its place for a few seconds against what arrives after it: a nest or a hive turning
+  // up doesn't send it off the moment it lands, and it doesn't send them off either)
+  const cls = (s: Spot) => !s.fly ? (wasIn.get(s.key) ? 0 : 2) : settled(s) && wasIn.get(s.key) && time - (since.get(s.key) ?? -Infinity) < LANDED ? 1 : 3
+  spots.sort((a, b) => rankOf(b) - rankOf(a) || cls(a) - cls(b) || (a.fly && b.fly ? settled(b) - settled(a) : 0) || b.t - a.t)
   const kept: Spot[] = []
   let big = 0, small = 0, keeps = 0
   // (up close each stretch of the year has its bird: the owl, the squirrel and the rest leave a
@@ -110,17 +111,18 @@ export function settle(spots: Spot[], time: number, still: boolean, frame?: Fram
     // (up close, not just apart but with air between them: creatures shoulder to shoulder on one fork
     // read as a pile even when nothing overlaps)
     const gap = (o: Spot) => (!frame || o.soft || s.soft ? 1 : o.rank >= 2.5 && s.rank >= 2.5 ? 1.4 : 1.2)
-    let hide = !pinnedNow && kept.some((o) => !(o.soft && s.soft) && clash(o, s, k * gap(o)))
+    let hide = !pinnedNow && kept.some((o) => !(o.soft && s.soft) && clash(o, s, k * gap(o))), edge = false
     if (!hide && frame && !pinnedNow) {
       // half off the screen, or sunk under the timeline: out, until the camera brings it back
       // (the whole of it, tail and all: the golden fruit too, unless the story is showing it)
       const m = k < 1 ? 1 : 0.85, off = (x: number, y: number, r: number) => x - r * m < frame.side || x + r * m > frame.W - frame.side || y + r * m > frame.H - frame.foot
-      hide = off(s.x, s.y, s.r) || (!!s.r2 && off(s.x2!, s.y2!, s.r2))
+      hide = edge = off(s.x, s.y, s.r) || (!!s.r2 && off(s.x2!, s.y2!, s.r2))
       // and clear of the words the story is showing
       if (!hide && keep) hide = inBox(s.x, s.y, s.r * m, keep) || (!!s.r2 && inBox(s.x2!, s.y2!, s.r2 * m, keep))
       // (the golden fruit is never one too many; the rest take their turn, the most important and newest first)
       // (and of the keepsakes of quiet stretches, one: three toadstools in a row is a pattern, not a find)
-      if (!hide && s.rank >= 2.5) hide = s.rank < 4 && big >= frame.big - (!s.fly && birdsLeft > 0 ? 1 : 0)
+      // (a place is kept for the stretch's bird from what arrives, not taken from what is there)
+      if (!hide && s.rank >= 2.5) hide = s.rank < 4 && big >= frame.big - (!s.fly && birdsLeft > 0 && !wasIn.get(s.key) ? 1 : 0)
       else if (!hide && s.rank >= 2) hide = small >= frame.small
       else if (!hide && !s.soft) hide = keeps >= 1
     }
@@ -128,7 +130,8 @@ export function settle(spots: Spot[], time: number, still: boolean, frame?: Fram
     // timeline doesn't blink in and out as the camera breathes); a pin, or a jump, decides at once
     // (but what is in the way of the story's subject goes at once)
     const was = wasIn.get(s.key), forPin = hide && pins.size > 0 && kept.some((o) => pins.has(o.key) && clash(o, s, k))
-    if (was !== undefined && !jump && !pinnedNow && !forPin && hide === was && time - (since.get(s.key) ?? -Infinity) < DWELL) hide = !was
+    // (half off the screen it goes at once, though: a hive cut in two by the edge is worse than a blink)
+    if (was !== undefined && !jump && !pinnedNow && !forPin && !(edge && was) && hide === was && time - (since.get(s.key) ?? -Infinity) < DWELL) hide = !was
     if (was === undefined || hide === was) { wasIn.set(s.key, !hide); since.set(s.key, time) }
     if (!hide) { if (s.rank >= 2.5) big++; else if (s.rank >= 2) small++; else if (!s.soft) keeps++ }
     if (hide) out.add(s.key); else { kept.push(s); placed.set(s.key, { x: s.x, y: s.y, r: s.r }) }
