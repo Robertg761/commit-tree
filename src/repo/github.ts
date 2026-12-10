@@ -29,10 +29,11 @@ export class RepoError extends Error {
 }
 
 /** "https://github.com/a/b", "github.com/a/b/tree/main", "a/b" or "a/b.git" -> "a/b". */
+const NOT_OWNERS = new Set(['orgs', 'sponsors', 'settings', 'marketplace', 'topics', 'collections', 'features', 'explore', 'notifications', 'login', 'about', 'pricing', 'enterprise', 'search', 'users', 'apps', 'codespaces', 'issues', 'pulls', 'new', 'organizations', 'trending', 'readme', 'events'])
 export function parseRepo(input: string): string | null {
-  const s = input.trim().replace(/^git@github\.com:/i, '').replace(/^(https?:\/\/)?(www\.)?github\.com\//i, '').replace(/\.git$/i, '')
+  const s = input.trim().replace(/\s*\/\s*/g, '/').replace(/^git@github\.com:/i, '').replace(/^(https?:\/\/)?(www\.)?github\.com\//i, '').replace(/\.git$/i, '')
   const m = s.match(/^([A-Za-z0-9-]{1,39})\/([A-Za-z0-9._-]{1,100})(?:[/?#].*)?$/)
-  return m ? `${m[1]}/${m[2]}` : null
+  return m && !NOT_OWNERS.has(m[1].toLowerCase()) ? `${m[1]}/${m[2]}` : null
 }
 
 type Fetch = typeof fetch
@@ -52,7 +53,11 @@ export async function fetchRepo(fullName: string, opts: Opts = {}): Promise<RawR
   const now = opts.now ?? new Date()
   const year = opts.year ?? now.getUTCFullYear()
   const step = opts.onStep ?? (() => {})
-  const signal = opts.signal
+  // one switch for every call of this load: the visitor's cancel, or the first error (no calls go on spending the limit after it)
+  const inner = new AbortController()
+  if (opts.signal?.aborted) inner.abort()
+  opts.signal?.addEventListener('abort', () => inner.abort(), { once: true })
+  const signal = inner.signal
   const base = `https://api.github.com/repos/${fullName}`
   // only simple headers without a token, so the browser sends no CORS preflight
   const headers: Record<string, string> = { Accept: 'application/vnd.github+json' }
@@ -77,24 +82,31 @@ export async function fetchRepo(fullName: string, opts: Opts = {}): Promise<RawR
     if (res.status === 409) throw new RepoError(`${fullName} is empty: there are no commits to grow from yet.`, 'empty')
     if (res.status === 401) throw new RepoError('GitHub didn\'t accept that token. Clear it or paste a new one.', 'input')
     if (res.status === 202) return { status: 202, body: null, link: null }
+    if (res.status === 204) return { status: 204, body: null, link: null }   // (stats of an empty repo)
     if (res.status >= 500) throw new RepoError('GitHub is having a moment. Try again in a minute.', 'network')
     if (!res.ok) throw new RepoError(`GitHub answered ${res.status} for ${path || 'the repo'}.`, 'network')
     return { status: res.status, body: await res.json(), link: res.headers.get('link') }
   }
 
-  /** The stats endpoints answer 202 while GitHub counts; ask again until it's ready. */
+  /** The stats endpoints answer 202 while GitHub counts; ask again until it's ready. The hour-of-day and
+   *  people stats are extras: after about ten seconds the tree grows without them rather than keep anyone waiting. */
   let counting = false
-  async function stats<T>(path: string): Promise<T> {
-    for (let i = 0; i < 8; i++) {
+  async function stats<T>(path: string, optional = false): Promise<T> {
+    const tries = optional ? 5 : 8
+    for (let i = 0; i < tries; i++) {
       const r = await call(path)
       if (r.status !== 202) return (r.body ?? []) as T
       // (the first visit to a repo makes GitHub count it from scratch: say so, so the wait makes sense)
-      if (!counting) { counting = true; step('GitHub is counting this repo\'s commits for the first time') }
-      await sleep(Math.min(6000, 1200 * 1.5 ** i), signal)
+      if (!counting) { counting = true; step('GitHub is counting this repo\'s commits for the first time. That usually takes 10 to 30 seconds') }
+      if (i < tries - 1) await sleep(Math.min(6000, 1500 * 1.6 ** i), signal)
     }
+    if (optional) return [] as T
     throw new RepoError('GitHub is still counting this repo\'s commits. Give it a minute and plant it again.', 'stats')
   }
 
+  try { return await gather() } catch (e) { inner.abort(); throw e }
+
+  async function gather(): Promise<RawRepo> {
   step('Finding the repo')
   const r = (await call('')).body
   const repo = {
@@ -103,12 +115,13 @@ export async function fetchRepo(fullName: string, opts: Opts = {}): Promise<RawR
   }
 
   const since = `${year}-01-01T00:00:00Z`, until = `${year + 1}-01-01T00:00:00Z`
+  const yearStart = Date.parse(since) / 1000, yearEnd = Date.parse(until) / 1000
   const list = (q: string) => `/commits?per_page=100&since=${since}&until=${until}${q}`
   step('Reading a year of commits')
   const [activity, punch, contributors, languages, releases, first] = await Promise.all([
     stats<RawWeek[]>('/stats/commit_activity'),
-    stats<[number, number, number][]>('/stats/punch_card'),
-    stats<any[]>('/stats/contributors'),
+    stats<[number, number, number][]>('/stats/punch_card', true),
+    stats<any[]>('/stats/contributors', true),
     call('/languages').then((x) => x.body ?? {}),
     call('/releases?per_page=100').then((x) => x.body ?? []),
     call(list('')),
@@ -136,11 +149,12 @@ export async function fetchRepo(fullName: string, opts: Opts = {}): Promise<RawR
   return {
     fetchedAt: now.toISOString(), year, repo,
     activity: activity ?? [], punch: punch ?? [],
-    contributors: (contributors ?? []).filter((c) => c.author).map((c) => ({ login: c.author.login, type: c.author.type, weeks: c.weeks.map((w: any) => ({ w: w.w, c: w.c })) })),
+    contributors: (contributors ?? []).filter((c) => c.author).map((c) => ({ login: c.author.login, type: c.author.type, weeks: c.weeks.filter((w: any) => w.w >= yearStart - 7 * 86400 && w.w < yearEnd).map((w: any) => ({ w: w.w, c: w.c })) })),
     languages,
     releases: (releases as any[]).filter((x) => !x.draft && (x.published_at ?? x.created_at)?.startsWith(String(year)))
       .map((x) => ({ tag: x.tag_name, name: x.name || x.tag_name, date: x.published_at ?? x.created_at, prerelease: x.prerelease })),
     listed, recent: recent.map(slim), earliest: last.map(slim), bigDay,
+  }
   }
 }
 

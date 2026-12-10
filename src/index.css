@@ -41,9 +41,9 @@ canvas.backdrop { position: fixed; inset: 0; width: 100%; height: 100%; }
 .home .kicker { color: #ffe2b8; text-shadow: 0 1px 8px rgba(40,20,60,.5); }
 .home h1 .word { display: inline-block; margin: 0 .12em; white-space: nowrap; }
 .home h1 .word span { display: inline-block; animation: letter 1s cubic-bezier(.2,.9,.25,1.2) backwards; }
-.home .tagline { animation: rise .9s ease-out .9s backwards; }
-.home .paste { animation: rise .9s ease-out 1.1s backwards; }
-.home .examples, .home .fine { animation: rise .9s ease-out 1.3s backwards; }
+.home .tagline { animation: rise .7s cubic-bezier(.2, .8, .2, 1) .5s backwards; }
+.home .paste-wrap { animation: rise .7s cubic-bezier(.2, .8, .2, 1) .62s backwards; }
+.home .examples, .home .fine { animation: rise .7s cubic-bezier(.2, .8, .2, 1) .74s backwards; }
 .home h1 { font-size: clamp(2.7rem, 12vw, 6rem); font-weight: 800; line-height: .95; margin: .15em 0 .2em; letter-spacing: -.03em; text-shadow: 0 4px 40px rgba(60, 30, 90, .45); font-variation-settings: "SOFT" 100, "WONK" 1; }
 .tagline { font-size: clamp(1.02rem, 2.6vw, 1.25rem); line-height: 1.5; color: #fff7ec; text-shadow: 0 1px 12px rgba(40,20,60,.6); margin: 0 0 1.4rem; }
 .paste { display: flex; gap: .4rem; padding: .4rem; border-radius: 999px; background: rgba(255,255,255,.85); }
@@ -415,11 +415,13 @@ button:active, .button:active, .pill:active { transform: scale(.97); }
 
 /* ---- the start screen: coming back, planting in place, hints and errors (nav thread) ---- */
 /* coming back to the start screen: one quick fade, not the first visit's letter-by-letter entrance */
-.home.again h1 .word span, .home.again .tagline, .home.again .paste, .home.again .examples, .home.again .fine { animation: fade .45s ease-out backwards; }
-.home.again .tagline { animation-delay: .05s; } .home.again .paste { animation-delay: .1s; } .home.again .examples, .home.again .fine { animation-delay: .15s; }
+.home.again h1 .word span { animation: fade .4s ease-out backwards; animation-delay: 0s !important; }
+.home.again .tagline, .home.again .paste-wrap, .home.again .examples, .home.again .fine { animation: fade .4s ease-out backwards; }
+.home.again .tagline { animation-delay: .04s; } .home.again .paste-wrap { animation-delay: .08s; } .home.again .examples, .home.again .fine { animation-delay: .12s; }
 /* planting: the box holds still and says what it's doing; the rest steps back */
 .home .examples, .home .fine { transition: opacity .35s ease, filter .35s ease; }
-.home.busy .examples, .home.busy .fine { opacity: .35; filter: saturate(.6); pointer-events: none; }
+.home.busy .examples, .home.busy .fine { opacity: .55; filter: saturate(.7); }
+.home.busy .examples:hover, .home.busy .examples:focus-within { opacity: 1; filter: none; }
 .home.busy .paste input { color: #6d5d50; }
 .paste input:disabled { -webkit-text-fill-color: currentColor; opacity: 1; }
 .paste button[aria-busy="true"] { cursor: progress; opacity: 1; }
@@ -433,10 +435,14 @@ button:active, .button:active, .pill:active { transform: scale(.97); }
 .paste-note .hint, .paste-note .status { font-size: .9rem; font-weight: 600; color: #fff6ea; text-shadow: 0 1px 2px rgba(30, 16, 50, .7), 0 1px 10px rgba(30, 16, 50, .8); }
 .paste-note .status { display: inline-flex; gap: .8rem; align-items: baseline; }
 .paste-note .status .link { font-size: .86rem; color: #ffe2b8; }
+.paste-note .status { flex-wrap: wrap; justify-content: center; text-align: center; max-width: 34rem; }
+.paste-note .status .secs { font-style: normal; font-variant-numeric: tabular-nums; opacity: .75; }
 .paste-note .err { margin-top: 0; width: 100%; display: flex; flex-direction: column; gap: .3rem; }
 .paste-note .err .fix { font-size: .88rem; color: #ffeae4; }
 .paste-note .err .fix:empty { display: none; }
 .paste-note .err .link { color: #fff; }
 .paste-note .err .pill.again { min-height: 36px; padding: 0 1rem; color: #3a1f05; background: #fff4e4; border: 0; text-shadow: none; font-weight: 700; }
-.examples .pill.dark:disabled { opacity: 1; cursor: default; }
-@media (prefers-reduced-motion: reduce) { .paste.shake { animation: none; } .home h1 .word span, .home .tagline, .home .paste, .home .examples, .home .fine, .paste-note > * { animation-duration: .01s !important; animation-delay: 0s !important; } }
+/* the sound switch scrolls with the page here, so it never sits on the box on a short phone */
+.home .topbar { position: absolute; }
+.tokenbox { background: rgba(28, 20, 52, .55); border-color: rgba(255, 255, 255, .25); color: #fff6ea; text-shadow: none; max-width: 520px; margin-left: auto; margin-right: auto; }
+@media (prefers-reduced-motion: reduce) { .paste.shake { animation: none; } .home h1 .word span, .home .tagline, .home .paste-wrap, .home .examples, .home .fine, .paste-note > * { animation-duration: .01s !important; animation-delay: 0s !important; } }
