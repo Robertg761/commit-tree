@@ -165,7 +165,7 @@ function atlasOf(tone: number, K: number) {
 
 /** What the painter needs of a tree, worked out once: per leaf of m.order, how far its strands
  *  hang on the finished tree (tree units) and which layer of the crown it is in. */
-interface Curtain { hang: Float32Array; layer: Uint8Array; rMed: number; lo: number; hi: number; x0: number; x1: number }
+interface Curtain { hang: Float32Array; layer: Uint8Array; rMed: number; lo: number; hi: number; x0: number; x1: number; holes: [number, number, number, number][] }
 const curtains = new WeakMap<TreeModel, Curtain>()
 function curtainOf(m: TreeModel): Curtain {
   let c = curtains.get(m)
@@ -181,13 +181,13 @@ function curtainOf(m: TreeModel): Curtain {
   // the willow, not stuck on the face of the curtain.
   // (the ones that live there, as model.ts clears room for them in a broad crown; the passing ones
   // and the weather's marks can sit on the curtain)
-  const holes: [number, number, number][] = []
+  const holes: [number, number, number, number][] = []
   for (const c of m.critters) {
     if (c.kind !== 'owl' && c.kind !== 'nest' && c.kind !== 'hive' && c.kind !== 'swing' && c.kind !== 'squirrel') continue
     if (c.limb < 0 && c.kind !== 'owl' && c.kind !== 'squirrel') continue
-    holes.push([c.bx, c.by + (c.kind === 'hive' || c.kind === 'swing' ? -0.03 : 0.01), Math.min(0.04, rMed) * (c.kind === 'swing' ? 1.4 : 0.85)])
+    holes.push([c.bx, c.by + (c.kind === 'hive' || c.kind === 'swing' ? -0.03 : 0.004), Math.min(0.04, rMed) * (c.kind === 'swing' ? 1.4 : 0.95), c.limb])
   }
-  if (m.fruit) holes.push([m.fruit.bx, m.fruit.by, Math.min(0.04, rMed) * 0.8])
+  if (m.fruit) holes.push([m.fruit.bx, m.fruit.by, Math.min(0.04, rMed) * 0.8, m.fruit.limb])
   let lo = Infinity, hi = -Infinity, x0 = Infinity, x1 = -Infinity
   for (const l of m.leaves) { lo = Math.min(lo, l.by); hi = Math.max(hi, l.by); x0 = Math.min(x0, l.bx - l.r); x1 = Math.max(x1, l.bx + l.r) }
   for (let i = 0; i < n; i++) {
@@ -202,18 +202,9 @@ function curtainOf(m: TreeModel): Curtain {
     if (ly === 2) hem += 0.2 * smooth(1 - Math.abs(l.bx - tx) / part) * (0.6 + 0.4 * hash(l.h2 * 31.3))
     const f = 0.55 + 0.45 * Math.pow(hash(l.h1 * 57.3 + l.v), 0.6)
     let h = Math.max(l.r * 1.2, (l.by - hem) * f)
-    // (only the front curtain parts: behind, the deeper strands are the hollow's back)
-    // (a hollow: what hangs from just above stops short of it, and the long strands from high up
-    // that would cross it thin out; a bundle that would be left a stub over it is dropped)
-    if (ly === 2) for (const [hx, hy, hr] of holes) {
-      if (Math.abs(l.bx - hx) > hr + BUNDLE * 0.2 || l.by < hy - hr || l.by - h > hy + hr) continue
-      const top = l.by - hy - hr
-      if (top < hr * 4) h = top < hr * 1.5 ? 0 : top
-      else if (hash(l.h2 * 13.7 + l.v) < 0.4) h = top
-    }
     hang[i] = h
   }
-  c = { hang, layer, rMed, lo, hi, x0, x1 }
+  c = { hang, layer, rMed, lo, hi, x0, x1, holes }
   curtains.set(m, c)
   return c
 }
@@ -303,6 +294,20 @@ export function drawWillow(g0: CanvasRenderingContext2D, m: TreeModel, t: number
   }
   if (aside) {
     const [x0, y0, cw, ch, k] = aside
+    // (the front curtain parts in a small round window right round each, soft-edged: the strands
+    // behind and the wood it sits on show there, never a slot down through the curtain)
+    if (layer === 2 && cur.holes.length) {
+      g.save(); g.globalCompositeOperation = 'destination-out'
+      for (const [hx, hy, hr, li] of cur.holes) {
+        const L = li >= 0 ? m.limbs[li] : null, q = L ? lam[li] : 1
+        const sx = X(L ? L.ax + (hx - L.ax) * q : hx, hy), sy = Y(L ? L.ay + (hy - L.ay) * q : hy), R = hr * S * 1.25
+        if (R < 3) continue
+        const gr = g.createRadialGradient(sx, sy, R * 0.35, sx, sy, R)
+        gr.addColorStop(0, 'rgba(0,0,0,0.85)'); gr.addColorStop(1, 'rgba(0,0,0,0)')
+        g.fillStyle = gr; g.fillRect(sx - R, sy - R, R * 2, R * 2)
+      }
+      g.restore()
+    }
     glaze(g, X(cur.x0, 0), X(cur.x1, 0), Y(cur.hi), Y(0), sunR, tint.dim)
     g0.drawImage(asideCv!, 0, 0, cw, ch, x0, y0, cw / k, ch / k)
   }

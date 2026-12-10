@@ -881,7 +881,8 @@ export function buildTree(data: YearData): TreeModel {
       if (l.d < (st.kind === 'evergreen' ? 0 : -0.3)) continue
       // (the trunk's veil opens only right round the creature: a wider hole there is a bare pole)
       const k = l.limb === -1 ? 0.55 : 1
-      for (const [hx, hy, hr] of holes) if ((l.bx - hx) ** 2 + (l.by - hy) ** 2 < hr * hr * k * k) { l.t = Infinity; break }
+      // (a willow's strands hang from above it: those stay, or the dome has a slot cut down to it; willow.ts parts them)
+      for (const [hx, hy, hr] of holes) if ((l.bx - hx) ** 2 + (l.by - hy) ** 2 < hr * hr * k * k && !(st.kind === 'willow' && l.by > hy - hr * 0.2)) { l.t = Infinity; break }
     }
   }
   return model
