@@ -66,6 +66,9 @@ function trackOf(m: TreeModel): Track {
     else if (have) { fx[d] = fx[d - 1]; fy[d] = fy[d - 1]; top[d] = top[d - 1] }
     // before the first leaf: the tip of the sapling
     else { const y = m.trunkAt(t); fx[d] = trunkX(y); fy[d] = y + m.leadAt(t) * 0.5; top[d] = m.tipAt(t) }
+    // (while it is a sapling, its leading tip is the newest growth there is: it stays in frame, so the
+    // climb starts at once rather than watching a pole leave the top of the screen)
+    if (t - m.start < span * 0.1) top[d] = Math.max(top[d], m.tipAt(t))
   }
   // The wood is the picture: the camera looks between the newest leaves and the place where the
   // limb they grow on leaves the trunk, so the thick of the trunk is in frame below the new growth.

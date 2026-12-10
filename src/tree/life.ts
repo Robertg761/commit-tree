@@ -8,7 +8,7 @@ import type { TreeModel } from './model'
 import * as SP from './sprites'
 import { BIRD_BOX, BLOOMS, SET_BOX, SPRAY_BOX, coatOf, paintBird, paintFruit, paintSet, paintSpray, rng, soft } from './painters'
 import { seatOn } from './seat'
-import { seen, type Spot } from './room'
+import { pinNow, pinned, seen, type Spot } from './room'
 
 /** The sizes things are painted at for detail 1: right for a clump radius of 120 px. */
 const R0 = 20, S0 = 104, F0 = 29
@@ -81,11 +81,11 @@ const openSpan = (m: TreeModel) => Math.max(0.2, Math.min(2, (m.end - m.start) /
 // bloom moves up the tree with the year, and a year of three hundred releases is not confetti.
 let setOf = new Float32Array(0), goneOf = new Float32Array(0), fewNow = 0
 /** Pulled back, where every release would be a blossom: at most about this many are painted, spread through the year. */
-const FAR_BLOOMS = 27
+const FAR_BLOOMS = 16
 /** They are kept in runs of this many releases in a row (which grew side by side): drifts of blossom, not a sprinkling. */
 const DRIFT = 3
 /** A cherry is named for its releases: it keeps more of them, in bigger drifts, so that pulled back it is a tree in bloom. */
-const CHERRY_BLOOMS = 60, CHERRY_DRIFT = 5
+const CHERRY_BLOOMS = 32, CHERRY_DRIFT = 4
 /** How many set blossoms stay on the tree, for each one still in bloom. */
 const HIPS_PER = 0.6
 /** After a frame is drawn: is blossom n long over, its hips gone too? (So a tap where it was finds nothing.) */
@@ -112,6 +112,8 @@ export function setBlooms(m: TreeModel, t: number, keep: number, k = 1, time = N
     before += Math.max(0, Math.min(1, (t - F[i].t) / span))
     const newer = total - before
     // (with a little give either way, so one on the line doesn't go back and forth)
+    // (the blossom the story is showing stays in bloom)
+    if (pinned(F[i])) { setNow[i] = 0; goneNow[i] = 0; setOf[i] = 0; goneOf[i] = 0; continue }
     const x = newer - (keep - 1) - 0.5, wantSet = x > (setNow[i] > 0.5 ? -0.15 : 0.15) ? 1 : 0
     setNow[i] = ease(setNow[i], wantSet)
     setOf[i] = smooth(setNow[i]) * k
@@ -194,7 +196,8 @@ const HANG = 0.028
  */
 function fruitHang(m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number) {
   const f = m.fruit!
-  const r = Math.max(7, cr * 0.25) * Math.min(1, (t - f.t) / 2 + 0.2), k = r / F0
+  // (and while the story is showing it, it is bigger: the year's biggest day, held up to the light)
+  const r = Math.max(7, cr * 0.25) * Math.min(1, (t - f.t) / 2 + 0.2) * (1 + 0.7 * smooth(pinNow(f))), k = r / F0
   let ax = f.bx, ay = f.by + HANG
   if (f.limb >= 0) { const L = m.limbs[f.limb], q = m.lam(f.limb, t); ax = L.ax + (ax - L.ax) * q; ay = L.ay + (ay - L.ay) * q }
   let px = X(ax, ay), py = Y(ay)
@@ -276,6 +279,47 @@ export function birdsHere(m: TreeModel, t: number, keep = 0, k = 1) {
   }
   // (as the rule lets go, the ones that left most recently come back first)
   if (k < 1) away.reverse().forEach((i, r) => { if (k <= 0.9 - (0.8 * r) / Math.max(1, away.length - 1)) gone[i] = 0 })
+  // (and the bird the story is showing is always here)
+  for (let i = 0; i < B.length; i++) if (pinned(B[i])) gone[i] = 0
+}
+
+/**
+ * Up close, where each bird perches (tree space): where the model put it, until the camera has
+ * climbed past that or it is too near an edge; then it flies up to solid wood in view, near the
+ * middle of the picture on its own side, among the newest growth. So the climb keeps its bird.
+ */
+const roost = new Map<object, { x: number; y: number }>()
+/** Where the bird is (tree space): its roost up close, easing back to the model's place as the camera pulls back. */
+function perchAt(b: { x: number; y: number }, cr: number) {
+  const r = roost.get(b)
+  if (!r) return b
+  const w = smooth((cr - 18) / 18)
+  return { x: b.x + (r.x - b.x) * w, y: b.y + (r.y - b.y) * w }
+}
+/** In view, clear of the edges and of the timeline at the foot (`foot` px), with room above for the bird. */
+const roomFor = (x: number, y: number, S: number, W: number, H: number, foot: number) => x > S * 1.1 && x < W - S * 1.1 && y > H * 0.12 + S && y < H - foot - S * 0.35
+function findRoost(m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, S: number, cr: number, W: number, H: number, foot: number, dir: number) {
+  const L = m.leaves, goalX = W * (0.5 - 0.14 * dir), goalY = H * 0.42
+  let best: { x: number; y: number } | null = null, bd = Infinity, tries = 0
+  for (let i = L.length - 1; i >= 0 && tries < 260; i--) {
+    const l = L[i]
+    if (l.t > t) continue
+    tries++
+    const br = m.branches[l.ab]
+    if (!br || br.kind === 0) continue
+    const lb = br.limb >= 0 ? m.limbs[br.limb] : null, q = lb ? m.lam(br.limb, t) : 1
+    const wx = lb ? lb.ax + (br.xs[l.ai] - lb.ax) * q : br.xs[l.ai], wy = lb ? lb.ay + (br.ys[l.ai] - lb.ay) * q : br.ys[l.ai]
+    const px = X(wx, wy), py = Y(wy)
+    if (!roomFor(px, py, S, W, H, foot)) continue
+    const seat = birdSeat(px, py, S, cr)
+    if (!seat || !roomFor(seat.x, seat.y, S, W, H, foot)) continue
+    const d = (seat.x - goalX) ** 2 + (seat.y - goalY) ** 2
+    if (d < bd) { bd = d; best = { x: seat.x, y: seat.y } }
+  }
+  if (!best) return null
+  // (back to tree space, as drawFruit does)
+  const U = Y(0) - Y(1), y = (Y(0) - best.y) / U
+  return { x: (best.x - X(0, y)) / U, y }
 }
 
 /** Up close, birds with no wood near enough to stand on (they are not here today: never on a twig, a blossom or air). */
@@ -285,14 +329,23 @@ function birdSeat(tx: number, ty: number, S: number, cr: number) {
   return seatOn(tx, ty, S * 0.45) ?? (cr > 28 ? seatOn(tx, ty, S * 0.9) : null)
 }
 /** Where each bird that is here, or landing, sits on screen, for room.ts: its body, and its tail behind it. */
-export function birdSpots(m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, spots: Spot[]) {
-  const S = Math.max(11, cr * 0.87)
+export function birdSpots(m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, spots: Spot[], W = Infinity, H = Infinity, foot = 0) {
+  const S = Math.max(11, cr * 0.87), close = cr > 28
   perchless.clear()
   m.birds.forEach((b, n) => {
     if (t < b.t || gone[n] > 0.5 || leaving[n]) return
-    let tx = X(b.x, b.y), ty = Y(b.y)
-    const seat = birdSeat(tx, ty, S, cr)
-    if (seat) { tx = seat.x; ty = seat.y } else if (cr > 28) { perchless.add(b); return }
+    let p = perchAt(b, cr), tx = X(p.x, p.y), ty = Y(p.y)
+    let seat = birdSeat(tx, ty, S, cr)
+    if (close && Number.isFinite(W) && (!seat || !roomFor(seat.x, seat.y, S, W, H, foot))) {
+      // its wood is behind the camera now, or too near an edge: once it has flown off, it comes back
+      // to wood in view (up close it is never on a twig, a blossom or air)
+      const here = n < landed.length && landed[n] > 0.002
+      const r = here ? null : findRoost(m, t, X, Y, S, cr, W, H, foot, b.flip ? -1 : 1)
+      if (!r) { perchless.add(b); return }
+      roost.set(b, r)
+      p = perchAt(b, cr); tx = X(p.x, p.y); ty = Y(p.y); seat = birdSeat(tx, ty, S, cr)
+    }
+    if (seat) { tx = seat.x; ty = seat.y } else if (close) { perchless.add(b); return }
     const dir = b.flip ? -1 : 1
     spots.push({ key: b, x: tx - 0.12 * dir * S, y: ty - S * 0.5, r: S * 0.6, x2: tx - 0.62 * dir * S, y2: ty - S * 0.28, r2: S * 0.3, rank: 3, t: b.t })
   })
@@ -322,7 +375,8 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
     const fly = landed[n], dir = b.flip ? -1 : 1
     // drawn mirrored when the sun is on the left: the picture facing the other way, so the bird still faces its own
     const mir = sunLeft ? -1 : 1, face = dir * mir
-    let tx = X(b.x, b.y), ty = Y(b.y)
+    const p = perchAt(b, cr)
+    let tx = X(p.x, p.y), ty = Y(p.y)
     // where the branch under it is thick enough to stand on, its feet are on the bark, not in it
     // (and a bird near such a branch goes to it, rather than stand on a twig among the leaves)
     const seat = birdSeat(tx, ty, S, cr)

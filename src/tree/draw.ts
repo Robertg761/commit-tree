@@ -438,7 +438,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       // a growing branch is a shoot: it narrows over a long stretch to its tip. A finished one rounds off.
       // (and it is never stout for its length: a young limb is a slender shoot that fills out as it lengthens)
       const slim = Math.min(1, (total * (cut ? 0.06 : 0.085) + 1.5) / Math.max(0.01, PR[0]))
-      const Lp = (cut ? total * (b.kind === 1 ? 0.5 : 0.9) : growing ? Math.min(total * 0.6, PR[0] * slim * 14) : Math.min(total * 0.3, PR[cnt - 1] * slim * 6)) + 1, low = cut ? (b.kind === 1 ? 0.3 : 0.2) : growing ? 0.32 : 0.34
+      const Lp = (cut ? total * (b.kind === 1 ? 0.5 : 0.9) : growing ? Math.min(total * 0.6, PR[0] * slim * 14) : Math.min(total * 0.3, PR[cnt - 1] * slim * 6)) + 1, low = cut ? (b.kind === 1 ? 0.3 : 0.42) : growing ? 0.32 : 0.34
       for (let i = 0; i < cnt; i++) PR[i] *= slim * (low + (1 - low) * Math.pow(clamp01(DL[i] / Lp), 0.75))
       // and it swells where it leaves the wood it grows from: a collar, not a stick pushed into a hole
       const pr = girthOf(b.parent === 0 ? TR[b.at] : base[b.parent] * bs[b.parent].taper[b.at])
@@ -451,7 +451,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       const dx = PX[cnt - 1] - PX[cnt - 2], dy = PY[cnt - 1] - PY[cnt - 2], l = Math.hypot(dx, dy) || 1, rt = PR[cnt - 1]
       // (only a shoot thick enough to hold a bud gets the pointed one: on a hair-thin twig, or the
       // stalk of a twig cut short up close, a point is a thorn)
-      const sharp = growing && rt > 1.6
+      const sharp = growing && b.kind <= 2 && rt > 1.6
       PX[cnt] = PX[cnt - 1] + (dx / l) * rt * (sharp ? 1.2 : 0.8); PY[cnt] = PY[cnt - 1] + (dy / l) * rt * (sharp ? 1.2 : 0.8); PR[cnt] = rt * (sharp ? 0.7 : 0.8); cnt++
       PX[cnt] = PX[cnt - 2] + (dx / l) * rt * (sharp ? 1.9 : 1.35); PY[cnt] = PY[cnt - 2] + (dy / l) * rt * (sharp ? 1.9 : 1.35); PR[cnt] = rt * (sharp ? 0.16 : 0.42); cnt++
       if (growing && b.kind <= 2 && nearA > 0.5 && rt > 1.2) tips.push(PX[cnt - 1], PY[cnt - 1], Math.atan2(dy, dx), rt, bi)
@@ -764,12 +764,13 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   birdsHere(m, t, nearSet ? 1 : 0, fewK)
   const spots: Spot[] = []
   critterSpots(m, t, X, Y, cr, air.cold, spots)
-  birdSpots(m, t, X, Y, cr, spots)
+  const foot = wideView ? 104 : 92
+  birdSpots(m, t, X, Y, cr, spots, W, H, foot)
   fruitSpot(m, t, X, Y, cr, spots)
   if (fewK > 0.5) flowerSpots(m, t, X, Y, cr, spots)
   // up close: nothing half off the screen or under the timeline, and only a few at a time
   // (pulled back, the whole year's company is there)
-  settle(spots, time, still, fewK > 0.5 ? { W, H, side: 14, foot: wideView ? 104 : 92, big: wideView ? 4 : 3, small: 1 } : undefined)
+  settle(spots, time, still, fewK > 0.5 ? { W, H, side: 14, foot, big: wideView ? 4 : 3, small: 1 } : undefined)
   drawCritters(g, m, t, X, Y, cr, time, still, tintC, 'trunk', air, lx < 0, -1)
   paintWood(g, front, false)
 
@@ -1055,7 +1056,8 @@ function drawLeaves(g: CanvasRenderingContext2D, m: TreeModel, t: number, st: nu
   const fall = fallOf(m, st)
   for (const l of m.order) {
     if (l.t > to || l.t <= from) continue
-    if (fallen(shedOf(fall, t, l), l.h1 * 31 + l.h2 * 17, 0.6)) continue
+    // (as many as up close: the ending shows the tree the climb just left, not a fuller one)
+    if (fallen(shedOf(fall, t, l), l.h1 * 31 + l.h2 * 17, 0.8)) continue
     const shade = l.sl + (l.sr - l.sl) * sunR
     const row = Math.min(SP.SHADES - 1, Math.floor(shade * SP.SHADES))
     if ((l.d < -0.3 ? 0 : row <= 1 ? 1 : 2) !== layer) continue
@@ -1080,7 +1082,10 @@ function drawLeaves(g: CanvasRenderingContext2D, m: TreeModel, t: number, st: nu
     const tfam = turnFam(m, turn, l.by, l.h1, l.h2)
     if (tfam >= 0) fam = tfam
     const atlas = atlases[fam] ?? (atlases[fam] = SP.leaves(fam, form, tint))
-    g.drawImage(atlas, l.v * C, row * C, C, C, px - h, py - h, d, d)
+    // (the darkest shade is for the solid clumps of a needle or weeping crown: a broad crown's shaded
+    // side is the same leaves a step darker, not maroon cut-outs against the sky)
+    const rowP = form === 'broad' ? Math.max(1, row) : row
+    g.drawImage(atlas, l.v * C, rowP * C, C, C, px - h, py - h, d, d)
     if (caps && row >= 2) { g.globalAlpha = snow; g.drawImage(caps, l.v * C, 0, C, C, px - h, py - h, d, d); g.globalAlpha = 1 }
     if (!still && age < spark && l.h1 < 0.3) sparkle(g, px, py - rr, (1 - age / spark) * 0.9, rr * 0.8)
   }

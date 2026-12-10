@@ -2,15 +2,16 @@
 // model gives each its own place, but limbs lengthen, the close view moves things onto the bark,
 // and a bird lands where it lands: so each frame, where two of them would overlap on screen, the
 // one that matters less steps out of the picture (it fades, or a bird flies off) until there is
-// room again. What matters more: the golden fruit; then the big ones (birds, owl, squirrel,
-// nest, hive, swing), the newest first; then ladybirds and butterflies; then the keepsakes of
-// quiet stretches. No imports, so anything may import this.
+// room again. What matters more: whatever the story is showing right now (pin); the golden fruit;
+// then the big ones (birds, owl, squirrel, nest, hive, swing), the newest first; then ladybirds
+// and butterflies; then the keepsakes of quiet stretches; then blossoms. No imports, so anything
+// may import this.
 
 /** Something on screen this frame: one or two circles (px), how much it matters, and when it arrived. */
 export interface Spot {
   key: object
   x: number; y: number; r: number
-  /** a second circle, for what is long (the swing's ropes) */
+  /** a second circle, for what is long (the swing's ropes, a bird's or a squirrel's tail) */
   x2?: number; y2?: number; r2?: number
   rank: number; t: number
   /** blossoms: they give way to anything else, but not to each other */
@@ -24,10 +25,34 @@ export interface Spot {
  * nest, hive and swing, `small` of the ladybirds and butterflies.
  */
 export interface Frame { W: number; H: number; side: number; foot: number; big: number; small: number }
+/** A box on screen (CSS px). */
+export interface Box { x0: number; y0: number; x1: number; y1: number }
 
 const alpha = new WeakMap<object, number>()
+/** when each last changed its mind (in or out), so that nothing flickers: it stays a while either way */
+const since = new WeakMap<object, number>()
+const wasIn = new WeakMap<object, boolean>()
 const out = new Set<object>()
+const placed = new Map<object, { x: number; y: number; r: number }>()
 let last = NaN
+let pins = new Set<object>()
+let keep: Box | null = null
+const pinA = new WeakMap<object, number>()
+
+/**
+ * What the story is showing right now (the golden fruit, a bird, a blossom, a critter): these
+ * always have room, whatever the limits, and anything in their way steps out. Call with [] between
+ * highlights. Takes effect from the next frame drawn.
+ */
+export function pin(keys: object[]) { pins = new Set(keys) }
+/** Is this one pinned now? */
+export const pinned = (key: object) => pins.has(key)
+/** 0..1, easing in over half a second once pinned and out again after: for a subject that grows while it is shown. */
+export const pinNow = (key: object) => pinA.get(key) ?? 0
+/** A box on screen to keep clear in the close view (the words of a highlight), or null. */
+export function keepOut(box: Box | null) { keep = box }
+/** Where this one was drawn in the last frame settled (CSS px, its middle and radius), if it was. */
+export const where = (key: object) => placed.get(key)
 
 const clash = (a: Spot, b: Spot, k: number) => {
   const near = (x0: number, y0: number, r0: number, x1: number, y1: number, r1: number) => (x0 - x1) ** 2 + (y0 - y1) ** 2 < ((r0 + r1) * k) ** 2
@@ -36,36 +61,52 @@ const clash = (a: Spot, b: Spot, k: number) => {
   if (b.r2 && near(a.x, a.y, a.r, b.x2!, b.y2!, b.r2)) return true
   return !!(a.r2 && b.r2 && near(a.x2!, a.y2!, a.r2, b.x2!, b.y2!, b.r2))
 }
+const inBox = (x: number, y: number, r: number, b: Box) => x + r > b.x0 && x - r < b.x1 && y + r > b.y0 && y - r < b.y1
+
+/** How long one stays in, or out, before it may change again (s). */
+const DWELL = 1.5
 
 /**
  * Decide, for this frame, which of these may be seen. `time` in seconds moves the fades on (one
  * steps out or back in over about a third of a second); `still` (the share card) decides at once.
  */
 export function settle(spots: Spot[], time: number, still: boolean, frame?: Frame) {
-  const dt = still || !(time >= last) ? Infinity : Math.min(0.25, time - last)
+  const jump = still || !(time >= last)
+  const dt = jump ? Infinity : Math.min(0.25, time - last)
   last = time
-  out.clear()
-  spots.sort((a, b) => b.rank - a.rank || b.t - a.t)
+  out.clear(); placed.clear()
+  const rankOf = (s: Spot) => (pins.has(s.key) ? 99 : s.rank)
+  spots.sort((a, b) => rankOf(b) - rankOf(a) || b.t - a.t)
   const kept: Spot[] = []
   let big = 0, small = 0, keeps = 0
   for (const s of spots) {
-    const a0 = alpha.get(s.key)
+    const a0 = alpha.get(s.key), pinnedNow = pins.has(s.key)
+    const p0 = pinA.get(s.key) ?? 0
+    pinA.set(s.key, dt === Infinity ? (pinnedNow ? 1 : 0) : Math.max(0, Math.min(1, p0 + (pinnedNow ? 2 : -2) * dt)))
     // (a little give either way, so two that are just touching don't flicker in and out)
     const k = a0 !== undefined && a0 < 0.5 ? 1.08 : 0.92
-    let hide = kept.some((o) => !(o.soft && s.soft) && clash(o, s, k))
-    if (!hide && frame) {
+    let hide = !pinnedNow && kept.some((o) => !(o.soft && s.soft) && clash(o, s, k))
+    if (!hide && frame && !pinnedNow) {
       // half off the screen, or sunk under the timeline: out, until the camera brings it back
-      const m = k < 1 ? 0.75 : 0.6, off = (x: number, y: number, r: number) => x - r * m < frame.side || x + r * m > frame.W - frame.side || y + r * m > frame.H - frame.foot
-      // (but not the golden fruit: the year's biggest day is the camera's to keep in frame)
-      hide = s.rank < 4 && (off(s.x, s.y, s.r) || (!!s.r2 && off(s.x2!, s.y2!, s.r2)))
+      // (the whole of it, tail and all)
+      const m = k < 1 ? 1 : 0.85, off = (x: number, y: number, r: number) => x - r * m < frame.side || x + r * m > frame.W - frame.side || y + r * m > frame.H - frame.foot
+      hide = off(s.x, s.y, s.r) || (!!s.r2 && off(s.x2!, s.y2!, s.r2))
+      // and clear of the words the story is showing
+      if (!hide && keep) hide = inBox(s.x, s.y, s.r * m, keep) || (!!s.r2 && inBox(s.x2!, s.y2!, s.r2 * m, keep))
       // (the golden fruit is never one too many; the rest take their turn, the most important and newest first)
       // (and of the keepsakes of quiet stretches, one: three toadstools in a row is a pattern, not a find)
       if (!hide && s.rank >= 2.5) hide = s.rank < 4 && big >= frame.big
       else if (!hide && s.rank >= 2) hide = small >= frame.small
       else if (!hide && !s.soft) hide = keeps >= 1
-      if (!hide) { if (s.rank >= 2.5) big++; else if (s.rank >= 2) small++; else if (!s.soft) keeps++ }
     }
-    if (hide) out.add(s.key); else kept.push(s)
+    // nothing changes its mind more often than every second and a half (an owl at the edge of the
+    // timeline doesn't blink in and out as the camera breathes); a pin, or a jump, decides at once
+    // (but what is in the way of the story's subject goes at once)
+    const was = wasIn.get(s.key), forPin = hide && pins.size > 0 && kept.some((o) => pins.has(o.key) && clash(o, s, k))
+    if (was !== undefined && !jump && !pinnedNow && !forPin && hide === was && time - (since.get(s.key) ?? -Infinity) < DWELL) hide = !was
+    if (was === undefined || hide === was) { wasIn.set(s.key, !hide); since.set(s.key, time) }
+    if (!hide) { if (s.rank >= 2.5) big++; else if (s.rank >= 2) small++; else if (!s.soft) keeps++ }
+    if (hide) out.add(s.key); else { kept.push(s); placed.set(s.key, { x: s.x, y: s.y, r: s.r }) }
     const want = hide ? 0 : 1
     alpha.set(s.key, a0 === undefined || dt === Infinity ? want : a0 + Math.max(-dt * 3, Math.min(dt * 3, want - a0)))
   }

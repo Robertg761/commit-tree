@@ -13,7 +13,7 @@ import type { TreeModel } from './model'
 import { kindOf, seasonMix, seasonOf, type WeatherKind } from './weather'
 import { ART, paintSign, rimLight, rng as seeded, type Art, type ArtKind } from './painters'
 import { seatOn } from './seat'
-import { seen, stepsOut, type Spot } from './room'
+import { pinned, seen, stepsOut, type Spot } from './room'
 
 export type CritterKind = 'squirrel' | 'owl' | 'ladybug' | 'butterfly' | 'nest' | 'hive' | 'swing' | 'mushroom' | 'icicle' | 'web' | 'sign'
 export interface Critter {
@@ -362,7 +362,7 @@ export function prepCritters(m: TreeModel, t: number, few: number) {
   if (few > 0.5) for (const kind of ['ladybug', 'butterfly']) {
     let newest: Critter | null = null
     for (const c of m.critters) if (c.kind === kind && c.t <= t && (!newest || c.t > newest.t)) newest = c
-    for (const c of m.critters) if (c.kind === kind && c !== newest && newest && t > newest.t + 0.4) away.add(c)
+    for (const c of m.critters) if (c.kind === kind && c !== newest && newest && t > newest.t + 0.4 && !pinned(c)) away.add(c)
   }
 }
 
@@ -384,6 +384,8 @@ export function critterSpots(m: TreeModel, t: number, X: (x: number, y: number) 
     const sp: Spot = { key: c, x, y: y - up * u, r: r * u, rank, t: c.t }
     // (the swing is long: its ropes and its seat below)
     if (c.kind === 'swing') { sp.x2 = x; sp.y2 = y + cr * 1.6; sp.r2 = 56 * u }
+    // (and the squirrel's tail, up behind it on the left)
+    if (c.kind === 'squirrel') { sp.x2 = x - 50 * u; sp.y2 = y - (up + 6) * u; sp.r2 = 34 * u }
     spots.push(sp)
   }
 }
@@ -422,7 +424,8 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
   }
   for (const c of m.critters) {
     // (the sign at the tree's foot is for the whole tree, seen whole: up close it is only ever half in the picture)
-    if (t < c.t || away.has(c) || (c.kind === 'sign' && nearPose)) continue
+    // (the name sign at the foot is for a nearer look: pulled right back, or on the card, it is a smudge)
+    if (t < c.t || away.has(c) || (c.kind === 'sign' && (nearPose || cr < 30))) continue
     // (keepsakes of quiet stretches sit on a branch, in front of the leaves; only one on a bare trunk goes with the trunk.
     // The squirrel is in the trunk's knothole, or later in the year up on a limb)
     const onTrunk = (c.kind === 'squirrel' && c.limb < 0) || c.kind === 'sign' || ((c.kind === 'mushroom' || c.kind === 'icicle' || c.kind === 'web') && c.limb < 0)

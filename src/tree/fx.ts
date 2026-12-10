@@ -4,8 +4,6 @@
 import { LEAF, PETAL, leafBit, moteBit, petalBit, ringBit } from './bits'
 import { glowSprite, hash } from './scene'
 
-// the ring around a release is the colour of its season (rows as weather.ts SEASONS: winter, spring, summer, autumn)
-const RINGS = ['226,236,255', '255,210,230', '255,214,150', '240,170,110']
 
 /** At most this many loose petals in the air at once. */
 const PETALS_MAX = 12
@@ -46,16 +44,15 @@ export class Fx {
       // a petal as long as the ones on the blossom it came from
       this.ps.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60 * k, life: 0, max: 1.6 + this.r() * 1.2, kind: 'petal', color: '', img: petalBit(season, i), rot: this.r() * 6, vr: (this.r() - 0.5) * 10, size: Math.max(3.2, (0.3 + this.r() * 0.2) * bloom) })
     }
-    this.ps.push({ x, y, vx: 0, vy: 0, life: 0, max: 0.8, kind: 'ring', color: RINGS[season] ?? RINGS[1], rot: 0, vr: 0, size: 70 * k })
+    // (no ring of light round it: on the painted tree a ring reads as a soap bubble)
   }
-  sparks(x: number, y: number, count = 36, color = '255,226,122') {
+  sparks(x: number, y: number, count = 18, color = '255,226,122') {
     const k = this.k
     this.fx0 = x; this.fy0 = y
     for (let i = 0; i < count; i++) {
-      const a = this.r() * Math.PI * 2, sp = (80 + this.r() * 260) * k
-      this.ps.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0, max: 0.8 + this.r() * 0.9, kind: 'spark', color, rot: 0, vr: 0, size: (1.5 + this.r() * 2.5) * k })
+      const a = this.r() * Math.PI * 2, sp = (50 + this.r() * 130) * k
+      this.ps.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0, max: 0.6 + this.r() * 0.7, kind: 'spark', color, rot: 0, vr: 0, size: (1.2 + this.r() * 1.8) * k })
     }
-    this.ps.push({ x, y, vx: 0, vy: 0, life: 0, max: 1.1, kind: 'ring', color: '255,220,120', rot: 0, vr: 0, size: Math.min(520, 240 * k) })
   }
   /** A leaf shaken off the tree, in that leaf's colour (`hsl(h, s%, l%)`) and about its size. */
   leaf(x: number, y: number, color: string) {
@@ -113,7 +110,7 @@ export class Fx {
     if (this.flash > 0) {
       // a warm bloom of light around what flashed (the golden fruit), never the whole screen
       const x = Number.isFinite(this.fx0) ? this.fx0 : W / 2, y = Number.isFinite(this.fy0) ? this.fy0 : H / 2
-      const r = Math.min(W, H) * (0.22 + 0.16 * (1 - this.flash)), a = 0.32 * this.flash
+      const r = Math.min(W, H) * (0.09 + 0.06 * (1 - this.flash)), a = 0.4 * this.flash
       g.globalCompositeOperation = 'lighter'; g.globalAlpha = Math.min(1, a)
       g.drawImage(glowSprite(), x - r, y - r, r * 2, r * 2)
       g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1
