@@ -32,7 +32,7 @@ FAMS[FAM.red] = [8, 70, 44]
 FAMS[FAM.crimson] = [350, 56, 36]
 FAMS[FAM.pine] = [152, 34, 23]
 FAMS[FAM.butter] = [49, 86, 58]
-FAMS[FAM.russet] = [22, 54, 34]
+FAMS[FAM.russet] = [18, 66, 42]
 export const FAMILY_COUNT = FAMS.length
 
 /** Small seeded random, so every sprite of a variant has the same arrangement whatever its colour. */

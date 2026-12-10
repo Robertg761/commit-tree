@@ -772,8 +772,9 @@ export function buildTree(data: YearData): TreeModel {
     const wk = weeks.map(() => [rand(), rand()])
     for (const l of leaves) {
       const [a, b] = wk[l.week]
-      if (rand() < 0.7) l.h1 = (a + (rand() - 0.5) * 0.15 + 1) % 1
-      l.h2 = Math.max(0, Math.min(0.999, b * 0.75 + l.h2 * 0.25))
+      // (only mostly: a limb all one colour against the rest of the crown reads as a bush pasted on)
+      if (rand() < 0.5) l.h1 = (a + (rand() - 0.5) * 0.15 + 1) % 1
+      l.h2 = Math.max(0, Math.min(0.999, b * 0.45 + l.h2 * 0.55))
     }
   }
   if (E) coniferLight(E)
