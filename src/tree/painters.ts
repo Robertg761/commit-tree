@@ -528,14 +528,14 @@ export const ART = {
     for (const [x, len, w] of [[-34, 40, 7], [-14, 74, 8.5], [6, 54, 8], [26, 34, 6.5], [40, 20, 5]]) {
       const ice = () => { g.beginPath(); g.moveTo(x - w, -40); g.lineTo(x + w, -40); g.quadraticCurveTo(x + w * 0.3, -40 + len * 0.5, x + 0.6, -40 + len); g.quadraticCurveTo(x - w * 0.4, -40 + len * 0.5, x - w, -40); g.closePath() }
       ice()
-      const gr = g.createLinearGradient(0, -40, 0, -40 + len); gr.addColorStop(0, 'rgba(232,242,255,.98)'); gr.addColorStop(0.6, 'rgba(176,206,240,.92)'); gr.addColorStop(1, 'rgba(210,232,255,.75)'); g.fillStyle = gr; g.fill()
-      inside(g, ice, () => { g.fillStyle = 'rgba(120,150,210,.4)'; g.fillRect(x - w, -40, w * 0.8, len); g.fillStyle = 'rgba(255,255,255,.9)'; g.fillRect(x + w * 0.15, -40, w * 0.3, len * 0.8) })
+      const gr = g.createLinearGradient(0, -40, 0, -40 + len); gr.addColorStop(0, 'rgba(226,238,255,.98)'); gr.addColorStop(0.55, 'rgba(138,178,232,.96)'); gr.addColorStop(1, 'rgba(184,216,252,.88)'); g.fillStyle = gr; g.fill()
+      inside(g, ice, () => { g.fillStyle = 'rgba(78,108,188,.5)'; g.fillRect(x - w, -40, w * 0.8, len); g.fillStyle = 'rgba(255,255,255,.9)'; g.fillRect(x + w * 0.15, -40, w * 0.3, len * 0.8) })
       g.fillStyle = 'rgba(255,255,255,.9)'; g.beginPath(); g.arc(x + 0.6, -40 + len - 1.5, 1.1, 0, TAU); g.fill()
     }
     // the snow they hang from: lit on top, blue beneath
     const snow = () => { g.beginPath(); g.moveTo(-50, -40); g.bezierCurveTo(-52, -52, -20, -54, 0, -52); g.bezierCurveTo(22, -54, 54, -52, 50, -40); g.bezierCurveTo(30, -34, -30, -34, -50, -40); g.closePath() }
     snow()
-    const sg = g.createLinearGradient(0, -54, 0, -34); sg.addColorStop(0, rgb([255, 255, 255])); sg.addColorStop(0.55, rgb([236, 243, 252])); sg.addColorStop(1, rgb([160, 184, 226])); g.fillStyle = sg; g.fill()
+    const sg = g.createLinearGradient(0, -54, 0, -34); sg.addColorStop(0, rgb([255, 255, 255])); sg.addColorStop(0.55, rgb([236, 243, 252])); sg.addColorStop(1, rgb([136, 160, 212])); g.fillStyle = sg; g.fill()
   } },
   // a cobweb fanned out under its branch, beaded with dew, and the spider that spun it
   web: { w: 124, h: 112, ax: 0, ay: -50, paint(g, R) {
