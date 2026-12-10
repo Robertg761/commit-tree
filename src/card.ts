@@ -13,7 +13,7 @@ export const CARD_W = 1080, CARD_H = 1350
 const SERIF = '"Fraunces Variable", "Iowan Old Style", Georgia, serif'
 const SANS = '"Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif'
 /** The sky of the hour the tree is named for (the year is one long day: scene.ts), for the card's backdrop. */
-const SKY: Record<string, number> = { Midnight: 352, Sleepless: 357, Dawn: 8, Morning: 64, Noonday: 196, Sunlit: 262, Sunset: 314, Dusk: 330, Starlit: 344, Moonlit: 350 }
+const SKY: Record<string, number> = { Midnight: 364, Sleepless: 365, Dawn: 8, Morning: 64, Noonday: 196, Sunlit: 262, Sunset: 314, Dusk: 330, Starlit: 360, Moonlit: 364 }
 
 /** The shareable 1080x1350 card: the finished tree under the sky of its name, its name and why,
  *  and the three numbers the finale showed. */
@@ -34,19 +34,34 @@ export function drawCard(canvas: HTMLCanvasElement, data: YearData) {
     return s
   }
 
+  // the words first, from the numbers up (a second line of why pushes the name up), so the tree can
+  // stand on the ground just above them, never behind them
+  const gy0 = CARD_H - 196
+  const parts = name.why.map((w) => { const i = w.indexOf(':'); return [w.slice(0, i + 1), w.slice(i + 1)] })
+  const sz = 27
+  const widthOf = (p: string[]) => { g.font = sans(800, sz); const a = g.measureText(p[0]).width; g.font = sans(500, sz); return a + g.measureText(p[1]).width }
+  const sep = '   ·   '
+  g.font = sans(500, sz)
+  const one = widthOf(parts[0]) + g.measureText(sep).width + widthOf(parts[1]) <= CARD_W - 2 * P
+  const whyY = gy0 - 112 - (one ? 0 : 38)
+  const nameY = whyY - 56, whoseY = nameY - 96
+  const ground = whoseY - 64
+
   // the sky of the name's hour, the tree in its autumn best, the meadow
   const skyT = SKY[name.word] ?? 312
-  const v = fit(model, CARD_W - 120, CARD_H, 0.665, 0.085)
+  const v = fit(model, CARD_W - 120, CARD_H, ground / CARD_H, 0.085)
   const scene = { t: skyT, time: 0, W: CARD_W, H: CARD_H, gy: v.gy, cx: v.x0, still: true }
   drawBack(g, scene)
   drawGround(g, scene)
   drawTree(g, model, model.end + 3, CARD_W, CARD_H, v, { weather: false, still: true, sceneT: Math.max(300, Math.min(skyT, 340)), background: false })
   drawFront(g, scene)
 
-  // the words sit on a deep fade of the sky's own colour
-  const shade = g.createLinearGradient(0, CARD_H * 0.6, 0, CARD_H)
-  shade.addColorStop(0, 'rgba(24,18,48,0)'); shade.addColorStop(0.28, 'rgba(24,18,48,.62)'); shade.addColorStop(0.55, 'rgba(22,16,42,.86)'); shade.addColorStop(1, 'rgba(18,12,34,.94)')
-  g.fillStyle = shade; g.fillRect(0, CARD_H * 0.6, CARD_W, CARD_H * 0.4)
+  // the words sit on a deep fade of the sky's own colour, dense by the time they start
+  const f0 = ground - 30, f1 = whoseY - 40
+  const shade = g.createLinearGradient(0, f0, 0, CARD_H)
+  const at = (y: number) => Math.max(0, Math.min(1, (y - f0) / (CARD_H - f0)))
+  shade.addColorStop(0, 'rgba(24,18,48,0)'); shade.addColorStop(at(f1), 'rgba(22,16,42,.84)'); shade.addColorStop(at(f1 + 120), 'rgba(20,14,38,.92)'); shade.addColorStop(1, 'rgba(18,12,34,.95)')
+  g.fillStyle = shade; g.fillRect(0, f0, CARD_W, CARD_H - f0)
   const top = g.createLinearGradient(0, 0, 0, 220)
   top.addColorStop(0, 'rgba(20,16,44,.5)'); top.addColorStop(1, 'rgba(20,16,44,0)')
   g.fillStyle = top; g.fillRect(0, 0, CARD_W, 220)
@@ -64,19 +79,10 @@ export function drawCard(canvas: HTMLCanvasElement, data: YearData) {
   fitText(scope, 460, 550, 22); g.fillText(scope, CARD_W - P, 84)
   g.textAlign = 'left'
 
-  // whose year, the name, and why: set from the numbers up, so a second line of why pushes the name up
-  const gy0 = CARD_H - 170
-  const parts = name.why.map((w) => { const i = w.indexOf(':'); return [w.slice(0, i + 1), w.slice(i + 1)] })
-  const sz = 27
-  const widthOf = (p: string[]) => { g.font = sans(800, sz); const a = g.measureText(p[0]).width; g.font = sans(500, sz); return a + g.measureText(p[1]).width }
-  const sep = '   ·   '
-  g.font = sans(500, sz)
-  const one = widthOf(parts[0]) + g.measureText(sep).width + widthOf(parts[1]) <= CARD_W - 2 * P
+  // whose year, the name, and why
   const put = (p: string[], x: number, yy: number) => { g.font = sans(800, sz); g.fillStyle = cream; g.fillText(p[0], x, yy); const a = g.measureText(p[0]).width; g.font = sans(500, sz); g.fillStyle = soft; g.fillText(p[1], x + a, yy); return x + a + g.measureText(p[1]).width }
-  const whyY = gy0 - 112 - (one ? 0 : 38)
   if (one) { const x = put(parts[0], P, whyY); g.font = sans(500, sz); g.fillStyle = 'rgba(255,241,221,.6)'; g.fillText(sep, x, whyY); put(parts[1], x + g.measureText(sep).width, whyY) }
   else { put(parts[0], P, whyY); put(parts[1], P, whyY + 38) }
-  const nameY = whyY - 56
   g.save()
   g.shadowColor = 'rgba(255,196,110,.5)'; g.shadowBlur = 44
   g.fillStyle = cream
@@ -85,7 +91,7 @@ export function drawCard(canvas: HTMLCanvasElement, data: YearData) {
   g.restore()
   g.fillStyle = soft
   const whose = r ? `${r.fullName} in ${data.year} grew into` : `@${data.owner}'s ${data.year} on GitHub grew into`
-  fitText(whose, CARD_W - 2 * P, 600, 32); g.fillText(whose, P, nameY - 96)
+  fitText(whose, CARD_W - 2 * P, 600, 32); g.fillText(whose, P, whoseY)
 
   // the three numbers, on an even grid with hairlines between
   const facts = factsOf(data)
@@ -100,10 +106,10 @@ export function drawCard(canvas: HTMLCanvasElement, data: YearData) {
     g.fillStyle = soft; g.font = sans(600, 25); g.fillText(f.label, x, gy0 + 40)
   })
   // the way to grow your own
-  g.font = sans(500, 25); g.fillStyle = 'rgba(255,241,221,.78)'
+  g.font = sans(500, 29); g.fillStyle = 'rgba(255,241,221,.78)'
   const lead = 'Grow your own at '
-  g.fillText(lead, P, CARD_H - 50)
+  g.fillText(lead, P, CARD_H - 62)
   const lw = g.measureText(lead).width
-  g.font = sans(750, 25); g.fillStyle = cream; g.fillText(PLAY_URL, P + lw, CARD_H - 50)
+  g.font = sans(750, 29); g.fillStyle = cream; g.fillText(PLAY_URL, P + lw, CARD_H - 62)
   g.shadowBlur = 0; g.shadowColor = 'transparent'
 }

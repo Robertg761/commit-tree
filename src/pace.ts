@@ -5,12 +5,15 @@
 import type { Highlight } from './highlights'
 import type { TreeModel } from './tree/model'
 
+
 /** The opening holds the sapling for this many screens of scroll. */
-export const OPEN = 0.72
+export const OPEN = 0.45
 /** A highlight's stop, in screens of scroll; it fades in and out over EDGE at each end. */
-export const DWELL = 1.05, EDGE = 0.24
-/** The least scroll between two highlights (the year moves on, and the date pill shows). */
-const GAP = 0.5
+export const DWELL = 1.05, EDGE = 0.22
+/** The least scroll between two highlights (the year moves on, and the date pill shows); between two a few days apart, less. */
+export const GAP = 0.5, CLOSE = 0.24
+/** The most scroll between two highlights, however long the stretch of year between them: it goes by faster. */
+const MOST = 1.5
 /** After the year's last day, a little room to rest on the finale. */
 const TAIL = 0.4
 
@@ -31,10 +34,14 @@ export const shown = (p: number, at: number) => smooth(at, at + EDGE, p) * (1 - 
 
 export function pace(m: TreeModel, hs: Highlight[]): Pace {
   const start = m.start, end = m.end, n = Math.max(1, Math.ceil(end - start) + 1)
-  // the weight of each day: a long quiet stretch (or the quiet tail of the year) goes by faster
-  const quietDay = (t: number) => m.gaps.some((g) => t >= g.t0 && t < g.t1)
+  // the weight of each day: a quiet stretch (or the quiet tail of the year) goes by faster, a long
+  // one faster still, and so do the days before the first commit
+  const quietDay = (t: number) => { const g = m.gaps.find((gp) => t >= gp.t0 && t < gp.t1); return g ? (g.len > 20 ? 0.2 : 0.4) : 1 }
+  const before = m.commitsBy(start - 1)
+  let t0 = start
+  while (t0 < end && m.commitsBy(t0) <= before) t0++
   const cw = new Float64Array(n + 1)
-  for (let i = 0; i < n; i++) cw[i + 1] = cw[i] + (quietDay(start + i) ? 0.4 : 1)
+  for (let i = 0; i < n; i++) cw[i + 1] = cw[i] + (start + i < t0 ? 0.15 : quietDay(start + i))
   const W = (t: number) => { const q = Math.max(0, Math.min(n, t - start)), i = Math.min(n - 1, Math.floor(q)); return cw[i] + (cw[i + 1] - cw[i]) * (q - i) }
   const total = Math.max(1e-6, W(end))
   // a short year still gets a few screens of growing; a long one about seven
@@ -47,11 +54,12 @@ export function pace(m: TreeModel, hs: Highlight[]): Pace {
     const next = hs[i + 1]?.t ?? end
     const a = Math.max(t, h.t - 0.35)
     const b = Math.max(a + 0.15, Math.min(h.t + 1, next - 0.6, end - 0.8))
-    p += Math.max(i ? GAP : GAP * 0.8, travel(t, a))
+    // (two a few days apart follow each other closely: the next fact, not the same tree twice with a pill between)
+    p += i ? (a - t < 3 ? CLOSE : Math.max(GAP, Math.min(MOST, travel(t, a)))) : Math.max(GAP * 0.8, Math.min(MOST + 0.5, travel(t, a)))
     knots.push([p, a]); at.push(p)
     p += DWELL; knots.push([p, b]); t = b
   })
-  p += Math.max(GAP + 0.25, travel(t, end)); knots.push([p, end])
+  p += Math.max(GAP + 0.25, Math.min(1, travel(t, end))); knots.push([p, end])
   p += TAIL; knots.push([p, end])
   // between knots the year moves by weight (quiet days pass faster), not by days
   const wk = knots.map(([, tt]) => W(tt))
