@@ -1,0 +1,123 @@
+// What lives on the tree besides its critters: the blossoms of releases, the birds of arrivals and
+// the golden fruit of the busiest day. All painted (painters.ts) and sized from one number, `cr`:
+// the radius of a leaf clump on screen, in CSS pixels. A blossom is a sixth of that, in sprays of
+// two or three on short stems; a bird is about as long as the clump's radius; and they are lit by
+// the same sun as the wood. Blossoms, fruit and perched birds are stamped from one atlas (so one
+// dusk tint covers them all); a bird in flight is painted live, since its wings beat.
+import type { TreeModel } from './model'
+import * as SP from './sprites'
+import { BIRD_BOX, BLOOMS, SPRAY_BOX, coatOf, paintBird, paintFruit, paintSpray, rng, soft } from './painters'
+
+/** The sizes things are painted at for detail 1: right for a clump radius of 120 px. */
+const R0 = 20, S0 = 104, F0 = 29
+const SW = Math.ceil((SPRAY_BOX.l + SPRAY_BOX.r) * R0), SH = Math.ceil((SPRAY_BOX.u + SPRAY_BOX.d) * R0)
+const BW = Math.ceil((BIRD_BOX.l + BIRD_BOX.r) * S0), BH = Math.ceil((BIRD_BOX.u + BIRD_BOX.d) * S0)
+const FW = 96, FH = 92, FX = 4 * SW, SHADOW = { x: FX, y: FH + 4, w: 96, h: 32 }
+const ATLAS_W = Math.max(4 * SW + FW, 3 * BW), BIRDS_Y = 4 * SH + 2
+
+/** How sharp the atlas needs to be for this clump size on this canvas: 1, 2 or 3 pixels per unit. */
+export function detailFor(g: CanvasRenderingContext2D, cr: number) {
+  const need = (cr * Math.abs(g.getTransform().a)) / 120
+  return need <= 1.2 ? 1 : need <= 2.3 ? 2 : 3
+}
+
+interface Atlas { c: HTMLCanvasElement; key: string; birds: Map<string, number> }
+const ids = new WeakMap<TreeModel, number>()
+const atlases = new Map<string, Atlas>()
+let nextId = 1
+function atlasOf(m: TreeModel, K: number): Atlas {
+  let id = ids.get(m)
+  if (!id) ids.set(m, (id = nextId++))
+  const key = `life|${id}|${K}`
+  let a = atlases.get(key)
+  if (a) return a
+  // (a new tree, or a new level of detail: the old pictures can go)
+  if (atlases.size > 3) atlases.clear()
+  const birds = new Map<string, number>()
+  for (const b of m.birds) { const k = `${b.color}|${b.flip ? -1 : 1}`; if (!birds.has(k)) birds.set(k, birds.size) }
+  const c = document.createElement('canvas')
+  c.width = ATLAS_W * K; c.height = (BIRDS_Y + Math.ceil(birds.size / 3) * BH) * K
+  const g = c.getContext('2d')!
+  g.scale(K, K)
+  BLOOMS.forEach((row, s) => row.forEach((B, v) => { g.save(); g.translate(v * SW + SPRAY_BOX.l * R0, s * SH + SPRAY_BOX.u * R0); paintSpray(g, R0, v, B, rng(s * 31 + v * 7 + 3)); g.restore() }))
+  g.save(); g.translate(FX + 40, 4); paintFruit(g, F0); g.restore()
+  soft(g, SHADOW.x + SHADOW.w / 2, SHADOW.y + SHADOW.h / 2, SHADOW.w / 2, SHADOW.h / 2, [22, 12, 40], 0.75)
+  for (const [k, i] of birds) {
+    const [color, dir] = k.split('|')
+    g.save(); g.translate((i % 3) * BW + (+dir > 0 ? BIRD_BOX.l : BIRD_BOX.r) * S0, BIRDS_Y + Math.floor(i / 3) * BH + BIRD_BOX.u * S0)
+    paintBird(g, S0, coatOf(color), +dir, rng(i * 13 + 5)); g.restore()
+  }
+  atlases.set(key, (a = { c, key, birds }))
+  return a
+}
+
+/** Releases in bloom, each in the colours of the season it shipped in. */
+export function drawFlowers(g: CanvasRenderingContext2D, m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, still: boolean, tint: SP.Tint, W: number, H: number) {
+  if (!m.flowers.length) return
+  // (far off, in the finale and on the card, a blossom is kept big enough to be seen)
+  const r = Math.max(4.2, cr / 6), K = detailFor(g, cr)
+  const a = atlasOf(m, K), A = SP.tinted(a.c, a.key, tint), glow = SP.glow()
+  const span = Math.max(0.2, Math.min(2, (m.end - m.start) / 30)), pad = r * 4
+  for (const fl of m.flowers) {
+    if (t < fl.t) continue
+    const px = X(fl.x, fl.y), py = Y(fl.y)
+    if (px < -pad || px > W + pad || py < -pad || py > H + pad) continue
+    // it opens: swelling a little past its size, then settling
+    const age = t - fl.t, pop = Math.min(1, age / span)
+    const k = (pop < 1 ? Math.sin(pop * Math.PI * 0.6) / Math.sin(Math.PI * 0.6) : 1) * (r / R0)
+    if (k * R0 < 0.5) continue
+    if (age < 1.5 && !still) { const gr = r * 5; g.globalAlpha = 0.7 * (1 - age / 1.5); g.drawImage(glow, px - gr, py - r * 1.2 - gr, gr * 2, gr * 2); g.globalAlpha = 1 }
+    g.drawImage(A, (fl.v % 4) * SW * K, (fl.s % 4) * SH * K, SW * K, SH * K, px - SPRAY_BOX.l * R0 * k, py - SPRAY_BOX.u * R0 * k, SW * k, SH * k)
+  }
+}
+
+/** The golden fruit of the busiest day, hanging on its stalk, glowing. */
+export function drawFruit(g: CanvasRenderingContext2D, m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, time: number, still: boolean, tint: SP.Tint) {
+  const f = m.fruit
+  if (!f || t < f.t) return
+  const px = X(f.x, f.y), py = Y(f.y)
+  const r = Math.max(7, cr * 0.25) * Math.min(1, (t - f.t) / 2 + 0.2), k = r / F0
+  const K = detailFor(g, cr), a = atlasOf(m, K), A = SP.tinted(a.c, a.key, tint)
+  const pulse = still ? 1 : 1 + 0.1 * Math.sin(time * 2.4), gr = r * 3.2 * pulse
+  g.globalAlpha = 0.8; g.drawImage(SP.glow(), px - gr, py - gr, gr * 2, gr * 2); g.globalAlpha = 1
+  // (its middle is where the model has it: the stalk rises from there to the twig)
+  g.drawImage(A, FX * K, 0, FW * K, FH * K, px - 40 * k, py - (4 + F0 * 1.55) * k, FW * k, FH * k)
+  if (!still) sparkle(g, px + r * 1.0 * Math.cos(time), py - r * 0.9 * Math.abs(Math.sin(time * 0.7)), 0.6 + 0.4 * Math.sin(time * 3), r * 0.8)
+}
+
+function sparkle(g: CanvasRenderingContext2D, x: number, y: number, a: number, r: number) {
+  if (a <= 0.02) return
+  g.fillStyle = `rgba(255,252,232,${Math.min(1, a)})`
+  g.beginPath()
+  for (let i = 0; i < 8; i++) { const ang = (i / 8) * Math.PI * 2, d = i % 2 ? r * 0.16 : r * 0.62; g.lineTo(x + Math.cos(ang) * d, y + Math.sin(ang) * d) }
+  g.closePath(); g.fill()
+}
+
+/** Arrivals: each bird flies in, wings beating, and settles with its feet on the wood. */
+export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, time: number, still: boolean, tint: SP.Tint, W: number, H: number) {
+  if (!m.birds.length) return
+  const S = Math.max(11, cr * 0.87), k = S / S0
+  const K = detailFor(g, cr), a = atlasOf(m, K)
+  let A: SP.Sprite | null = null
+  m.birds.forEach((b, n) => {
+    if (t < b.t) return
+    const fly = Math.min(1, (t - b.t) / 3), dir = b.flip ? -1 : 1
+    const tx = X(b.x, b.y), ty = Y(b.y)
+    if (fly < 1) {
+      // on its way in, from up and out to the side
+      const e = 1 - Math.pow(1 - fly, 2)
+      const sx = tx - (1 - e) * dir * W * 0.3, sy = ty - (1 - e) * H * 0.25 - Math.sin(e * Math.PI) * H * 0.05
+      g.save(); g.translate(sx, sy); g.rotate(-dir * 0.18 * (1 - e))
+      paintBird(g, S, coatOf(b.color, tint.dim), dir, rng(n * 13 + 5), still ? 0.4 : Math.sin(time * 22 + b.t), tint.dim)
+      g.restore()
+      return
+    }
+    if (tx < -S * 2 || tx > W + S * 2 || ty < -S || ty > H + S * 2) return
+    A ??= SP.tinted(a.c, a.key, tint)
+    const i = a.birds.get(`${b.color}|${dir}`) ?? 0
+    const bob = still ? 0 : Math.abs(Math.sin(time * 1.3 + b.t)) * S * 0.025
+    // its shade on the wood under it, away from the sun
+    g.globalAlpha = 0.55; g.drawImage(A, SHADOW.x * K, SHADOW.y * K, SHADOW.w * K, SHADOW.h * K, tx - S * 0.62, ty - S * 0.06, S * 0.95, S * 0.26); g.globalAlpha = 1
+    g.drawImage(A, (i % 3) * BW * K, (BIRDS_Y + Math.floor(i / 3) * BH) * K, BW * K, BH * K, tx - (dir > 0 ? BIRD_BOX.l : BIRD_BOX.r) * S0 * k, ty - bob - BIRD_BOX.u * S0 * k, BW * k, BH * k)
+  })
+}

@@ -11,6 +11,7 @@ import { fmtDate, fmtHour, fmtNum } from '../data'
 import { dayOfYear } from '../sim'
 import type { TreeModel } from './model'
 import { kindOf, seasonMix, seasonOf, type WeatherKind } from './weather'
+import { ART, paintSign, rimLight, rng as seeded, type Art, type ArtKind } from './painters'
 
 export type CritterKind = 'squirrel' | 'owl' | 'ladybug' | 'butterfly' | 'nest' | 'hive' | 'swing' | 'mushroom' | 'icicle' | 'web' | 'sign'
 export interface Critter {
@@ -244,182 +245,85 @@ export function hitCritter(m: TreeModel, t: number, x: number, y: number, pxPerU
 
 // ---------- sprites ----------
 
-const CELL = 128
-// The atlas is painted at 1 or 2 pixels per unit: 2 for the close camera (set by draw.ts each frame).
-let KC = 1
-export function setCritterDetail(k: number) { KC = k }
-const KINDS = ['hole', 'squirrel', 'owl', 'ladybug', 'wing', 'nest', 'egg', 'seat', 'mushroom', 'hive', 'bee', 'mushroom2', 'chrysalis', 'icicle', 'web', 'acorn'] as const
-type Cell = (typeof KINDS)[number]
-const atlases = new Map<number, HTMLCanvasElement>()
-const cellOf = (k: Cell) => KINDS.indexOf(k)
-
-function paintAtlas() {
-  const c = document.createElement('canvas')
-  c.width = CELL * KC * KINDS.length; c.height = CELL * KC
-  const g = c.getContext('2d')!
-  g.scale(KC, KC)
-  const at = (k: Cell, f: () => void) => { g.save(); g.translate(cellOf(k) * CELL + CELL / 2, CELL / 2); f(); g.restore() }
-  const ell = (x: number, y: number, rx: number, ry: number, fill: string, rot = 0) => { g.fillStyle = fill; g.beginPath(); g.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2); g.fill() }
-
-  // a knothole: a ring of bark around a dark hollow
-  at('hole', () => { ell(0, 0, 40, 52, '#5b3f2a'); ell(0, 2, 33, 45, '#3c2819'); ell(0, 6, 27, 38, '#1a0f0a') })
-  // a squirrel peeking out, tail over its back
-  at('squirrel', () => {
-    ell(26, -10, 22, 34, '#b8642c', 0.5); ell(30, -16, 14, 24, '#d9894a', 0.5) // tail
-    ell(0, 22, 26, 24, '#c0703a') // shoulders
-    ell(0, 0, 24, 21, '#c97a40') // head
-    ell(-15, -19, 7, 11, '#a85c2a', -0.3); ell(15, -19, 7, 11, '#a85c2a', 0.3) // ears
-    ell(-15, -18, 3.5, 6, '#e8a8a0', -0.3); ell(15, -18, 3.5, 6, '#e8a8a0', 0.3)
-    ell(0, 9, 13, 10, '#f1d3ae') // muzzle
-    ell(-9, -2, 4.5, 5.5, '#1b120c'); ell(9, -2, 4.5, 5.5, '#1b120c')
-    ell(-7.5, -4, 1.6, 1.6, '#ffffff'); ell(10.5, -4, 1.6, 1.6, '#ffffff')
-    ell(0, 6, 3.6, 2.6, '#3a221a')
-    ell(-6, 26, 6, 5, '#f1d3ae'); ell(6, 26, 6, 5, '#f1d3ae') // paws on the rim
-  })
-  // an owl: round, big eyes, ear tufts
-  at('owl', () => {
-    ell(0, 10, 30, 40, '#7a5a3e')
-    ell(0, 18, 20, 28, '#c9a77c')
-    for (let i = 0; i < 6; i++) { g.strokeStyle = '#9a7a56'; g.lineWidth = 2; g.beginPath(); g.arc(-8 + (i % 3) * 8, 10 + Math.floor(i / 3) * 12, 4, 0.2, Math.PI - 0.2); g.stroke() }
-    g.fillStyle = '#5e4330'; g.beginPath(); g.moveTo(-26, -20); g.lineTo(-20, -44); g.lineTo(-8, -26); g.fill(); g.beginPath(); g.moveTo(26, -20); g.lineTo(20, -44); g.lineTo(8, -26); g.fill()
-    ell(0, -18, 28, 20, '#8a6646')
-    ell(-12, -18, 11, 11, '#f6ecd2'); ell(12, -18, 11, 11, '#f6ecd2')
-    ell(-12, -18, 6, 6, '#f0a92a'); ell(12, -18, 6, 6, '#f0a92a')
-    ell(-12, -18, 3.4, 3.4, '#140c08'); ell(12, -18, 3.4, 3.4, '#140c08')
-    g.fillStyle = '#e8a33a'; g.beginPath(); g.moveTo(-4, -10); g.lineTo(4, -10); g.lineTo(0, -2); g.fill()
-    ell(-9, 50, 6, 3, '#e8a33a'); ell(9, 50, 6, 3, '#e8a33a')
-  })
-  // a ladybug, seen from above
-  at('ladybug', () => {
-    ell(0, -30, 16, 13, '#1d1512')
-    ell(0, 6, 36, 40, '#d8312a'); ell(-10, -6, 14, 10, 'rgba(255,255,255,.22)', -0.4)
-    g.strokeStyle = '#1d1512'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, -30); g.lineTo(0, 46); g.stroke()
-    for (const [x, y, s] of [[-17, -6, 7], [17, -6, 7], [-20, 20, 6], [20, 20, 6], [-8, 34, 5], [8, 34, 5]]) ell(x, y, s, s, '#1d1512')
-    ell(-6, -34, 3, 3, '#ffffff'); ell(6, -34, 3, 3, '#ffffff')
-  })
-  // a butterfly wing pair (one side; mirrored and flapped when drawn)
-  at('wing', () => {
-    ell(26, -16, 30, 24, '#f39a3c', -0.5); ell(22, 22, 20, 16, '#f6b24a', 0.4)
-    ell(34, -22, 12, 9, '#fff1c8', -0.5); ell(26, 24, 7, 6, '#fff1c8')
-    g.strokeStyle = '#3a2416'; g.lineWidth = 3; g.beginPath(); g.ellipse(26, -16, 30, 24, -0.5, 0, Math.PI * 2); g.stroke()
-    g.beginPath(); g.ellipse(22, 22, 20, 16, 0.4, 0, Math.PI * 2); g.stroke()
-  })
-  // a nest: a woven bowl
-  at('nest', () => {
-    ell(0, 10, 54, 26, '#6e4a2c')
-    ell(0, 2, 44, 14, '#3b2717')
-    g.strokeStyle = '#9b7148'; g.lineWidth = 3
-    for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI; g.beginPath(); g.ellipse(0, 12, 50 - (i % 3) * 4, 18, (i % 2 ? 0.08 : -0.08), a * 0.2, Math.PI - a * 0.2); g.stroke() }
-    g.strokeStyle = '#b58a5a'; g.lineWidth = 2
-    for (let i = 0; i < 7; i++) { g.beginPath(); g.moveTo(-52 + i * 15, 8 + (i % 2) * 6); g.lineTo(-40 + i * 15, 22 - (i % 2) * 6); g.stroke() }
-  })
-  at('egg', () => { ell(0, 0, 22, 28, '#bfe3ea'); ell(-7, -9, 6, 9, 'rgba(255,255,255,.6)', -0.3); for (const [x, y] of [[6, 4], [-5, 12], [10, 15]]) ell(x, y, 2.4, 2, '#7fa6ad') })
-  // the swing's seat
-  at('seat', () => {
-    g.fillStyle = '#8a5a34'; g.fillRect(-56, -8, 112, 16)
-    g.fillStyle = '#a8744a'; g.fillRect(-56, -8, 112, 6)
-    g.fillStyle = '#5a3a22'; g.fillRect(-48, -12, 6, 24); g.fillRect(42, -12, 6, 24)
-  })
-  const shroom = (cap: string, dots: string) => () => {
-    g.fillStyle = '#efe4cf'; g.beginPath(); g.moveTo(-10, 50); g.quadraticCurveTo(-14, 10, -8, -4); g.lineTo(8, -4); g.quadraticCurveTo(14, 10, 10, 50); g.fill()
-    g.fillStyle = cap; g.beginPath(); g.moveTo(-44, 0); g.quadraticCurveTo(-40, -44, 0, -46); g.quadraticCurveTo(40, -44, 44, 0); g.quadraticCurveTo(0, 10, -44, 0); g.fill()
-    for (const [x, y, s] of [[-20, -18, 7], [8, -30, 6], [24, -12, 5], [-4, -10, 4]]) ell(x, y, s, s * 0.8, dots)
+// The pictures are painted (painters.ts) at 1, 2 or 3 pixels per unit, whichever the zoom calls
+// for, and packed into one atlas for each, so that one dusk tint covers every critter.
+interface Slot { x: number; y: number; w: number; h: number; ax: number; ay: number }
+const SLOTS = new Map<ArtKind, Slot>()
+let ATLAS_W = 0, ATLAS_H = 0
+{
+  // shelves, tallest first
+  const kinds = (Object.keys(ART) as ArtKind[]).sort((a, b) => ART[b].h - ART[a].h)
+  let x = 0, y = 0, shelf = 0
+  for (const k of kinds) {
+    const a: Art = ART[k], w = a.w + 4, h = a.h + 4
+    if (x + w > 520) { x = 0; y += shelf; shelf = 0 }
+    SLOTS.set(k, { x: x + 2, y: y + 2, w: a.w, h: a.h, ax: a.ax, ay: a.ay })
+    x += w; shelf = Math.max(shelf, h); ATLAS_W = Math.max(ATLAS_W, x)
   }
-  at('mushroom', shroom('#d2453a', '#fbefe0'))
-  at('mushroom2', shroom('#c98a3a', '#f6e2bf'))
-  // a hive hanging from its branch
-  at('hive', () => {
-    g.strokeStyle = '#5a3a22'; g.lineWidth = 4; g.beginPath(); g.moveTo(0, -56); g.lineTo(0, -40); g.stroke()
-    const bands = ['#e9b23f', '#d79a2c', '#e9b23f', '#d79a2c', '#e9b23f']
-    bands.forEach((c, i) => ell(0, -26 + i * 15, 26 + Math.sin((i / 4) * Math.PI) * 14, 11, c))
-    ell(0, 30, 9, 7, '#3a2410')
-    ell(-12, -24, 8, 5, 'rgba(255,255,255,.25)', -0.3)
-  })
-  // a cocoon on its thread: what a butterfly is in winter (pale silk, so it shows against the leaves)
-  at('chrysalis', () => {
-    g.strokeStyle = '#6b5a44'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, -58); g.lineTo(0, -32); g.stroke()
-    ell(0, -30, 6, 5, '#7a6248')
-    g.fillStyle = '#b89a6a'; g.beginPath(); g.moveTo(-15, -27); g.quadraticCurveTo(-26, 6, 0, 50); g.quadraticCurveTo(26, 6, 15, -27); g.closePath(); g.fill()
-    g.fillStyle = '#ead9b4'; g.beginPath(); g.moveTo(-13, -26); g.quadraticCurveTo(-23, 6, 0, 46); g.quadraticCurveTo(20, 6, 12, -26); g.closePath(); g.fill()
-    g.fillStyle = '#fbf2dc'; g.beginPath(); g.moveTo(-9, -22); g.quadraticCurveTo(-17, 4, -4, 34); g.quadraticCurveTo(-6, 4, -3, -22); g.closePath(); g.fill()
-    g.strokeStyle = 'rgba(140,108,64,.6)'; g.lineWidth = 2
-    for (const y of [-12, 0, 12, 25]) { const w = 17 - Math.max(0, y) * 0.4; g.beginPath(); g.moveTo(-w, y); g.quadraticCurveTo(0, y + 6, w, y); g.stroke() }
-  })
-  // icicles under a lip of snow
-  at('icicle', () => {
-    for (const [x, len, w] of [[-30, 36, 9], [-11, 62, 11], [9, 46, 10], [29, 28, 8]]) {
-      g.fillStyle = 'rgba(206,228,250,.96)'; g.beginPath(); g.moveTo(x - w, -50); g.lineTo(x + w, -50); g.lineTo(x + 1, -50 + len * 1.6); g.closePath(); g.fill()
-      g.fillStyle = 'rgba(255,255,255,.92)'; g.beginPath(); g.moveTo(x - w * 0.55, -50); g.lineTo(x, -50); g.lineTo(x - w * 0.1, -50 + len * 1.25); g.closePath(); g.fill()
-    }
-    ell(0, -50, 46, 9, '#f2f7fe'); ell(-8, -53, 30, 5, '#ffffff')
-  })
-  // a cobweb, fanned out under its branch, and the spider that spun it
-  at('web', () => {
-    const R = 33, a0 = Math.PI * 0.07, a1 = Math.PI * 0.93, N = 7
-    const pt = (i: number, k: number) => { const a = a0 + ((a1 - a0) * i) / N; return [Math.cos(a) * R * k, -56 + Math.sin(a) * R * k] as const }
-    g.strokeStyle = 'rgba(255,255,255,.92)'; g.lineCap = 'round'; g.lineWidth = 2
-    for (let i = 0; i <= N; i++) { const [x, y] = pt(i, 1.9); g.beginPath(); g.moveTo(0, -56); g.lineTo(x, y); g.stroke() }
-    g.lineWidth = 1.5
-    for (let k = 0.45; k <= 1.85; k += 0.28) {
-      g.beginPath()
-      for (let i = 0; i <= N; i++) {
-        const [x, y] = pt(i, k)
-        if (!i) { g.moveTo(x, y); continue }
-        const [mx, my] = pt(i - 0.5, k * 0.9)
-        g.quadraticCurveTo(mx, my, x, y)
-      }
-      g.stroke()
-    }
-    ell(12, 0, 5.5, 6.5, '#2a2019'); ell(12, -7, 3.2, 3.2, '#2a2019')
-    g.strokeStyle = '#2a2019'; g.lineWidth = 1.4
-    for (const d of [-1, 1]) for (let i = 0; i < 3; i++) { g.beginPath(); g.moveTo(12, -2 + i * 2.5); g.lineTo(12 + d * 10, -6 + i * 5); g.stroke() }
-  })
-  at('acorn', () => {
-    ell(0, 6, 17, 22, '#b9793a'); ell(-5, 2, 5, 9, 'rgba(255,255,255,.3)', -0.2)
-    g.fillStyle = '#6e4a2a'; g.beginPath(); g.ellipse(0, -10, 20, 12, 0, Math.PI, 0); g.lineTo(20, -8); g.quadraticCurveTo(0, -2, -20, -8); g.closePath(); g.fill()
-    g.strokeStyle = '#4f331c'; g.lineWidth = 2; for (const x of [-10, 0, 10]) { g.beginPath(); g.moveTo(x, -20); g.lineTo(x * 1.1, -9); g.stroke() }
-    g.strokeStyle = '#4f331c'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, -21); g.lineTo(2, -30); g.stroke()
-  })
-  at('bee', () => { ell(-6, -18, 14, 10, 'rgba(230,244,255,.85)', -0.5); ell(6, -18, 14, 10, 'rgba(230,244,255,.85)', 0.5); ell(0, 0, 24, 17, '#f2c230'); for (const x of [-8, 4]) { g.fillStyle = '#21160e'; g.fillRect(x, -17, 6, 34) } ell(22, 0, 8, 8, '#21160e') })
+  ATLAS_H = y + shelf
+}
+const atlases = new Map<number, HTMLCanvasElement>()
+function paintAtlas(K: number) {
+  const c = document.createElement('canvas')
+  c.width = ATLAS_W * K; c.height = ATLAS_H * K
+  const g = c.getContext('2d')!
+  let n = 0
+  for (const [k, s] of SLOTS) {
+    const a: Art = ART[k]
+    const cell = document.createElement('canvas')
+    cell.width = Math.ceil(s.w * K); cell.height = Math.ceil(s.h * K)
+    const x = cell.getContext('2d')!
+    x.scale(K, K); x.translate(s.w / 2, s.h / 2)
+    a.paint(x, seeded(++n * 77 + 5))
+    if (a.rim) rimLight(cell, 1.3 * K)
+    g.drawImage(cell, s.x * K, s.y * K)
+  }
   return c
 }
 
 const signs = new Map<string, HTMLCanvasElement>()
-function signSprite(text: string) {
-  const key = `${KC}|${text}`
+function signSprite(text: string, K: number) {
+  const key = `${K}|${text}`
   let c = signs.get(key)
   if (c) return c
   c = document.createElement('canvas')
-  c.width = 256 * KC; c.height = 160 * KC
+  c.width = 256 * K; c.height = 160 * K
   const g = c.getContext('2d')!
-  g.scale(KC, KC)
-  g.fillStyle = '#6a4528'; g.fillRect(120, 70, 16, 90)
-  g.fillStyle = '#9a6a40'; g.beginPath(); g.roundRect(14, 14, 228, 70, 10); g.fill()
-  g.fillStyle = '#b5834f'; g.beginPath(); g.roundRect(14, 14, 228, 24, 10); g.fill()
-  g.strokeStyle = '#5a3a22'; g.lineWidth = 4; g.beginPath(); g.roundRect(14, 14, 228, 70, 10); g.stroke()
-  g.fillStyle = '#3a2414'; g.textAlign = 'center'; g.textBaseline = 'middle'
-  let size = 34
-  g.font = `600 ${size}px Fraunces, Georgia, serif`
-  while (g.measureText(text).width > 206 && size > 14) { size -= 2; g.font = `600 ${size}px Fraunces, Georgia, serif` }
-  g.fillText(text, 128, 50)
+  g.scale(K, K)
+  paintSign(g, text, seeded(9))
   signs.set(key, c)
   return c
 }
 
-/** Draw the critters that sit in front of the wood (everything but the squirrel's hole, see drawKnots). */
-export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, unit: number, time: number, still: boolean, tinted: (c: HTMLCanvasElement) => CanvasImageSource, layer: 'trunk' | 'front', air: { cold: number; wet: number } = { cold: 0, wet: 0 }) {
+/**
+ * Draw the critters of one layer: those that go with the trunk (under the limbs in front), or
+ * those in front of the leaves. `cr` is the radius of a leaf clump on screen, in CSS pixels:
+ * every critter is sized from it (their pictures are life-size when it is 120). `tinted` gives
+ * the atlas in the day's light (the key says which atlas it is).
+ */
+export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, time: number, still: boolean, tinted: (c: HTMLCanvasElement, key: string) => CanvasImageSource, layer: 'trunk' | 'front', air: { cold: number; wet: number } = { cold: 0, wet: 0 }) {
   if (!m.critters.length) return
-  let atlas = atlases.get(KC)
-  if (!atlas) atlases.set(KC, (atlas = paintAtlas()))
-  const A = tinted(atlas)
-  const C = CELL * KC // a cell in the atlas
-  const stamp = (k: Cell, x: number, y: number, w: number, h = w, flip = false, alpha = 1) => {
-    if (alpha < 1) g.globalAlpha = alpha
-    if (flip) { g.save(); g.translate(x, y); g.scale(-1, 1); g.drawImage(A, cellOf(k) * C, 0, C, C, -w / 2, -h / 2, w, h); g.restore() }
-    else g.drawImage(A, cellOf(k) * C, 0, C, C, x - w / 2, y - h / 2, w, h)
-    if (alpha < 1) g.globalAlpha = 1
+  const need = (cr * Math.abs(g.getTransform().a)) / 120, K = need <= 1.2 ? 1 : need <= 2.3 ? 2 : 3
+  let atlas = atlases.get(K)
+  if (!atlas) atlases.set(K, (atlas = paintAtlas(K)))
+  const A = tinted(atlas, `critters|${K}`)
+  const u = cr / 120 // pixels on screen for each unit of a picture
+  /** The one place a critter's picture is drawn: its foot (the point that touches the wood) at (x, y). */
+  const stamp = (k: ArtKind, x: number, y: number, size = 1, o: { alpha?: number; flip?: boolean; sy?: number; rot?: number } = {}) => {
+    const s = SLOTS.get(k)!, z = u * size, sy = o.sy ?? 1
+    if (o.alpha !== undefined && o.alpha < 1) g.globalAlpha = Math.max(0, o.alpha)
+    if (o.flip || o.rot) {
+      g.save(); g.translate(x, y); if (o.rot) g.rotate(o.rot); if (o.flip) g.scale(-1, 1)
+      g.drawImage(A, s.x * K, s.y * K, s.w * K, s.h * K, (-s.w / 2 - s.ax) * z, (-s.h / 2 - s.ay) * z * sy, s.w * z, s.h * z * sy)
+      g.restore()
+    } else g.drawImage(A, s.x * K, s.y * K, s.w * K, s.h * K, x + (-s.w / 2 - s.ax) * z, y + (-s.h / 2 - s.ay) * z * sy, s.w * z, s.h * z * sy)
+    if (o.alpha !== undefined && o.alpha < 1) g.globalAlpha = 1
   }
-  const u = unit // about a leaf's radius, in pixels
+  /** The shade of something sitting on the wood, `w` picture units wide. */
+  const shade = (x: number, y: number, w: number, alpha = 0.6) => {
+    const s = SLOTS.get('shadow')!
+    g.globalAlpha = alpha; g.drawImage(A, s.x * K, s.y * K, s.w * K, s.h * K, x - w * u * 0.62, y - w * u * 0.1, w * u, w * u * 0.3); g.globalAlpha = 1
+  }
   for (const c of m.critters) {
     if (t < c.t) continue
     // (keepsakes of quiet stretches sit on a branch, in front of the leaves; only one on a bare trunk goes with the trunk.
@@ -431,83 +335,90 @@ export function drawCritters(g: CanvasRenderingContext2D, m: TreeModel, t: numbe
     const x = X(tx, ty), y = Y(ty)
     const tm = still ? 0 : time
     switch (c.kind) {
-      case 'sign': { const s = signSprite(c.title.length > 22 ? c.title.split(':')[0] : c.title); const w = u * 2.3; g.drawImage(s, x - w / 2, y - w * 0.6, w, w * 0.625); break }
+      case 'sign': {
+        const text = c.title.length > 22 ? c.title.split(':')[0] : c.title, w = cr * 2.2
+        g.drawImage(tinted(signSprite(text, K), `sign|${K}|${text}`), x - w / 2, y - w * 0.6, w, w * 0.625)
+        break
+      }
       case 'mushroom': {
         // red caps after rain, tan ones after fog; a longer stretch brings up more of them, and they grow in over a few days
         const n = Math.min(3, 1 + Math.floor(c.n / 9)), up = Math.min(1, age / Math.max(1.5, Math.min(6, c.n * 0.5))), sz = c.size * (0.25 + 0.75 * (1 - Math.pow(1 - up, 2)))
-        for (let i = 0; i < n; i++) { const k = 1 - 0.22 * i; stamp(c.flip ? 'mushroom2' : 'mushroom', x + (i - (n - 1) / 2) * u * 0.6 * sz, y - u * 0.4 * sz * k, u * 0.82 * sz * k) }
+        shade(x, y, 34 * n * sz, 0.5)
+        for (let i = n - 1; i >= 0; i--) stamp(c.flip ? 'mushroom2' : 'mushroom', x + (i - (n - 1) / 2) * u * 34 * sz * (i % 2 ? 1 : -1) * (n > 1 ? 1 : 0) + (n > 1 ? (i - (n - 1) / 2) * u * 8 * sz : 0), y, sz * (1 - 0.24 * i))
         break
       }
       case 'icicle': {
         // they lengthen through the quiet stretch, and melt away when winter does
         const a = Math.min(1, air.cold * 1.8)
         if (a < 0.03) break
-        const grown = 0.35 + 0.65 * Math.min(1, age / Math.max(1, c.n)), w = u * 1.25 * c.size, h = w * grown
-        stamp('icicle', x, y + h * 0.39, w, h, c.flip, a)
+        stamp('icicle', x, y + u * 4, c.size, { alpha: a, sy: 0.5 + 0.5 * Math.min(1, age / Math.max(1, c.n)) })
         break
       }
-      case 'web': {
-        const sway = still ? 0 : Math.sin(tm * 0.9 + c.seed * 8) * 0.05, w = u * 1.6 * c.size * e
-        g.save(); g.translate(x, y); g.rotate(sway); stamp('web', 0, w * 0.44, w, w, c.flip, 0.92); g.restore()
-        break
-      }
+      case 'web': stamp('web', x, y, c.size * e, { alpha: 0.92, rot: still ? 0 : Math.sin(tm * 0.9 + c.seed * 8) * 0.05 }); break
       case 'squirrel': {
-        // in its knothole in the trunk, or (later in the year) up on a limb, peeking over it
-        if (c.limb < 0) stamp('hole', x, y, u * 0.95, u * 1.2)
-        // it ducks in and peeks out again
-        const peek = still ? 1 : Math.max(0, Math.min(1, 0.5 + 1.6 * Math.sin(tm * 0.6 + c.seed * 9)))
-        if (peek > 0.02) { g.save(); g.beginPath(); g.rect(x - u * 1.6, y - u * 2.2, u * 3.2, u * 2.2 + u * 0.2); g.clip(); stamp('squirrel', x + u * 0.1, y - u * 0.25 + (1 - peek * e) * u * 1.1, u * 1.5, u * 1.5, c.flip); g.restore() }
+        if (c.limb < 0) {
+          // in its knothole in the trunk: it leans out to look, and ducks back in
+          stamp('hole', x, y, 1)
+          const peek = still ? 1 : Math.max(0, Math.min(1, 0.5 + 1.6 * Math.sin(tm * 0.6 + c.seed * 9)))
+          if (peek * e > 0.02) {
+            g.save(); g.beginPath(); g.ellipse(x, y + u, 20 * u, 26 * u, 0.08, 0, Math.PI * 2); g.clip()
+            stamp('squirrel', x - u * 21 + (1 - peek * e) * u * 10, y + u * 66 + (1 - peek * e) * u * 44, 0.8)
+            g.restore()
+          }
+        } else {
+          // later in the year, up on a limb with its acorn
+          shade(x, y, 70)
+          stamp('squirrel', x, y - (still ? 0 : Math.max(0, Math.sin(tm * 2.2 + c.seed * 9)) * u * 1.5), e)
+        }
         break
       }
-      case 'owl': { const blink = !still && Math.sin(tm * 0.9 + c.seed * 7) > 0.985; stamp('owl', x, y - u * 0.75, u * 1.5 * e, u * 1.5 * e * (blink ? 0.96 : 1)); break }
-      case 'ladybug': { const a = still ? 0 : Math.sin(tm * 0.7 + c.seed * 20) * 0.08; stamp('ladybug', x + a * u, y, u * 0.42 * e); break }
+      case 'owl': { const blink = !still && Math.sin(tm * 0.9 + c.seed * 7) > 0.985; shade(x, y, 66); stamp('owl', x, y, e, { sy: blink ? 0.97 : 1 }); break }
+      case 'ladybug': { const a = still ? 0 : Math.sin(tm * 0.7 + c.seed * 20); stamp('ladybug', x + a * u * 6, y - a * u * 4, e, { rot: -0.6 + (c.flip ? Math.PI * 0.8 : 0) }); break }
       case 'butterfly': {
         // no butterfly flies in winter: it hangs where it was as a chrysalis, and is out again in spring
         const tucked = Math.max(0, Math.min(1, (air.cold - 0.3) / 0.4))
-        if (tucked > 0.02) {
-          const sway = still ? 0 : Math.sin(tm * 1.1 + c.seed * 12) * 0.1, w = u * 0.8 * e
-          g.save(); g.translate(x, y); g.rotate(sway); stamp('chrysalis', 0, w * 0.45, w, w, false, tucked); g.restore()
-        }
+        if (tucked > 0.02) stamp('chrysalis', x, y, e, { alpha: tucked, rot: still ? 0 : Math.sin(tm * 1.1 + c.seed * 12) * 0.1 })
         if (tucked > 0.98) break
-        g.globalAlpha = 1 - tucked
         const ph = tm * 0.8 + c.seed * 30
-        const bx = x + Math.sin(ph) * u * 1.6, by = y - u * 0.8 + Math.sin(ph * 2.3) * u * 0.6
-        const flap = still ? 0.8 : 0.25 + 0.75 * Math.abs(Math.sin(tm * 9 + c.seed * 5))
-        const w = u * 0.75 * e
-        g.save(); g.translate(bx, by); g.rotate(Math.sin(ph) * 0.3)
-        g.drawImage(A, cellOf('wing') * C, 0, C, C, 0, -w / 2, (w * flap) / 2, w)
-        g.scale(-1, 1); g.drawImage(A, cellOf('wing') * C, 0, C, C, 0, -w / 2, (w * flap) / 2, w)
+        const bx = x + Math.sin(ph) * cr * 0.7, by = y - cr * 0.35 + Math.sin(ph * 2.3) * cr * 0.26
+        const flap = still ? 0.8 : 0.2 + 0.8 * Math.abs(Math.sin(tm * 9 + c.seed * 5))
+        const s = SLOTS.get('wing')!, z = u * e
+        g.save(); g.translate(bx, by); g.rotate(Math.sin(ph) * 0.3 + 0.2); g.globalAlpha = 1 - tucked
+        for (const d of [1, -1]) { g.save(); g.scale(d * flap, 1); g.drawImage(A, s.x * K, s.y * K, s.w * K, s.h * K, 0, (-s.h / 2) * z, s.w * z, s.h * z); g.restore() }
         g.restore()
-        g.fillStyle = '#3a2416'; g.fillRect(bx - 1, by - w * 0.25, 2, w * 0.5)
-        g.globalAlpha = 1
+        stamp('bfbody', bx, by, e, { alpha: 1 - tucked, rot: Math.sin(ph) * 0.3 + 0.2 })
         break
       }
       case 'nest': {
-        const w = u * 1.4 * e
         // eggs in spring and summer; in autumn and winter it is a stash of acorns
         const stash = stashSeason(c.t)
-        for (let i = 0; i < c.n; i++) stamp(stash ? 'acorn' : 'egg', x + (i - (c.n - 1) / 2) * w * 0.2, y - w * 0.16 - (i % 2) * w * 0.04, w * 0.24)
-        stamp('nest', x, y, w)
+        shade(x, y, 120)
+        stamp('nestb', x, y, e)
+        for (let i = 0; i < c.n; i++) stamp(stash ? 'acorn' : 'egg', x + (i - (c.n - 1) / 2) * u * 17 * e, y - u * (14 + (i % 2) * 4) * e, e, { rot: (i - (c.n - 1) / 2) * 0.16 })
+        stamp('nest', x, y, e)
         break
       }
       case 'hive': {
-        const w = u * 1.1 * e
-        stamp('hive', x, y + w * 0.35, w)
+        stamp('hive', x, y, e, { rot: still ? 0 : Math.sin(tm * 0.8 + c.seed * 4) * 0.03 })
         // the bees stay in when it is cold or raining
         const out = 1 - Math.max(air.cold, air.wet)
         if (!still && out > 0.05) for (let i = 0; i < c.n; i++) {
           const ph = tm * (1.3 + i * 0.17) + i * 2.1 + c.seed * 10
-          stamp('bee', x + Math.cos(ph) * w * (0.6 + 0.15 * i), y + w * 0.4 + Math.sin(ph * 1.7) * w * 0.45, u * 0.22, u * 0.22, Math.cos(ph) > 0, out)
+          stamp('bee', x + Math.cos(ph) * u * (50 + 12 * i), y + u * 70 + Math.sin(ph * 1.7) * u * 36, e, { alpha: out, flip: Math.sin(ph) > 0 })
         }
         break
       }
       case 'swing': {
-        const len = u * 2.6 * e
+        const len = cr * 1.9 * e
         const sw = still ? 0 : Math.sin(tm * 1.4 + c.seed * 6) * 0.18
         const sx = x + Math.sin(sw) * len, sy = y + Math.cos(sw) * len
-        g.strokeStyle = 'rgba(120,96,70,.95)'; g.lineWidth = Math.max(1, u * 0.05)
-        g.beginPath(); g.moveTo(x - u * 0.38, y); g.lineTo(sx - u * 0.38, sy); g.moveTo(x + u * 0.38, y); g.lineTo(sx + u * 0.38, sy); g.stroke()
-        stamp('seat', sx, sy, u * 1.0, u * 1.0)
+        // two ropes, each a dark strand with the sun along it
+        g.lineCap = 'round'
+        for (const [col, lw, off] of [['rgba(92,70,58,.96)', Math.max(1, u * 2.6), 0], ['rgba(232,204,160,.75)', Math.max(0.5, u * 0.9), u * 0.7]] as [string, number, number][]) {
+          g.strokeStyle = col; g.lineWidth = lw
+          g.beginPath(); g.moveTo(x - u * 38 + off, y); g.lineTo(sx - u * 38 + off, sy - u * 2); g.moveTo(x + u * 38 + off, y); g.lineTo(sx + u * 38 + off, sy - u * 2); g.stroke()
+        }
+        stamp('seat', sx, sy, e, { rot: -sw * 0.6 })
         break
       }
     }
