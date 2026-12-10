@@ -263,7 +263,7 @@ export function buildHighlights(data: YearData, m: TreeModel): Highlight[] {
       id: 'peak', t: m.fruit.t + RIPE, icon: 'fruit', kicker: `The golden fruit · ${fmtDate(day)}`, cls: 'peak', peak: true,
       hero: { n, size: 'gold' },
       unit: 'commits in one day',
-      line: big ? `That\u2019s **${Math.round(share * 100)}%** of ${who}${who.endsWith('s') ? '\u2019' : '\u2019s'} ${fmtNum(T.commits)} commits this year, all on ${fmtDate(day)}.`
+      line: big ? `That one day holds **${Math.round(share * 100)}%** of ${who}${who.endsWith('s') ? '\u2019' : '\u2019s'} ${fmtNum(T.commits)} commits this year.`
         : `${combined}${every < 30 ? `One every **${every.toFixed(every < 10 ? 1 : 0)} minutes**, if nobody slept, ate or blinked.` : `The busiest day of ${y}.`}`.trim(),
       anchor: { kind: 'fruit' }, weight: 10,
     })

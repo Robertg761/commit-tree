@@ -4,7 +4,7 @@ import { parseRepo } from './repo/github'
 import { Home } from './ui/Home'
 import { Grow } from './ui/Grow'
 import { Reveal } from './ui/Reveal'
-import { Backdrop } from './ui/Backdrop'
+import { Backdrop, covered } from './ui/Backdrop'
 
 export default function App() {
   const phase = useGame((s) => s.phase)
@@ -13,20 +13,30 @@ export default function App() {
   // fades up over it: the finished tree dissolves into the card's meadow, with never an empty frame between)
   const [was, setWas] = useState({ phase, attempt })
   const [linger, setLinger] = useState<number | null>(null)
-  // (from the share screen back to the tree, by any way back, the browser's too: the card sinks away over the
-  // tree screen, which holds the meadow's last frame until its tree is drawn)
+  // (from the share screen back to the tree, by any way back, the browser's too: the card and its meadow stay up
+  // over the tree screen until its tree is drawn underneath, then fade away off it; never an empty meadow between)
   const [cardOut, setCardOut] = useState(false)
+  const [treeUp, setTreeUp] = useState(false)
   if (was.phase !== phase || was.attempt !== attempt) {
     // (and from the tree to the home page: the meadow fades up over it, rather than a cut)
     setLinger(was.phase === 'play' && (phase === 'reveal' || phase === 'home') ? was.attempt : null)
-    setCardOut(was.phase === 'reveal' && phase === 'play')
+    const out = was.phase === 'reveal' && phase === 'play'
+    setCardOut(out); setTreeUp(false)
+    if (out) covered.until = performance.now() + 3000
     setWas({ phase, attempt })
   }
   useEffect(() => {
     if (!cardOut) return
-    const id = window.setTimeout(() => setCardOut(false), 260)
-    return () => clearTimeout(id)
+    const up = () => setTreeUp(true)
+    window.addEventListener('tree-drawn', up)
+    const id = window.setTimeout(up, 1500)
+    return () => { window.removeEventListener('tree-drawn', up); clearTimeout(id) }
   }, [cardOut])
+  useEffect(() => {
+    if (!cardOut || !treeUp) return
+    const id = window.setTimeout(() => { setCardOut(false); setTreeUp(false) }, 480)
+    return () => clearTimeout(id)
+  }, [cardOut, treeUp])
   useEffect(() => {
     if (linger === null) return
     const id = window.setTimeout(() => setLinger(null), 1000)
@@ -48,11 +58,11 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPop)
   }, [])
   return (
-    <div className={`app ph-${phase} ${linger !== null ? 'over' : ''}`}>
+    <div className={`app ph-${phase} ${linger !== null ? 'over' : ''} ${cardOut ? 'card-out' : ''} ${treeUp ? 'tree-up' : ''}`}>
       {phase === 'play' ? <Grow key={attempt} /> : linger !== null && <Grow key={linger} />}
-      {phase !== 'play' && <Backdrop t={phase === 'reveal' ? 358 : 24} seed={phase !== 'reveal'} busy={phase === 'loading'} dim={phase === 'reveal' ? 0.5 : 0} />}
+      {(phase !== 'play' || cardOut) && <Backdrop t={phase === 'reveal' || cardOut ? 358 : 24} seed={phase !== 'reveal' && !cardOut} busy={phase === 'loading'} dim={phase === 'reveal' || cardOut ? 0.5 : 0} />}
       {(phase !== 'play' || cardOut) && (
-        <div className={`overlay ph-${phase === 'loading' ? 'home' : cardOut ? 'reveal out' : phase}`}>
+        <div className={`overlay ph-${phase === 'loading' ? 'home' : cardOut ? 'reveal' : phase}`}>
           {/* (loading happens on the start screen itself, so an error lands under the box without the page starting over) */}
           {(phase === 'home' || phase === 'loading') && <Home />}
           {(phase === 'reveal' || cardOut) && <Reveal />}
