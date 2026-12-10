@@ -691,6 +691,8 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
     A ??= SP.tinted(a.c, a.key, tint)
     const i = a.birds.get(`${b.color}|${face}`) ?? 0
     const bob = still ? 0 : Math.abs(Math.sin(time * 1.3 + b.t)) * S * 0.025
+    // (where the tree's own wood under it isn't drawn, what it stands on: a willow's, pulled back)
+    if (under) under(g, tx, ty, seat ? seat.a : 0)
     // its shade on the wood under it, away from the sun and along the branch (on a thin twig there is nothing to shade)
     if (seat) {
       g.save(); g.translate(tx, ty); g.rotate(seat.a); g.globalAlpha = 0.55
@@ -702,6 +704,11 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
     if (sunLeft) g.restore()
   })
 }
+
+/** What a perched bird stands on, painted under it at its feet, where the tree's own wood isn't drawn
+ *  there (a willow's limbs pulled back are inside its curtain: willow.ts willowPerch); null: none. */
+let under: ((g: CanvasRenderingContext2D, x: number, y: number, a: number) => void) | null = null
+export function setUnderBird(f: typeof under) { under = f }
 
 /** The birds in the air from the last drawBirds(..., over = true): painted after the nearest leaves. */
 export function drawBirdsInAir(g: CanvasRenderingContext2D) {
