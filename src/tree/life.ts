@@ -99,9 +99,16 @@ export function setBlooms(m: TreeModel, t: number, keep: number, k = 1, time = N
   const F = m.flowers
   nowT = still || !Number.isFinite(time) ? 0 : time
   bareNow = bare
-  fewNow = keep > 0 ? Math.max(0, Math.min(1, k)) : 0
+  // (the rule lets go over wall-clock time, not with the zoom: the camera's pull-back is quickest in its middle,
+  // and the set blossoms of the year opened again there in a couple of frames, a pop of white across the crown)
+  const kk = keep > 0 ? Math.max(0, Math.min(1, k)) : 0, kdt = still || !(time > keepAt) || time - keepAt > 0.5 ? Infinity : time - keepAt
+  keepK = kdt === Infinity ? kk : keepK + Math.max(-kdt * 2.2, Math.min(kdt * 2.2, kk - keepK))
+  keepAt = time
+  k = keepK
+  fewNow = k
   if (setOf.length < F.length) { setOf = new Float32Array(F.length); goneOf = new Float32Array(F.length); setNow = new Float32Array(F.length); goneNow = new Float32Array(F.length); bloomsOf = null }
-  if (keep <= 0 || k <= 0) { setOf.fill(0); goneOf.fill(0); return }
+  if (k <= 0) { setOf.fill(0); goneOf.fill(0); return }
+  if (keep <= 0) { for (let i = 0; i < F.length; i++) { setOf[i] = smooth(setNow[i]) * k; goneOf[i] = smooth(goneNow[i]) * k } return }
   // A blossom sets, and its hips drop, in its own time (two thirds of a second), not with the
   // scroll: so it never rests half way, its petals see-through over the leaves.
   const dt = still || bloomsOf !== m || !(time >= bloomAt) || !(Math.abs(t - bloomT) < 6) ? Infinity : Math.min(0.25, time - bloomAt)
@@ -126,7 +133,7 @@ export function setBlooms(m: TreeModel, t: number, keep: number, k = 1, time = N
     goneOf[i] = smooth(goneNow[i]) * k
   }
 }
-let setNow = new Float32Array(0), goneNow = new Float32Array(0), bloomsOf: TreeModel | null = null, bloomAt = NaN, bloomT = NaN
+let setNow = new Float32Array(0), goneNow = new Float32Array(0), bloomsOf: TreeModel | null = null, bloomAt = NaN, bloomT = NaN, keepK = 1, keepAt = NaN
 
 /**
  * Up close, where each blossom in bloom is on screen, for room.ts: the least of what lives in the
@@ -148,6 +155,9 @@ export function flowerSpots(m: TreeModel, t: number, X: (x: number, y: number) =
  * Releases in bloom, each in the colours of the season it shipped in. `pick` draws only some of
  * them (by their index), so a blossom can be painted at the depth of the twig it grows on.
  */
+let fadeAll = 1
+/** How much of the blossoms drawn next is seen (draw.ts: those coming in as the camera pulls back). */
+export function flowerFade(a: number) { fadeAll = a }
 export function drawFlowers(g: CanvasRenderingContext2D, m: TreeModel, t: number, X: (x: number, y: number) => number, Y: (y: number) => number, cr: number, still: boolean, tint: SP.Tint, W: number, H: number, pick?: (k: number) => boolean) {
   if (!m.flowers.length) return
   // (far off, in the finale and on the card, a blossom is kept big enough to be seen)
@@ -177,7 +187,9 @@ export function drawFlowers(g: CanvasRenderingContext2D, m: TreeModel, t: number
     if (left < 0.01) continue
     // (and it gives way where something that lives in the tree is: room.ts)
     // (giving way, it closes up and only goes at the last: half see-through over the leaves it is a grey ghost)
-    const sv = fewNow > 0.5 ? seen(fl) : 1, al = shown * Math.min(1, sv * 6), gk = 0.15 + 0.85 * smooth(sv)
+    // (pulling back, those that gave way up close, or were off the picture, come in over the crossfade: switched
+    // on at once half way through it, a score of blossoms popped up across the crown in one frame)
+    const sw = smooth((fewNow - 0.3) / 0.4), sv = 1 + (seen(fl) - 1) * sw, al = shown * Math.min(1, sv * 6) * fadeAll, gk = 0.15 + 0.85 * smooth(sv)
     if (al < 0.01) continue
     // (and once the leaves are falling the hips go with them: on a bare twig, or where the twig of
     // leaves they hung by has dropped, they would hang in the air)

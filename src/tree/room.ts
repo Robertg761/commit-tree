@@ -176,7 +176,8 @@ export function settle(spots: Spot[], time: number, still: boolean, frame?: Fram
     // passed), and what goes, goes at once)
     if (racing && !s.fly && !pinnedNow && dt !== Infinity) { if (want && (a0 ?? 0) < 0.02) want = 0; else if (!want) { alpha.set(s.key, 0); continue } }
     // (coming in, a creature is solid within a fifth of a second: half see-through over the leaves it is a ghost)
-    const up = s.fly ? 3 : 5
+    // (pulled back, what comes back into the crown (the owl, the hive, the nest) fades in over half a second, not with a pop)
+    const up = s.fly ? 3 : frame ? 5 : 2
     alpha.set(s.key, a0 === undefined || dt === Infinity ? want : a0 + Math.max(-dt * 3, Math.min(dt * up, want - a0)))
   }
 }
