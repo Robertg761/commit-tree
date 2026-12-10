@@ -77,6 +77,8 @@ const inBox = (x: number, y: number, r: number, b: Box) => x + r > b.x0 && x - r
 
 /** How long one stays in, or out, before it may change again (s). */
 const DWELL = 1.5
+/** How long a bird that has just come keeps its place against what can't fly (s). */
+const LANDED = 4
 
 /**
  * Decide, for this frame, which of these may be seen. `time` in seconds moves the fades on (one
@@ -89,7 +91,10 @@ export function settle(spots: Spot[], time: number, still: boolean, frame?: Fram
   out.clear(); placed.clear()
   const rankOf = (s: Spot) => (pins.has(s.key) ? 99 : s.rank)
   const settled = (s: Spot) => ((alpha.get(s.key) ?? 0) > 0.5 ? 1 : 0)
-  spots.sort((a, b) => rankOf(b) - rankOf(a) || (a.fly ? 1 : 0) - (b.fly ? 1 : 0) || (a.fly && b.fly ? settled(b) - settled(a) : 0) || b.t - a.t)
+  // (a bird gives way to what can't fly off; but one that has just landed, or is landing, has its
+  // place for a few seconds first: a nest or a hive arriving doesn't send it off the moment it lands)
+  const flyer = (s: Spot) => (s.fly && !(settled(s) && wasIn.get(s.key) && time - (since.get(s.key) ?? -Infinity) < LANDED) ? 1 : 0)
+  spots.sort((a, b) => rankOf(b) - rankOf(a) || flyer(a) - flyer(b) || (a.fly && b.fly ? settled(b) - settled(a) : 0) || b.t - a.t)
   const kept: Spot[] = []
   let big = 0, small = 0, keeps = 0
   // (up close each stretch of the year has its bird: the owl, the squirrel and the rest leave a
