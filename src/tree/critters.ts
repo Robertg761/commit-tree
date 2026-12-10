@@ -380,11 +380,17 @@ const NEEDS_WOOD = new Set<string>(['nest', 'owl', 'squirrel', 'hive', 'swing'])
  */
 function placeOf(c: Critter, x: number, y: number, u: number, under: boolean): { on: ReturnType<typeof seatOn>; bare: boolean } {
   if (c.limb < 0 || c.kind === 'sign' || c.kind === 'ladybug') return { on: null, bare: false }
-  const on = seatOn(x, y, 8 * u, under)
-  if (on || !nearPose || !NEEDS_WOOD.has(c.kind)) return { on, bare: false }
-  const far = seatOn(x, y, 44 * u, under, 0.8)
+  // (up close, a nest, a squirrel or a swing wants wood not much steeper than a third of a right angle: a
+  // nest tilted on a climbing limb looks glued on)
+  const need = nearPose && NEEDS_WOOD.has(c.kind), steep = need && c.kind !== 'owl' && c.kind !== 'hive' ? 0.72 : 1.05
+  const on = seatOn(x, y, 8 * u, under, steep)
+  if (on || !need) return { on, bare: false }
+  const far = seatOn(x, y, 44 * u, under, Math.min(steep, 0.8))
   return { on: far, bare: !far }
 }
+/** Up close, how long after its day a critter stays (days): the year moves on, and a December crown
+ *  holding every creature since September is a shelf of ornaments. */
+const tenureOf = (m: TreeModel) => Math.max(14, Math.min(32, (m.end - m.start) * 0.09))
 /**
  * Draw the critters of one layer: those that go with the trunk (under the limbs in front), or
  * those in front of the leaves. `cr` is the radius of a leaf clump on screen, in CSS pixels:
@@ -419,7 +425,7 @@ export function critterSpots(m: TreeModel, t: number, X: (x: number, y: number) 
     const [up, r, rank] = c.kind === 'owl' ? [70 * OWL, 60 * OWL, 3] : c.kind === 'squirrel' ? (c.limb < 0 ? [10, 36, 3] : [56, 54, 3]) : c.kind === 'nest' ? [22, 58, 3]
       : c.kind === 'hive' ? [-58, 46, 3] : c.kind === 'butterfly' ? (tucked ? [-26, 22, 2] : [cr * 0.35 / u, 34, 2]) : c.kind === 'ladybug' ? [4, 24, 2]
       : c.kind === 'swing' ? [-50, 56, 2.5] : c.kind === 'mushroom' ? [30, 30, 1] : c.kind === 'icicle' ? [-40, 34, 1] : c.kind === 'web' ? [-50, 50, 1] : [0, 30, 1]
-    const sp: Spot = { key: c, x, y: y - up * u, r: r * u, rank, t: c.t, out: bare && !pinned(c) }
+    const sp: Spot = { key: c, x, y: y - up * u, r: r * u, rank, t: c.t, out: (bare || (nearPose && t > c.t + tenureOf(m))) && !pinned(c) }
     // (the swing is long: its ropes and its seat below)
     if (c.kind === 'swing') { sp.x2 = x; sp.y2 = y + cr * 1.6; sp.r2 = 56 * u }
     // (and the squirrel's tail, up behind it on the left)

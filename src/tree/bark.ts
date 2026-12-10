@@ -16,7 +16,7 @@ const smooth = (x: number) => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x)
 
 /** Marks per square trunk radius of bark, and how many more than that are made (so young wood,
  *  where a trunk radius is small, still has enough). */
-const FURROWS = 3.3, PLATES = 12, GRAIN = 10, OVER = 1.5
+const FURROWS = 3.3, PLATES = 10, GRAIN = 9, OVER = 1.5
 /** The size of a mark is measured in this much of the trunk's radius at its foot: the wood in view is mostly thinner than that. */
 const UNIT = 0.5
 const FS = 8, PS = 7, GS = 5
@@ -227,7 +227,8 @@ export function paintBark(g: CanvasRenderingContext2D, m: TreeModel, bi: number,
   const want = (i: number, r: number) => (dens * SEG[i] * sub * 2 * r) / (ref * ref) / (OVER * M.per)
   g.lineCap = 'round'; g.lineJoin = 'round'
   // a mark follows the wood round its bends: a point of it every drawn point or so
-  const steps = (s0: number, s1: number, min: number) => Math.max(min, Math.min(16, Math.ceil(s1 - s0)))
+  // (counted in the model's points, not the drawn ones: a branch drawn smoother does not need marks of more pieces)
+  const steps = (s0: number, s1: number, min: number) => Math.max(min, Math.min(10, Math.ceil(((s1 - s0) / SUB) * 1.5)))
 
   // plates: long soft streaks of warmer and cooler bark
   // (they and the grain are the first to go on a machine that is falling behind)
@@ -254,7 +255,7 @@ export function paintBark(g: CanvasRenderingContext2D, m: TreeModel, bi: number,
       const Q = steps(s0, s1, 6)
       for (let q = 0; q <= Q; q++) { const f = q / Q, e = Math.sin(Math.PI * f); at(s0 + (s1 - s0) * f, clampU(u0 + wob * Math.sin(f * 4.8) - wu * e)); if (q) g.lineTo(ox, oy); else g.moveTo(ox, oy) }
       for (let q = Q; q >= 0; q--) { const f = q / Q, e = Math.sin(Math.PI * f); at(s0 + (s1 - s0) * f, clampU(u0 + wob * Math.sin(f * 4.8) + wu * e)); g.lineTo(ox, oy) }
-      g.closePath()
+      // (no closePath: fill closes each piece, and closing hundreds of them one by one in one path cost milliseconds a frame)
     }
     if (any) { g.fillStyle = tone ? warm : cool; g.fill() }
   }
@@ -303,7 +304,6 @@ export function paintBark(g: CanvasRenderingContext2D, m: TreeModel, bi: number,
       if (!any) { g.beginPath(); any = true }
       for (let q = 0; q <= Q; q++) { const f = q / Q; at(s0 + (s1 - s0) * f, clampU(u0 + amp * Math.sin(ph + f * fq) - wu * Math.pow(Math.sin(Math.PI * f), 0.7))); if (q) g.lineTo(ox, oy); else g.moveTo(ox, oy) }
       for (let q = Q; q >= 0; q--) { const f = q / Q; at(s0 + (s1 - s0) * f, clampU(u0 + amp * Math.sin(ph + f * fq) + wu * Math.pow(Math.sin(Math.PI * f), 0.7))); g.lineTo(ox, oy) }
-      g.closePath()
       // (a lip catches the sun only on the side of the wood that faces it: none in the shade)
       if (wmax > 1.1 && lips < LIPS.length - 8 && u0 * (LAT[i] >= 0 ? 1 : -1) > -0.3) { LIPS[lips++] = s0; LIPS[lips++] = s1; LIPS[lips++] = u0; LIPS[lips++] = amp; LIPS[lips++] = ph; LIPS[lips++] = fq; LIPS[lips++] = wu; LIPS[lips++] = LAT[i] }
     }
