@@ -99,6 +99,8 @@ export interface DrawOpts {
   /** 0..1: the seed falls, lands, then sprouts */ plant?: number
   /** Freeze the wind and the weather (for the share card). */ still?: boolean
   /** Paint the sky and seasons as if it were this day (the card uses a golden evening). */ sceneT?: number
+  /** Paint only the sky, the ground and the air as if it were this day (default: sceneT). The card can keep
+   *  an autumn crown (sceneT) under a night sky for a night name. */ skyT?: number
   /** Extra wind, from scrolling fast or a tap on the tree. */ gust?: number
   /** 0..1, default 1: lower skips some hidden detail (back leaves, bark grain) when frames run long. */ quality?: number
   /** The climbing camera's scale: with it, a view about that close is drawn as the close view (paint.ts). */ near?: NearSpec
@@ -133,7 +135,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   const wth = o.weather === false ? CLEAR : weatherAt(m, t)
   const snow = Math.round(wth.snow * 3) / 3
   const pal = palette(st)
-  const scene: SceneOpts = { t: st, time, W, H, gy: v.gy, cx: v.x0, wx: wth, still }
+  const scene: SceneOpts = { t: o.skyT ?? st, time, W, H, gy: v.gy, cx: v.x0, wx: wth, still }
   if (o.background !== false) { drawBack(g, scene); drawGround(g, scene) }
 
   const plant = o.plant ?? 1

@@ -124,12 +124,15 @@ export function drawBack(g: CanvasRenderingContext2D, o: SceneOpts) {
   const sunC: RGB = mixc([255, 250, 228], [255, 170, 110], low)
   // (a dry spell is all sun: a bigger, harder glare)
   const glowR = H * (0.35 + 0.25 * low) * (1 + wx.dry * 0.4)
-  const glare = (1 - over * 0.8) * (1 + wx.dry * 0.45)
+  // (once the moon is up, what is left of the sun is a warm band low in the sky, no rays)
+  const night = clamp01((t - 335) / 25)
+  const glare = (1 - over * 0.8) * (1 + wx.dry * 0.45) * (1 - 0.6 * night)
   const glow = g.createRadialGradient(sx, sy, 0, sx, sy, glowR)
-  glow.addColorStop(0, rgb(sunC, Math.min(1, 0.55 * glare))); glow.addColorStop(0.25, rgb(sunC, 0.18 * glare)); glow.addColorStop(1, rgb(sunC, 0))
+  // (high in the sky the sun is light, not a disc: a bright heart and a wide glow)
+  glow.addColorStop(0, rgb(sunC, Math.min(1, (0.55 + 0.25 * (1 - low)) * glare))); glow.addColorStop(0.25, rgb(sunC, (0.18 + 0.08 * (1 - low)) * glare)); glow.addColorStop(1, rgb(sunC, 0))
   g.fillStyle = glow; g.fillRect(0, 0, W, H)
   // rays of light, turning slowly
-  const rayA = (1 - over) * (0.06 + 0.06 * low) * (1 + wx.dry * 0.8)
+  const rayA = (1 - over) * (0.06 + 0.06 * low) * (1 + wx.dry * 0.8) * (1 - night)
   if (rayA > 0.01) {
     g.save(); g.globalCompositeOperation = 'lighter'
     for (let i = 0; i < 9; i++) {
@@ -141,8 +144,11 @@ export function drawBack(g: CanvasRenderingContext2D, o: SceneOpts) {
     }
     g.restore()
   }
-  if (sy < hz + H * 0.06 && over < 0.6) {
-    g.fillStyle = rgb(sunC); g.beginPath(); g.arc(sx, sy, Math.max(14, H * 0.035), 0, Math.PI * 2); g.fill()
+  // the disc itself only low in the sky, where it is a coin of colour (overhead, behind the blur of
+  // the crown, a pale disc reads as a smudge)
+  const discA = clamp01((low - 0.25) * 2.5) * (1 - night)
+  if (sy < hz + H * 0.06 && over < 0.6 && discA > 0.01) {
+    g.globalAlpha = discA; g.fillStyle = rgb(sunC); g.beginPath(); g.arc(sx, sy, Math.max(14, H * 0.035), 0, Math.PI * 2); g.fill(); g.globalAlpha = 1
   }
   // the moon comes up as the year ends
   const moonA = clamp01((t - 335) / 25)
@@ -173,7 +179,9 @@ export function drawBack(g: CanvasRenderingContext2D, o: SceneOpts) {
     const speed = 6 + hash(i + 41) * 10
     const x = ((hash(i + 42) * (W + 600) + (o.still ? 0 : time * speed) + t * 3 * (1 + i * 0.2)) % (W + 600)) - 300
     const y = H * ((o.still ? 0.3 : 0.08) + hash(i + 43) * 0.26)
-    cloud(g, x, y, s, p.cloud, cloudA * (0.45 + hash(i + 44) * 0.35))
+    // (thinner over the middle of the sky, where the tree stands: no cloud for a hat on the crown)
+    const mid = 0.3 + 0.7 * clamp01((Math.abs(x - W / 2) - W * 0.08) / (W * 0.2))
+    cloud(g, x, y, s, p.cloud, cloudA * (0.45 + hash(i + 44) * 0.35) * mid)
   }
 
   // far hills, with haze

@@ -465,7 +465,8 @@ export function drawNear(g: CanvasRenderingContext2D, c: SprayCtx) {
   const leafy = clamp01((leaves - 40) / 120) * (1 - 0.75 * fallOf(m, c.st))
   if (leafy <= 0) return
   const k0 = Math.floor((-size - y0) / P), k1 = Math.ceil((H + size - y0) / P)
-  g.globalAlpha = c.alpha * 0.9 * leafy
+  // (in autumn they are fainter: a big blur of red at the screen's edge reads as a stain, not a leaf)
+  g.globalAlpha = c.alpha * 0.9 * leafy * (1 - 0.45 * turn)
   for (let k = k0; k <= k1; k++) {
     const h = k * 5.39 + 2
     // (none on the ground: they hang in the crown)
