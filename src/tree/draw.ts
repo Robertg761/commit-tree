@@ -3,7 +3,7 @@
 // pre-painted sprites (sprites.ts) stamped with drawImage, so a full crown stays cheap every frame.
 import type { TreeModel, Branch, Leaf } from './model'
 import { FAM } from './model'
-import { drawBack, drawFront, drawGround, clamp01, hash, palette, mixc, rgb, sunOf, type SceneOpts } from './scene'
+import { drawBack, drawFront, drawGround, clamp01, hash, palette, mixc, rgb, sunDrawn, sunOf, type SceneOpts } from './scene'
 import * as SP from './sprites'
 import { critterSpots, drawCritters, prepCritters } from './critters'
 import { birdSpots, birdsHere, drawBirds, drawBirdsInAir, drawFlowers, drawFruit, flowerSpots, fruitSpot, setBlooms } from './life'
@@ -217,7 +217,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   SP.setDetail(detail)
   const sprayR = nearLeaf * SPRAY
   // (pulling back, they ease from their twigs to their places in the crown, rather than jump there)
-  if (nearSet && nearA > 0.02) poseFlowers(m, nearSet, t, (nearLeaf * 0.9) / S, smooth((nearA - 0.15) / 0.7))
+  if (nearSet && nearA > 0.02) poseFlowers(m, nearSet, t, (nearLeaf * 0.9) / S, smooth((nearA - 0.15) / 0.7), fallOf(m, st))
   // what sits in the tree (flowers, birds, the fruit, the critters) is sized by the leaves around it
   const lifeK = leafK * farA + (sprayR / clumpR(m)) * nearA
   // wind: the higher up, the more it moves
@@ -807,21 +807,25 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       let c = mixc([26, 80, 72], [30, 62, 72], fallK)
       // (lighter than the wood in front of it, and of the sky's own light: depth, not smoke)
       c = mixc(mixc(c, air, 0.24), [30, 28, 58], dim * 0.8)
-      const cx = (v.x0 + W / 2) / 2, cy = H * 0.42, rad = Math.hypot(W, H) * 0.62, a = 0.46 * leafy * nearA * (1 - 0.4 * fallOf(m, st))
+      // (and it thins as the leaves come down: a December crown's far side is mostly sky)
+      const cx = (v.x0 + W / 2) / 2, cy = H * 0.42, rad = Math.hypot(W, H) * 0.62, a = 0.46 * leafy * nearA * (1 - 0.8 * fallOf(m, st))
       const gr = dg.createRadialGradient(cx, cy, rad * 0.12, cx, cy, rad)
       gr.addColorStop(0, rgb(c, a)); gr.addColorStop(0.5, rgb(c, a * 0.82)); gr.addColorStop(1, rgb(c, 0))
       dg.fillStyle = gr; dg.fillRect(0, 0, W, H)
       // and on the sun's side the light finds a way in: a pale glade high up
-      const sx = W * (0.5 + 0.36 * (sunR * 2 - 1)), sy = H * 0.12, sr = Math.max(W, H) * 0.58, la = 0.44 * leafy * nearA * sunAmt
+      // (warm: the sun's own light, the key of the whole picture, as in the painting this was made from)
+      const sx = W * (0.5 + 0.36 * (sunR * 2 - 1)), sy = H * 0.12, sr = Math.max(W, H) * 0.62, la = 0.6 * leafy * nearA * sunAmt
       const lg = dg.createRadialGradient(sx, sy, 0, sx, sy, sr)
-      lg.addColorStop(0, `rgba(250,246,222,${la})`); lg.addColorStop(0.4, `rgba(244,244,222,${la * 0.5})`); lg.addColorStop(1, 'rgba(244,244,222,0)')
+      lg.addColorStop(0, `rgba(255,244,210,${la})`); lg.addColorStop(0.35, `rgba(252,238,200,${la * 0.55})`); lg.addColorStop(1, 'rgba(248,236,206,0)')
       dg.fillStyle = lg; dg.fillRect(0, 0, W, H)
     }
     const L = layer(2)
     // (a sapling has no far side: a few blurred clumps behind its first leaves would be a smudge)
     // (it leaves first as the camera pulls back: stretched to a wider view its blurred clumps read as flat
     // dark shapes in the sky, and the far view's crown already stands in for it)
-    const deepA = smooth((nearA - 0.45) / 0.5) * smooth((visible - 25) / 110)
+    // (and as the leaves come down, so does it: by December the far side of the crown is a few
+    // blurred clumps against the sky, not a wall behind a bare tree)
+    const deepA = smooth((nearA - 0.45) / 0.5) * smooth((visible - 40) / 130) * (1 - 0.7 * smooth(fallOf(m, st)))
     // (and the far side of an autumn crown is hazed further, toward that blue: embers in the dusk, not a wall of red)
     // (a blue-grey distance, not violet: over red and orange leaves violet reads as maroon)
     // (hazed only a little, toward the sky: the far side of an autumn crown is still its own reds and
@@ -833,11 +837,19 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     if (L && dA > 0.01) { dg.globalAlpha = dA; composite(dg, soften(L, rgb(haze), Math.round((0.2 + 0.04 * fallK) * 25) / 25, time, deepVis < 0.1), sway); dg.globalAlpha = 1 }
     // the sun shines through the blur of the crown: where it is behind it, a bloom of its light (not a
     // dark blot with rays round it)
-    const sun = sunOf(scene), sa = 0.34 * sun.a * leafy * nearA
+    // (where the sky put it: the sky's ground sinks slower than the tree's as the camera climbs)
+    const s0 = sunOf(scene), sun = sunDrawn ? { ...s0, x: sunDrawn.x, y: sunDrawn.y } : s0, sa = 0.34 * sun.a * leafy * nearA * (0.3 + 0.7 * deepVis * deepVis * (3 - 2 * deepVis))
     if (sa > 0.01 && sun.x > -W * 0.2 && sun.x < W * 1.2 && sun.y > -H * 0.3 && sun.y < H) {
       const r = H * 0.26, bl = dg.createRadialGradient(sun.x, sun.y, 0, sun.x, sun.y, r)
       bl.addColorStop(0, rgb(sun.c, sa)); bl.addColorStop(0.3, rgb(sun.c, sa * 0.45)); bl.addColorStop(1, rgb(sun.c, 0))
-      dg.globalCompositeOperation = 'lighter'; dg.fillStyle = bl; dg.fillRect(sun.x - r, sun.y - r, r * 2, r * 2); dg.globalCompositeOperation = 'source-over'
+      dg.globalCompositeOperation = 'lighter'; dg.fillStyle = bl; dg.fillRect(sun.x - r, sun.y - r, r * 2, r * 2)
+      // and a low sun's disc is the brightest thing there, over the blur, not a dark coin under it
+      if (sunDrawn && sunDrawn.disc > 0.01) {
+        const k = sunDrawn.disc * leafy * nearA * sun.a, dr = sunDrawn.r, dc = dg.createRadialGradient(sun.x, sun.y, 0, sun.x, sun.y, dr * 1.15)
+        dc.addColorStop(0, rgb([255, 252, 240], k)); dc.addColorStop(0.55, rgb([255, 244, 220], k * 0.85)); dc.addColorStop(1, rgb(sun.c, 0))
+        dg.fillStyle = dc; dg.beginPath(); dg.arc(sun.x, sun.y, dr * 1.15, 0, Math.PI * 2); dg.fill()
+      }
+      dg.globalCompositeOperation = 'source-over'
     }
   }
   if (farA > 0.01) g.globalAlpha = farC
@@ -862,7 +874,8 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   // wood (0), or in front; and of those in front, every third opens under the front leaves (1),
   // so the crown has blossoms in it, not on it. Pulled back, they are all on top (2).
   const hosts = sprays && nearA > 0.5 ? nearSet!.host : null
-  const bloomAt = hosts ? Uint8Array.from(hosts, (h, k) => (h >= 0 && !inFront(m.leaves[h]) ? 0 : k % 3 === 0 ? 1 : 2)) : null
+  // (and one with no twig drawn to grow on is not painted up close: it would hang in the air)
+  const bloomAt = hosts ? Uint8Array.from(hosts, (h, k) => (h < 0 ? 3 : !inFront(m.leaves[h]) ? 0 : k % 3 === 0 ? 1 : 2)) : null
   const cr = clumpR(m) * lifeK
   // up close only the newest few blossoms are in bloom and the newest birds here (life.ts): the rest
   // have set, or flown on. Pulled back they are all there.
@@ -1206,7 +1219,9 @@ function soften(L: Layer, haze = '', hazeA = 0, time = 0, fresh = false): Layer 
     // a nudge back; a long way through the year since the last picture, or a swipe back, a quick one: a
     // slow fade from another season's crown would hold its colour behind this one's leaves. A change of
     // light in a fifth of a second, wheeling slowly, read as the backdrop morphing)
-    soft.dur = soft.prev && L.t >= soft.prev.t - 1.5 && L.t - soft.prev.t <= 4 ? FADE : 0.16
+    // (forward, even some days on, is the year growing: wheeling slowly, a repaint a few days on in a fifth of
+    // a second was the blur pulsing darker)
+    soft.dur = !soft.prev || L.t < soft.prev.t - 1.5 ? 0.16 : L.t - soft.prev.t > 30 ? 0.3 : FADE
   }
   const now = soft.now!
   const prev = soft.prev, u = (time - soft.t0) / soft.dur

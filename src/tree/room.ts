@@ -40,6 +40,9 @@ export interface Box { x0: number; y0: number; x1: number; y1: number }
 export const nearFans: { x: number; y: number; r: number }[] = []
 /** The birds in the picture as of the last frame settled (CSS px, their middle and radius): the nearest leaves thin where one is under them. */
 export const perched: { x: number; y: number; r: number }[] = []
+/** Is the year racing by up close (life.ts, as of the last frame)? Then nothing new comes into the picture until it settles. */
+let racing = false
+export function setRacing(on: boolean) { racing = on }
 
 const alpha = new WeakMap<object, number>()
 /** when each last changed its mind (in or out), so that nothing flickers: it stays a while either way */
@@ -158,9 +161,16 @@ export function settle(spots: Spot[], time: number, still: boolean, frame?: Fram
     let want = hide ? 0 : 1
     // (one coming into the picture waits while a bird is still where it is going: in, or on its way off; an
     // owl or the fruit swelling up over a robin as it leaves is two things in one place)
-    if (want && !s.fly && !pinnedNow && (a0 ?? 0) < 1 && dt !== Infinity &&
+    // (the story's own subject too: a squirrel growing in behind a robin on its fork, the robin then bolting, is the
+    // thing this is here to stop)
+    if (want && !s.fly && (a0 ?? 0) < 1 && dt !== Infinity &&
       (gone.some((o) => clash(o, s, 1)) || spots.some((o) => o.fly && o !== s && (alpha.get(o.key) ?? 0) > 0.02 && clash(o, s, 1)))) want = a0 ?? 0
-    alpha.set(s.key, a0 === undefined || dt === Infinity ? want : a0 + Math.max(-dt * 3, Math.min(dt * 3, want - a0)))
+    // (and while the year races by, nothing new fades in (it would be a grey ghost for the few frames it is
+    // passed), and what goes, goes at once)
+    if (racing && !s.fly && !pinnedNow && dt !== Infinity) { if (want && (a0 ?? 0) < 0.02) want = 0; else if (!want) { alpha.set(s.key, 0); continue } }
+    // (coming in, a creature is solid within a fifth of a second: half see-through over the leaves it is a ghost)
+    const up = s.fly ? 3 : 5
+    alpha.set(s.key, a0 === undefined || dt === Infinity ? want : a0 + Math.max(-dt * 3, Math.min(dt * up, want - a0)))
   }
 }
 /** How much of this one is seen (0..1), as of the last frame settled. */

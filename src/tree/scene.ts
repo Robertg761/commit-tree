@@ -119,6 +119,9 @@ function cloud(g: CanvasRenderingContext2D, x: number, y: number, s: number, c: 
 const BOW = ['255,96,96', '255,172,76', '255,236,112', '124,220,134', '112,172,255', '172,134,240']
 
 /** Where the sun is on screen, its colour, and how much of it there is to see (0..1): for light over the blur of the crown. */
+/** Where the last drawBack put the sun (its sky may be drawn with the ground further off than the tree's: the
+ *  far hills sink slower as the camera climbs), how big its disc is and how much of it shows. */
+export let sunDrawn: { x: number; y: number; r: number; disc: number; c: RGB } | null = null
 export function sunOf(o: SceneOpts) {
   const { t, W, H } = o, wx = o.wx ?? CLEAR, p = palette(t)
   const over = Math.min(1, wx.snow + wx.rain + wx.fog), hz = o.gy - H * 0.13, f = clamp01(t / 366)
@@ -194,6 +197,7 @@ export function drawBack(g: CanvasRenderingContext2D, o: SceneOpts) {
   // a bloom round it and a soft edge (overhead, behind the blur of the crown, a disc reads as a smudge)
   // (and it rises into view, and goes behind cloud, by degrees: never on or off in one frame)
   const discA = clamp01((low - 0.25) * 2.5) * (1 - night) * clamp01((hz + H * 0.06 - sy) / (H * 0.04)) * clamp01((0.6 - over) / 0.3)
+  sunDrawn = { x: sx, y: sy, r: Math.max(14, H * 0.035), disc: discA, c: sunC }
   if (discA > 0.01) {
     const r = Math.max(14, H * 0.035)
     g.save(); g.globalCompositeOperation = 'lighter'
@@ -210,7 +214,8 @@ export function drawBack(g: CanvasRenderingContext2D, o: SceneOpts) {
     g.restore()
   }
   // the moon comes up as the year ends
-  const moonA = clamp01((t - 335) / 25)
+  // (once the sun's disc has gone: one light in the sky at a time)
+  const moonA = clamp01((t - 343) / 18) * (1 - discA)
   if (moonA > 0) {
     // (in the top left corner on a phone, above the finale's title; high on the right on a wide screen)
     const mx = W < 600 ? W * 0.13 : W * 0.9, my = W < 600 ? Math.max(40, H * 0.065) : H * 0.13, mr = Math.max(14, H * 0.032)
