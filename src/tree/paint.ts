@@ -6,7 +6,7 @@ import { FAM } from './model'
 import * as SP from './sprites'
 import { arrive, arriving } from './clock'
 import { nearFans, perched } from './room'
-import { drawNearBoughs } from './coniferNear'
+import { drawNearBoughs, drawSpruceTip } from './coniferNear'
 
 /** What the close view needs to know of the camera (camera.ts nearSpec). */
 export interface NearSpec {
@@ -342,6 +342,8 @@ export function drawTuft(g: CanvasRenderingContext2D, c: SprayCtx, x: number, y:
   // one colour for the tip: the tree's own autumn once the front has reached it (the tips are the top)
   const tfam = turnFam(c.m, turnOf(c.m, c.st), c.m.bounds.maxY * 0.9, 0.5, hash(seed * 1.7 + 2))
   const fam = tfam >= 0 ? tfam : fresh
+  // (an evergreen's leader ends in a little spruce of its own: coniferNear.ts)
+  if (form === 'needle' && lead === 2) { drawSpruceTip(g, c, x, y, ang, size, fam, 3); return }
   const atlas = SP.singles(fam, form, c.tint, k)
   if (c.alpha < 1) g.globalAlpha = c.alpha
   // [angle off the shoot, length, how far back from the tip]: the smallest and newest leads
@@ -483,6 +485,17 @@ function nearSprite(fam: number, form: SP.Form, tint: SP.Tint) {
   tap(d, b, 1.2, 0); tap(b, d, 1, 1)
   out = document.createElement('canvas'); out.width = out.height = NEAR_C
   out.getContext('2d')!.drawImage(b, 0, 0, NEAR_C, NEAR_C)
+  // (a spruce's sprays fan wider than leaves, out past the sprite's edges: there they fade, never a cut line)
+  if (form === 'needle') {
+    const o = out.getContext('2d')!, f = NEAR_C * 0.16
+    o.globalCompositeOperation = 'destination-out'
+    for (const [x0, y0, x1, y1] of [[0, 0, f, 0], [NEAR_C, 0, NEAR_C - f, 0], [0, 0, 0, f], [0, NEAR_C, 0, NEAR_C - f]]) {
+      const gr = o.createLinearGradient(x0, y0, x1, y1)
+      gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)')
+      o.fillStyle = gr; o.fillRect(0, 0, NEAR_C, NEAR_C)
+    }
+    o.globalCompositeOperation = 'source-over'
+  }
   nears.set(key, out)
   return out
 }

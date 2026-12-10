@@ -9,6 +9,7 @@
 // upper side and the sun's, in deep shade under its hem, the tiers stacked so that each one's hem
 // hangs over the one below.
 import type { Branch, Leaf, Limb, Style, TreeModel, Unit, Week } from './model'
+import { FAM } from './model'
 import { dayOfYear } from '../sim'
 
 type Anchor = { b: number; i: number }
@@ -41,9 +42,27 @@ export interface TierCtx {
 
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x))
 
+/** A repo's own evergreen (coniferLook): how many more or fewer tiers than its year alone would give, and how far its boughs droop. */
+interface Look { tiers: number; droop: number }
+const looks = new WeakMap<Style, Look>()
+/**
+ * Two repos that grow an evergreen still aren't twins: each is its own of the kind, from its name.
+ * A blue spruce, a Norway spruce (blue-green with greener sprays among them) or a yellow-green fir;
+ * broad or slender; its tiers closer together or further apart; its boughs drooping more or less.
+ */
+export function coniferLook(st: Style, vr: () => number) {
+  const cast = Math.floor(vr() * 3)
+  // (the blue spruce's needles are painted under the lime family's number, which nothing else on an
+  // evergreen uses: its new growth isn't lime)
+  st.greens = cast === 0 ? [FAM.lime, FAM.lime, FAM.pine, FAM.lime] : cast === 1 ? [FAM.pine, FAM.deep, FAM.pine, FAM.pine] : [FAM.green, FAM.deep, FAM.green, FAM.green]
+  st.rx *= 0.76 + 0.48 * vr()
+  looks.set(st, { tiers: 0.8 + 0.45 * vr(), droop: 0.7 + 0.6 * vr() })
+}
+
 /** How many tiers: as many as the limbs of another tree would be, and never so few it isn't a conifer. */
-export function tiersFor(nDays: number, nUnits: number) {
-  return nDays ? Math.max(5, Math.min(8, nDays + 2)) : Math.max(5, Math.min(10, Math.round(1.2 * Math.sqrt(nUnits))))
+export function tiersFor(nDays: number, nUnits: number, st?: Style) {
+  const k = (st && looks.get(st)?.tiers) ?? 1
+  return nDays ? Math.max(5, Math.min(8, Math.round((nDays + 2) * k))) : Math.max(5, Math.min(11, Math.round(1.2 * Math.sqrt(nUnits) * k)))
 }
 
 /** How high on the trunk the lowest tier leaves it: high enough that its tips, drooping, clear the
@@ -77,7 +96,7 @@ export function coniferTier(E: TierCtx, grp: Unit[], gi: number) {
   // (its tips fall below where it leaves the trunk, the longer the further)
   // (but a low tier's tips stay clear of the ground)
   // (a broad tier's tips hang no lower than a little past the tier under it: not loose below the tree)
-  const D = Math.min(R * 0.4 + step * 0.25, step * 1.15, Math.max(0.02, z - 0.045))
+  const D = Math.min((R * 0.4 + step * 0.25) * (looks.get(E.st)?.droop ?? 1), step * 1.15, Math.max(0.02, z - 0.045))
   E.tierZ[gi] = z; E.tierR[gi] = R; E.tierD[gi] = D
   const side = gi % 2 ? 1 : -1
   const m = grp.length, lastU = grp[m - 1]
@@ -438,15 +457,18 @@ function sprayOf(variant: number, R: number): Spray {
 
 /** A family's colours in a spray at light k (0 deep shade .. 1 full sun): the spruce's deep blue-green, the fir's a little greener. */
 function tones(fam: number, k: number, deepFam: number) {
-  const h = fam === deepFam ? -12 : 0
+  // (a fir's yellow-green, FAM.green, well away from the spruce's blue-green; a blue spruce's
+  // silvery blue, FAM.lime here, greyer and paler at its tips)
+  const h = fam === deepFam ? -12 : fam === FAM.green ? -44 : fam === FAM.lime ? 16 : 0
+  const sk = fam === FAM.lime ? 0.68 : fam === FAM.green ? 1.12 : 1, lk = fam === FAM.lime ? 3 : fam === FAM.green ? 1.5 : 0
   return {
-    body: hsl(194 + h * 0.5, 40, 8 + 9 * k),
-    far: hsl(194 + h, 36, 10 + 11 * k),
-    near: hsl(174 + h, 38, 13 + 14 * k),
-    hem: hsl(188 + h, 38, 11 + 12 * k),
-    hemTip: hsl(178 + h, 36, 15 + 15 * k),
-    lit: hsl(164 + h, 38, 17 + 19 * k),
-    tip: hsl(148 + h, 42, 24 + 21 * k),
+    body: hsl(194 + h * 0.5, 40 * sk, 8 + 9 * k),
+    far: hsl(194 + h, 36 * sk, 10 + 11 * k + lk * 0.5),
+    near: hsl(174 + h, 38 * sk, 13 + 14 * k + lk),
+    hem: hsl(188 + h, 38 * sk, 11 + 12 * k + lk * 0.5),
+    hemTip: hsl(178 + h, 36 * sk, 15 + 15 * k + lk),
+    lit: hsl(164 + h, 38 * sk, 17 + 19 * k + lk * 1.5),
+    tip: hsl(148 + h, 42 * sk, 24 + 21 * k + lk * 2.5),
     sun: `rgba(255,236,176,${(0.1 + 0.4 * k * k).toFixed(3)})`,
   }
 }
@@ -500,7 +522,7 @@ export function paintBough(g: CanvasRenderingContext2D, cx: number, cy: number, 
  */
 function paintCore(g: CanvasRenderingContext2D, cx: number, cy: number, fam: number, variant: number, R: number, cell: number, deepFam: number) {
   const r = srng(613 + variant * 97)
-  const h = fam === deepFam ? -10 : 0
+  const h = fam === deepFam ? -10 : fam === FAM.green ? -30 : fam === FAM.lime ? 10 : 0
   g.save()
   g.beginPath(); g.rect(cx - cell / 2, cy - cell / 2, cell, cell); g.clip()
   g.translate(cx, cy)

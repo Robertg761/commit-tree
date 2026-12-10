@@ -63,6 +63,55 @@ export function drawNearBoughs(g: CanvasRenderingContext2D, c: SprayCtx, want: (
   const piece = c.leaf * 2.3
   const pad = c.leaf * 3
   const sway = c.still ? 0 : 0.035 * Math.min(1.5, c.gust)
+  /** Stamp spray `v` of family `fam`, row `row`, centred at (cx, cy), `len` long, at angle `ang` (in its own frame, mirrored by `flip`). */
+  const stamp = (fam: number, cx: number, cy: number, len: number, ang: number, flip: number, row: number, v: number) => {
+    const sp = sprites[fam] ?? (sprites[fam] = SP.tinted(atlas(fam, false), `nb|${fam}`, c.tint))
+    const sc = len / CHORD, co = Math.cos(ang) * sc, si = Math.sin(ang) * sc
+    // translate to the piece, mirror to droop outward, turn along it, scale
+    const a = co * flip, bq = si, cq = -si * flip, d = co
+    g.setTransform(tf.a * a + tf.c * bq, tf.b * a + tf.d * bq, tf.a * cq + tf.c * d, tf.b * cq + tf.d * d, tf.a * cx + tf.c * cy + tf.e, tf.b * cx + tf.d * cy + tf.f)
+    g.drawImage(sp, v * HC, row * HC, HC, HC, -HC / 2, -HC / 2, HC, HC)
+    if (sn) { const a0 = g.globalAlpha; g.globalAlpha = a0 * snowA; g.drawImage(sn, v * HC, 0, HC, HC, -HC / 2, -HC / 2, HC, HC); g.globalAlpha = a0 }
+  }
+  // The trunk between the tiers, and the leader above them: short sprays all up it on both sides,
+  // behind it (the boughs of the whorls coming round from the back, the leader's own needles), so
+  // the climb is up a spruce's stem in its needles, not a bare pole; smaller toward the top.
+  probe.d = -0.5; probe.ab = 0
+  const tr = bs[0], NT = tr.xs.length
+  let zLow = Infinity
+  for (const bi of boughsOf(m)) zLow = Math.min(zLow, bs[bi].ys[0])
+  let tip = 0
+  while (tip < NT - 1 && tr.ts[tip + 1] <= to) tip++
+  if (Number.isFinite(zLow) && want(probe)) {
+    const tipY = Y(tr.ys[tip]), stepPx = c.leaf * 0.42
+    let acc = 0, q = 0
+    for (let i = 1; i <= tip; i++) {
+      if (tr.ys[i] < zLow - 0.01) continue
+      const xa = X(tr.xs[i - 1], tr.ys[i - 1]), ya = Y(tr.ys[i - 1]), xb = X(tr.xs[i], tr.ys[i]), yb = Y(tr.ys[i])
+      const seg = Math.hypot(xb - xa, yb - ya)
+      if (Math.max(ya, yb) < by0 - pad || Math.min(ya, yb) > by1 + pad) { acc = 0; continue }
+      for (; acc < seg; acc += stepPx, q++) {
+        const f = acc / Math.max(1e-6, seg), x = xa + (xb - xa) * f, y = ya + (yb - ya) * f
+        const open = tr.ts[i - 1] + (tr.ts[i] - tr.ts[i - 1]) * f + 1
+        if (open > to || open <= from) continue
+        const grow = c.still ? 1 : clamp01((t - open) / c.popDur), g2 = grow * grow * (3 - 2 * grow)
+        if (g2 < 0.05) continue
+        // (shorter toward the leader's tip: it narrows to a point)
+        const up = clamp01((y - tipY) / (c.leaf * 5))
+        for (const sd of [-1, 1]) {
+          const h = hash(q * 3.7 + sd)
+          const len = c.leaf * (0.7 + 1.1 * up) * (0.8 + 0.4 * h) * (0.5 + 0.5 * g2)
+          const ang = 0.12 + 0.35 * h + 0.25 * (1 - up) + sway * Math.sin(c.time * 1.5 + q + sd)
+          const cx = x + sd * len * 0.42 * Math.cos(ang), cy = y + len * 0.42 * Math.sin(ang) - c.leaf * 0.1
+          if (cx + len < bx0 || cx - len > bx1 || cy + len < by0 || cy - len > by1) continue
+          const sun = sd > 0 ? c.sunR * 2 - 1 : 1 - c.sunR * 2
+          const row = Math.min(SP.SHADES - 2, Math.floor(clamp01(0.22 + 0.18 * sun + 0.3 * (1 - up) + 0.2 * h) * (SP.SHADES - 1)))
+          stamp(greens[Math.floor(hash(q * 1.3 + sd * 0.7) * greens.length)], cx, cy, len, ang, sd, row, h < 0.5 ? 0 : 2)
+        }
+      }
+      acc -= seg
+    }
+  }
   for (const bi of boughsOf(m)) {
     const b = bs[bi]
     if (b.ts[0] > to) continue
@@ -76,7 +125,6 @@ export function drawNearBoughs(g: CanvasRenderingContext2D, c: SprayCtx, want: (
     // (which way it droops: out from the trunk, the way the bough goes)
     const flip = b.xs[n - 1] - b.xs[0] >= 0 ? 1 : -1
     const fam = greens[Math.floor(hash(bi * 1.37) * greens.length)]
-    const sp = sprites[fam] ?? (sprites[fam] = SP.tinted(atlas(fam, false), `nb|${fam}`, c.tint))
     for (let j = 0; j < k; j++) {
       // its piece of the bough: from a little way out from the trunk to the tip
       const ua = 0.1 + 0.9 * (j / k), ub = 0.1 + 0.9 * ((j + 1) / k), um = (ua + ub) / 2
@@ -103,14 +151,42 @@ export function drawNearBoughs(g: CanvasRenderingContext2D, c: SprayCtx, want: (
       const lit = clamp01(0.38 + 0.32 * b.z + 0.16 * sun + 0.22 * um + (hash(bi * 3.1 + j) - 0.5) * 0.2)
       const row = Math.min(SP.SHADES - 2, Math.floor(lit * (SP.SHADES - 1)))
       const v = (hash(bi * 5.7 + j * 1.9) < 0.5 ? 0 : 2)
-      const sc = (len / CHORD) * (0.45 + 0.55 * g2)
-      const co = Math.cos(ang) * sc, si = Math.sin(ang) * sc
-      // translate to the piece, mirror to droop outward, turn along it, scale
-      const a = co * flip, bq = si, cq = -si * flip, d = co
-      g.setTransform(tf.a * a + tf.c * bq, tf.b * a + tf.d * bq, tf.a * cq + tf.c * d, tf.b * cq + tf.d * d, tf.a * cx + tf.c * cy + tf.e, tf.b * cx + tf.d * cy + tf.f)
-      g.drawImage(sp, v * HC, row * HC, HC, HC, -HC / 2, -HC / 2, HC, HC)
-      if (sn) { const a0 = g.globalAlpha; g.globalAlpha = a0 * snowA; g.drawImage(sn, v * HC, 0, HC, HC, -HC / 2, -HC / 2, HC, HC); g.globalAlpha = a0 }
+      stamp(fam, cx, cy, len * (0.45 + 0.55 * g2), ang, flip, row, v)
     }
   }
   g.setTransform(tf)
+}
+
+/**
+ * The leader's tip of a spruce (paint.ts drawTuft, lead 2): a tiny spruce of its own, a whorl of
+ * short drooping sprays at each step up the shoot, smaller toward the top, and the leader's own
+ * bud of needles at the tip. Not a fan of long leaves: the opening sapling is a spruce from its first frame.
+ */
+export function drawSpruceTip(g: CanvasRenderingContext2D, c: SprayCtx, x: number, y: number, ang: number, size: number, fam: number, row: number) {
+  const tf = g.getTransform(), dev = Math.hypot(tf.a, tf.b) || 1
+  const k = Math.max(1, Math.min(2, Math.ceil(((c.leaf * 1.1 * dev) / SP.LEAF_L) * 2) / 2))
+  const cw = Math.ceil(SP.LEAF_CW * k), ch = Math.ceil(SP.LEAF_CH * k)
+  const atlas = SP.singles(fam, 'needle', c.tint, k)
+  const flut = c.still ? 0 : 0.04 + 0.06 * Math.min(1.5, c.gust)
+  const co0 = Math.cos(ang), si0 = Math.sin(ang), L = c.leaf * size
+  const stamp = (px: number, py: number, a: number, len: number, r: number, v: number) => {
+    const co = Math.cos(a), si = Math.sin(a), fl = si * c.lx - co * c.ly < 0 ? -1 : 1, sc = len / SP.LEAF_L
+    g.setTransform(tf.a * co + tf.c * si, tf.b * co + tf.d * si, (-tf.a * si + tf.c * co) * fl, (-tf.b * si + tf.d * co) * fl, tf.a * px + tf.c * py + tf.e, tf.b * px + tf.d * py + tf.f)
+    g.drawImage(atlas, (v % SP.LEAF_VARIANTS) * cw, r * ch, cw, ch, -SP.LEAF_STEM * sc, (-SP.LEAF_CH / 2) * sc, SP.LEAF_CW * sc, SP.LEAF_CH * sc)
+  }
+  if (c.alpha < 1) g.globalAlpha = c.alpha
+  // [how far back down the shoot, how long its sprays]: the whorls, bottom up
+  const W = [[1.05, 0.6], [0.74, 0.5], [0.47, 0.39], [0.24, 0.28]]
+  W.forEach(([back, len], i) => {
+    const px = x - co0 * L * back, py = y - si0 * L * back
+    for (const sd of [-1, 1]) {
+      // (out from the shoot and drooping: a spruce's whorl, not leaves held up)
+      const a = ang + sd * (Math.PI / 2 + 0.42 - 0.08 * i) + flut * Math.sin(c.time * 1.9 + i * 1.7 + sd)
+      stamp(px, py, a, L * len, Math.max(0, row - (i === 0 ? 1 : 0)), i * 2 + (sd > 0 ? 1 : 0))
+    }
+  })
+  // the leader's own bud of needles
+  stamp(x - co0 * L * 0.12, y - si0 * L * 0.12, ang + flut * 0.5 * Math.sin(c.time * 2.3), L * 0.3, Math.min(SP.SHADES - 1, row + 1), 3)
+  g.setTransform(tf)
+  g.globalAlpha = 1
 }

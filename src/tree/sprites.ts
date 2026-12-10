@@ -564,7 +564,9 @@ function paintSingle(g: CanvasRenderingContext2D, ox: number, oy: number, fam: n
   g.save(); g.translate(x0, y0); g.lineCap = 'round'; g.lineJoin = 'round'
   if (form === 'needle') {
     // a tuft of needles on a short stalk (a spruce's blue-green, as the boughs are when pulled back)
-    const n = 11, nh = hue + (H < 140 ? 30 : 14)
+    // (a blue spruce's needles are under the lime family's number: nothing else on an evergreen is lime: conifer.ts coniferLook)
+    const blue = fam === FAM.lime
+    const n = 11, nh = blue ? 190 : hue + (H < 140 ? 30 : 14), nsat = blue ? sat * 0.5 : sat
     for (let i = 0; i < n; i++) {
       const a = (i / (n - 1) - 0.5) * 1.15 + (r() - 0.5) * 0.12, len = LEAF_L * (0.62 + 0.36 * r()) * (1 - 0.25 * Math.abs(i / (n - 1) - 0.5))
       const bx = LEAF_L * 0.06 * i / n, ex = bx + Math.cos(a) * len, ey = Math.sin(a) * len * 0.5
@@ -574,8 +576,8 @@ function paintSingle(g: CanvasRenderingContext2D, ox: number, oy: number, fam: n
         if (a < 0.15) { g.strokeStyle = 'rgba(246,249,255,.95)'; g.lineWidth = 2.8; g.beginPath(); g.moveTo(bx + (ex - bx) * 0.25, ey * 0.25 - 1.4); g.lineTo(ex, ey - 1.4); g.stroke() }
         continue
       }
-      g.strokeStyle = hsl(nh + 6, sat, l * 0.6); g.lineWidth = 3.4; g.beginPath(); g.moveTo(bx, 0); g.lineTo(ex, ey + 0.8); g.stroke()
-      g.strokeStyle = hsl(nh + (r() - 0.5) * 10, sat, l * (0.9 + 0.3 * (a < 0 ? 1 : 0.4))); g.lineWidth = 2.2; g.beginPath(); g.moveTo(bx, 0); g.lineTo(ex, ey); g.stroke()
+      g.strokeStyle = hsl(nh + 6, nsat, l * 0.6); g.lineWidth = 3.4; g.beginPath(); g.moveTo(bx, 0); g.lineTo(ex, ey + 0.8); g.stroke()
+      g.strokeStyle = hsl(nh + (r() - 0.5) * 10, nsat, l * (0.9 + 0.3 * (a < 0 ? 1 : 0.4))); g.lineWidth = 2.2; g.beginPath(); g.moveTo(bx, 0); g.lineTo(ex, ey); g.stroke()
       if (a < 0.1) { g.strokeStyle = hsl(60, 70, 84, 0.12 + 0.3 * k); g.lineWidth = 0.9; g.beginPath(); g.moveTo(bx + (ex - bx) * 0.2, ey * 0.2 - 0.9); g.lineTo(ex, ey - 0.9); g.stroke() }
     }
     g.restore(); return

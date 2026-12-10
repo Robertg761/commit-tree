@@ -14,7 +14,7 @@ import { addDays, dayOfYear, runsAndGaps } from '../sim'
 import { placeCritters, type Critter } from './critters'
 import { SEASONS, seasonOf } from './weather'
 import { drape } from './willowShape'
-import { coniferBase, coniferFill, coniferLight, coniferOrder, coniferSpire, coniferTier, tiersFor, type TierCtx } from './conifer'
+import { coniferBase, coniferFill, coniferLight, coniferLook, coniferOrder, coniferSpire, coniferTier, tiersFor, type TierCtx } from './conifer'
 
 export type Species = 'cherry' | 'oak' | 'willow' | 'evergreen' | 'sapling'
 
@@ -284,6 +284,8 @@ export function buildTree(data: YearData): TreeModel {
       st.rx *= look.rx ?? 1; st.ry *= look.ry ?? 1; st.cy += look.cy ?? 0; st.zA += look.zA ?? 0
     }
   }
+  // (two evergreens aren't twins either: a blue spruce or a yellow-green fir, broad or slender, its tiers close or open: conifer.ts)
+  if (st.kind === 'evergreen') coniferLook(st, rng((data.repo?.fullName ?? data.owner) + '#look'))
   const fill = clamp01(Math.log(Math.max(2, nLeaves)) / Math.log(900))
   st.rx *= 0.62 + 0.38 * fill
   st.ry *= 0.85 + 0.15 * fill
@@ -297,7 +299,7 @@ export function buildTree(data: YearData): TreeModel {
   // (a young repo's limbs are its days: each day's work one limb, the busiest days two, so the crown
   // leans the way the work went: one big day is one big limb, an even few days an even crown)
   const nDays = dayOf.length ? dayOf[dayOf.length - 1] + 1 : 0
-  const L = st.kind === 'evergreen' ? tiersFor(nDays, units.length) : nDays ? Math.max(3, Math.min(6, nDays)) : units.length <= 2 ? 1 : Math.max(2, Math.min(6, Math.round(1.05 * Math.sqrt(units.length))))
+  const L = st.kind === 'evergreen' ? tiersFor(nDays, units.length, st) : nDays ? Math.max(3, Math.min(6, nDays)) : units.length <= 2 ? 1 : Math.max(2, Math.min(6, Math.round(1.05 * Math.sqrt(units.length))))
   const groups: Unit[][] = Array.from({ length: L }, () => [])
   if (nDays && nDays <= L) {
     const dayC = Array.from({ length: nDays }, (_, j) => units.reduce((a, u, i) => a + (dayOf[i] === j ? u.commits : 0), 0))
