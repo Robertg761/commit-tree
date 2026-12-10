@@ -439,7 +439,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       // (the highest limb is nearly the equal of the leading shoot beside it: the trunk forks there)
       r = Math.min(r, b.parent === 0 ? TR[b.at] * (0.42 + 0.36 * smooth((trunk.ys[b.at] - zFork + 0.12) / 0.12)) : base[b.parent] * bs[b.parent].taper[b.at] * 0.45)
       // (up close a spruce's boughs are slender inside their needles: coniferNear.ts)
-      if (m.style.kind === 'evergreen' && b.kind <= 2) r *= 1 - 0.75 * nearA
+      if (m.style.kind === 'evergreen' && b.kind <= 2) r *= 1 - 0.75 * Math.min(1, nearA * 1.8)
     }
     base[bi] = r
     // (pulled back, a willow's shoots and twigs are inside its curtains: behind all of them)

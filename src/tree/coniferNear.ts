@@ -88,6 +88,11 @@ export function drawNearBoughs(g: CanvasRenderingContext2D, c: SprayCtx, want: (
   for (const bi of boughsOf(m)) zLow = Math.min(zLow, bs[bi].ys[0])
   let tip = 0
   while (tip < NT - 1 && tr.ts[tip + 1] <= to) tip++
+  // (a sapling, all of it still below where the lowest bough will be, is a little spruce in its
+  // needles too, from a third of the way up, not a bare pole with a tuft on top; and keeps them)
+  let sap = 0
+  while (sap < NT - 1 && tr.ts[sap + 1] <= m.start + 1) sap++
+  zLow = Math.min(zLow, tr.ys[0] + (tr.ys[sap] - tr.ys[0]) * 0.32)
   if (Number.isFinite(zLow) && want(probe)) {
     const tipY = Y(tr.ys[tip]), stepPx = c.leaf * 0.56
     let acc = 0, q = 0
@@ -98,7 +103,8 @@ export function drawNearBoughs(g: CanvasRenderingContext2D, c: SprayCtx, want: (
       if (Math.max(ya, yb) < by0 - pad || Math.min(ya, yb) > by1 + pad) { acc = 0; continue }
       for (; acc < seg; acc += stepPx, q++) {
         const f = acc / Math.max(1e-6, seg), x = xa + (xb - xa) * f, y = ya + (yb - ya) * f
-        const open = tr.ts[i - 1] + (tr.ts[i] - tr.ts[i - 1]) * f + 1
+        // (the sapling's stem, there before the year begins, has its needles from the first frame)
+        const ts = tr.ts[i - 1] + (tr.ts[i] - tr.ts[i - 1]) * f, open = ts <= m.start + 1 ? m.start - 30 : ts + 1
         if (open > to || open <= from) continue
         const grow = c.still ? 1 : clamp01((t - open) / c.popDur), g2 = grow * grow * (3 - 2 * grow)
         if (g2 < 0.05) continue
