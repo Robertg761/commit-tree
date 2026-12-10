@@ -2,22 +2,41 @@ import { create } from 'zustand'
 import type { YearData } from './data'
 import { loadYear } from './data'
 import { loadRepoYear } from './repo/load'
-import { RepoError } from './repo/github'
+import { RepoError, parseRepo } from './repo/github'
 import { tooQuiet } from './repo/story'
 
 export type Phase = 'home' | 'loading' | 'intro' | 'play' | 'reveal'
 export interface LoadError { message: string; kind: string; resetAt?: number; repo?: string }
 
-/** Keep the address bar shareable: ?repo=owner/name plays that repo, ?play=robert plays Robert's year. */
-function setUrl(q: string, push = false) {
+/** The app's pages as the browser's history holds them: the home page, a story (?repo=owner/name or
+ *  ?play=robert), and the share card on top of its story. `h` counts the steps back to a home page
+ *  (-1: none below, the visit began on a shared link), so "home" can go back rather than pile up pages. */
+export interface NavState { story?: 1; card?: 1; h: number }
+export function navState(): NavState {
+  const s = history.state, q = new URLSearchParams(location.search)
+  if (s && typeof s.h === 'number') return s
+  // (no state yet: the page the visit began on. A story or card there has no home page below it)
+  return { ...(s?.story ? { story: 1 } : {}), ...(s?.card ? { card: 1 } : {}), h: q.has('repo') || q.has('play') ? -1 : 0 }
+}
+function urlFor(q: string) {
   const u = new URL(location.href)
   // keep the testing switches (?fps shows a frame-rate meter, ?q=0..4 pins the quality, ?at=N opens at a highlight)
   const keep = ['fps', 'q', 'at'].filter((k) => u.searchParams.has(k)).map((k) => `${k}=${u.searchParams.get(k)}`.replace(/=$/, ''))
   u.search = [q.replace(/^\?/, ''), ...keep].filter(Boolean).join('&')
-  // (a story started from the home page is a page of its own: Back comes home)
-  if (push) history.pushState({ story: 1 }, '', u)
-  else history.replaceState(history.state, '', u)
+  return u
 }
+/** Keep the address bar shareable. push: a new page in the history (Back returns to the one before). */
+function setUrl(q: string, push = false, state?: NavState) {
+  const u = urlFor(q)
+  if (push) history.pushState(state ?? { story: 1, h: Math.max(0, navState().h) + 1 }, '', u)
+  else history.replaceState(state ?? history.state, '', u)
+}
+/** The year last played, kept after going home so Forward (or Back to it) opens it again at once. */
+let kept: { data: YearData; run: RunResult | null } | null = null
+const sameYear = (d: YearData | null | undefined, repo: string | null) => !!d && (repo ? d.repo?.fullName.toLowerCase() === repo.toLowerCase() : !d.repo)
+/** "Grow it again" from the card: step the history back to the story's page, then start it over there. */
+let restartOnPop = false
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 /** How one playthrough went: only the player's choices. None of it is a stat about the real year. */
 /** The finished tree's name, from the data. */
 export interface RunResult { persona: string; line: string }
@@ -43,6 +62,12 @@ interface State {
   /** The repo being planted right now ('' for Robert's year). */
   target: string
   goHome: () => void
+  /** The house button and "Plant another": back through the history to the home page when there is one. */
+  toHome: () => void
+  /** The browser moved through the history (Back or Forward): show the page its address and state name. */
+  route: () => void
+  /** The start screen is fading out: the year is loaded and the story comes next. */
+  leaving: boolean
   loadRepo: (name: string, replace?: boolean) => Promise<void>
   loadRobert: (replace?: boolean) => Promise<void>
   /** Walk away from a load that is taking too long: back to the start screen, its answer ignored. */
@@ -69,48 +94,110 @@ interface State {
 let inFlight: AbortController | null = null
 function begin() { inFlight?.abort(); inFlight = new AbortController(); return inFlight.signal }
 
+/** A load from the home page pushed its page as it began: if it fails or is cancelled, take that page back off. */
+function unpush() {
+  if (history.state?.story && navState().h === 1 && !useGame.getState().data) history.back()
+  else if (new URLSearchParams(location.search).has('repo') || new URLSearchParams(location.search).has('play')) setUrl('', false, { h: 0 })
+}
+/** The start screen's words fade out (a quarter second) before the story takes the screen. */
+async function leave(signal: AbortSignal) {
+  if (useGame.getState().phase !== 'loading') return
+  useGame.setState({ leaving: true })
+  await wait(260)
+  if (signal.aborted) useGame.setState({ leaving: false })
+}
+
 export const useGame = create<State>((set) => ({
-  data: null, error: null, phase: 'home', lightsOn: false, run: null, attempt: 0, step: '', target: '', resume: false, veilT: 24,
-  goHome: () => { inFlight?.abort(); inFlight = null; resetLive(); setUrl(''); set({ phase: 'home', data: null, error: null, run: null, lightsOn: false }) },
+  data: null, error: null, phase: 'home', lightsOn: false, run: null, attempt: 0, step: '', target: '', leaving: false, resume: false, veilT: 24,
+  goHome: () => set((s) => {
+    inFlight?.abort(); inFlight = null; resetLive()
+    if (s.data) kept = { data: s.data, run: s.run }
+    if (new URLSearchParams(location.search).has('repo') || new URLSearchParams(location.search).has('play')) setUrl('', false, { h: 0 })
+    return { phase: 'home', data: null, error: null, run: null, lightsOn: false, leaving: false }
+  }),
+  toHome: () => {
+    const n = navState()
+    if (n.h > 0) { history.go(-n.h); return }   // (the popstate that follows brings the home page)
+    // (a visit that began on a shared link has no home page behind it: add one, so Back returns to the story)
+    history.pushState({ h: 0 }, '', urlFor(''))
+    useGame.getState().goHome()
+  },
+  route: () => {
+    const g = useGame.getState(), u = new URLSearchParams(location.search), n = navState()
+    const repo = (u.get('repo') && parseRepo(u.get('repo')!)) || null, robert = u.get('play') === 'robert'
+    if (!repo && !robert) { if (g.phase !== 'home') g.goHome(); return }
+    const here = sameYear(g.data, repo)
+    if (here && g.phase === 'reveal' && !n.card) {
+      if (restartOnPop) { restartOnPop = false; g.startRun() } else g.backToTree()
+      return
+    }
+    if (here && g.phase === 'play') {
+      const run = g.run ?? (kept && sameYear(kept.data, repo) ? kept.run : null)
+      if (n.card && run) set({ phase: 'reveal', run })
+      return
+    }
+    if (g.phase === 'loading' && g.target.toLowerCase() === (repo ?? '').toLowerCase()) return
+    // (Forward, or Back to a page left earlier: the year is still here, so it opens at once, with no new load)
+    if ((g.phase === 'home' || g.phase === 'loading') && kept && sameYear(kept.data, repo)) {
+      inFlight?.abort(); inFlight = null; resetLive()
+      const card = !!n.card && !!kept.run
+      set((s) => ({ data: kept!.data, run: card ? kept!.run : null, phase: card ? 'reveal' : 'play', resume: false, error: null, lightsOn: true, attempt: s.attempt + 1, veilT: 24 }))
+      return
+    }
+    if (repo) void g.loadRepo(repo, true); else void g.loadRobert(true)
+  },
   loadRepo: async (name, replace = false) => {
     resetLive()
+    // (a second pick while the first is still planting takes its page over, rather than stacking another)
+    const push = !replace && !(useGame.getState().phase === 'loading' && history.state?.story)
     const signal = begin()
-    set({ phase: 'loading', error: null, data: null, run: null, step: 'Finding the repo', veilT: 24, target: name })
+    set({ phase: 'loading', error: null, data: null, run: null, step: 'Finding the repo', veilT: 24, target: name, leaving: false })
+    setUrl(`?repo=${name}`, push)
     try {
       const data = await loadRepoYear(name, (step) => { if (!signal.aborted) set({ step }) }, signal)
       if (signal.aborted) return
       if (tooQuiet(data)) throw new RepoError(data.totals.commits
         ? `${data.repo!.fullName} has only ${data.totals.commits} commit${data.totals.commits === 1 ? '' : 's'} on ${data.repo!.branch} this year, too few to grow a tree.`
         : `${data.repo!.fullName} has no commits on ${data.repo!.branch} this year, so there's nothing to grow yet.`, 'empty')
-      setUrl(`?repo=${data.repo!.fullName}`, !replace)
-      set((s) => ({ data, phase: 'play', lightsOn: true, attempt: s.attempt + 1 }))
+      setUrl(`?repo=${data.repo!.fullName}`)
+      await leave(signal)
+      if (signal.aborted) return
+      set((s) => ({ data, phase: 'play', lightsOn: true, attempt: s.attempt + 1, leaving: false }))
     } catch (e) {
       if (signal.aborted) return
       const err = e instanceof RepoError ? { message: e.message, kind: e.kind, resetAt: e.resetAt } : { message: String((e as Error)?.message ?? e), kind: 'network' }
-      // (a shared link that failed: the address goes back to the home page, the repo stays in the box to fix)
-      if (replace) setUrl('')
-      set({ phase: 'home', error: { ...err, repo: name } })
+      // (it failed: the address goes back to the home page, the repo stays in the box to fix)
+      unpush()
+      set({ phase: 'home', leaving: false, error: { ...err, repo: name } })
     }
   },
   loadRobert: async (replace = false) => {
     resetLive()
+    const push = !replace && !(useGame.getState().phase === 'loading' && history.state?.story)
     const signal = begin()
-    set({ phase: 'loading', error: null, data: null, run: null, step: 'Gathering a whole year', veilT: 24, target: '' })
+    set({ phase: 'loading', error: null, data: null, run: null, step: 'Gathering a whole year', veilT: 24, target: '', leaving: false })
+    setUrl('?play=robert', push)
     try {
       const data = await loadYear()
       if (signal.aborted) return
-      setUrl('?play=robert', !replace); set((s) => ({ data, phase: 'play', lightsOn: true, attempt: s.attempt + 1 }))
+      await leave(signal)
+      if (signal.aborted) return
+      set((s) => ({ data, phase: 'play', lightsOn: true, attempt: s.attempt + 1, leaving: false }))
     } catch {
-      if (!signal.aborted) set({ phase: 'home', error: { message: 'Couldn\'t load Robert\'s year. Check your connection and try again.', kind: 'network', repo: '' } })
+      if (!signal.aborted) { unpush(); set({ phase: 'home', leaving: false, error: { message: 'Couldn\'t load Robert\'s year. Check your connection and try again.', kind: 'network', repo: '' } }) }
     }
   },
-  cancelLoad: () => { inFlight?.abort(); inFlight = null; set({ phase: 'home', error: null, step: '' }) },
+  cancelLoad: () => { inFlight?.abort(); inFlight = null; unpush(); set({ phase: 'home', error: null, step: '', leaving: false }) },
   setData: (data) => set({ data, phase: 'intro' }),
   setError: (error) => set({ error }),
   setPhase: (phase) => set({ phase }),
   turnOnLights: () => set({ lightsOn: true }),
-  startRun: () => { resetLive(); set((s) => ({ phase: 'play', run: null, attempt: s.attempt + 1, lightsOn: true, veilT: s.phase === 'reveal' ? 358 : 24 })) },
+  startRun: () => {
+    // (from the card: back to the story's own page first, so the history holds one story, not a card under it)
+    if (useGame.getState().phase === 'reveal' && history.state?.card) { restartOnPop = true; history.back(); return }
+    resetLive(); set((s) => ({ phase: 'play', run: null, attempt: s.attempt + 1, lightsOn: true, veilT: s.phase === 'reveal' ? 358 : 24 }))
+  },
   // (the card is a page of its own too: Back returns to the tree)
-  finishRun: (run) => { history.pushState({ card: 1 }, '', location.href); set({ run, phase: 'reveal' }) },
+  finishRun: (run) => { const h = navState().h; history.pushState({ card: 1, h: h >= 0 ? h + 1 : -1 }, '', location.href); set({ run, phase: 'reveal' }) },
   backToTree: () => set((s) => ({ phase: 'play', resume: true, attempt: s.attempt + 1, veilT: 358 })),
 }))

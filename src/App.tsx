@@ -12,20 +12,14 @@ export default function App() {
   useEffect(() => {
     const q = new URLSearchParams(location.search)
     const repo = q.get('repo') && parseRepo(q.get('repo')!)
+    // (a shared link opens its story; that page has no home page under it in this tab's history)
+    if (repo || q.get('play') === 'robert') history.replaceState({ story: 1, h: -1 }, '', location.href)
     if (repo) useGame.getState().loadRepo(repo, true)
     else if (q.get('play') === 'robert') useGame.getState().loadRobert(true)
-    // the browser's Back: from the card to the tree, from the tree to the home page
-    // (and Forward from the home page back into the story it came from)
-    const onPop = () => {
-      const g = useGame.getState()
-      if (g.phase === 'reveal') g.backToTree()
-      else if (g.phase === 'play' || g.phase === 'loading') g.goHome()
-      else if (g.phase === 'home') {
-        const u = new URLSearchParams(location.search), name = u.get('repo') && parseRepo(u.get('repo')!)
-        if (name) void g.loadRepo(name, true)
-        else if (u.get('play') === 'robert') void g.loadRobert(true)
-      }
-    }
+    else if (q.has('repo') || q.has('play')) { const u = new URL(location.href); u.searchParams.delete('repo'); u.searchParams.delete('play'); history.replaceState({ h: 0 }, '', u) }
+    // the browser's Back and Forward: the page comes from the address and the history's state
+    // (card, story or home), never from guessing at what was on screen
+    const onPop = () => useGame.getState().route()
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])

@@ -97,7 +97,7 @@ export async function fetchRepo(fullName: string, opts: Opts = {}): Promise<RawR
       const r = await call(path)
       if (r.status !== 202) return (r.body ?? []) as T
       // (the first visit to a repo makes GitHub count it from scratch: say so, so the wait makes sense)
-      if (!counting) { counting = true; step('GitHub is counting this repo\'s commits for the first time. That usually takes 10 to 30 seconds') }
+      if (!counting) { counting = true; step('GitHub is counting this repo\'s commits for the first time (usually 10 to 30 seconds)') }
       if (i < tries - 1) await sleep(Math.min(6000, 1500 * 1.6 ** i), signal)
     }
     if (optional) return [] as T
