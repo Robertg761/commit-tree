@@ -92,7 +92,8 @@ export function nearOf(m: TreeModel, spec: NearSpec): Near {
     // (a limb is short while it is young, and what grows on it is closer together on screen than
     // these places on the finished tree are: so twigs on a young limb are chosen further apart)
     const young = l.limb >= 0 ? 1 / Math.sqrt(Math.max(0.3, m.lam(l.limb, l.t))) : 1
-    const D = ((R * GAP) / px) * young, D2 = (R * 0.55) / px
+    // (a willow's twigs are whips that hang straight down: they hang closer side by side, a curtain from every limb)
+    const D = ((R * (m.style.kind === 'willow' ? GAP * 0.8 : GAP)) / px) * young, D2 = (R * 0.55) / px
     let ok = l.d > -0.75
     if (ok) for (let j = sx.length - 1; j >= 0; j--) if ((sx[j] - l.bx) ** 2 + (sy[j] - l.by) ** 2 < D * D) { ok = false; break }
     if (ok) { l.nk = 1; sx.push(l.bx); sy.push(l.by); sharp.push(i); continue }
@@ -222,7 +223,7 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
     const grow = pop < 1 ? pop * pop * (3 - 2 * pop) : 1
     if (grow < 0.05) continue
     const cx = X(l.x, l.y), cy = Y(l.y)
-    if (cx < bx0 - R * 2.2 || cx > bx1 + R * 2.2 || cy < by0 - R * (droop > 0.6 ? 2.2 + WHIP * 1.25 : 2.2) || cy > by1 + R * 2.2) continue
+    if (cx < bx0 - R * 2.2 || cx > bx1 + R * 2.2 || cy < by0 - R * (droop > 0.6 ? 2.2 + WHIP * 1.6 : 2.2) || cy > by1 + R * 2.2) continue
     // where it leaves the wood
     const b = m.branches[l.ab], lb = b.limb >= 0 ? m.limbs[b.limb] : null, q = lb ? c.lam[b.limb] : 1
     const wx = lb ? lb.ax + (b.xs[l.ai] - lb.ax) * q : b.xs[l.ai], wy = lb ? lb.ay + (b.ys[l.ai] - lb.ay) * q : b.ys[l.ai]
@@ -259,7 +260,7 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
     const bow = (hash(h0 + 1) - 0.5) * 0.36 * len, sag = (0.06 + 0.1 * droop) * len
     let mx = (ax + tx) / 2 - uy * bow, my = (ay + ty) / 2 + ux * bow + sag
     // (a willow's twig is a whip: out from its wood a little way, then hanging straight down, in leaf all along)
-    if (droop > 0.6) { const out = len * 0.5; mx = ax + ux * out; my = ay + uy * out; tx = mx + ux * out * 0.3; ty = Math.max(my, ay) + R * WHIP * (0.75 + 0.5 * hash(h0 + 3)) * grow * (1 - 0.5 * shed * most) }
+    if (droop > 0.6) { const out = len * 0.5; mx = ax + ux * out; my = ay + uy * out; tx = mx + ux * out * 0.3; ty = Math.max(my, ay) + R * WHIP * (0.95 + 0.6 * hash(h0 + 3)) * grow * (1 - 0.5 * shed * most) }
     const at = (u: number) => { const v = 1 - u; return [v * v * ax + 2 * v * u * mx + u * u * tx, v * v * ay + 2 * v * u * my + u * u * ty, Math.atan2(2 * v * (my - ay) + 2 * u * (ty - my), 2 * v * (mx - ax) + 2 * u * (tx - mx))] as const }
     // colour: fresh growth is lime, it darkens as it matures, and turns in autumn
     // (a leaf at a time, each on its own day: a whole twig changing colour at once is a flicker)

@@ -76,6 +76,8 @@ export interface Style {
   greens: number[]; autumn: number[]
   /** The three colours a twig turns through in autumn (paint.ts turnFam), if not its kind's. */
   turns?: number[]
+  /** A willow's own draw of its kind's looks (willow.ts: its gold, how long its curtains, how they part), 0..1. */
+  seed?: number
   /** Its bark's colours in daylight (draw.ts), and what is drawn on it (bark.ts): a birch's dark marks across the grain. */
   bark?: { body: number[]; light: number[]; shadow: number[]; marks?: 'birch' | 'cherry' }
   /** The leaf of its far clumps (sprites.ts LeafShape), if not the plain broad one. */
@@ -282,6 +284,8 @@ export function buildTree(data: YearData): TreeModel {
       const pick = Math.floor(vr() * (1 + (look.alt?.length ?? 0)))
       if (look.turns) st.turns = pick ? look.alt![pick - 1] : look.turns
       if (st.kind !== 'evergreen') { st.rx *= 0.93 + 0.14 * vr(); st.ry *= 0.94 + 0.12 * vr() }
+      // (willows differ more: wider or narrower again, and their own curtains: willow.ts)
+      if (st.kind === 'willow') { st.rx *= 0.92 + 0.16 * vr(); st.seed = vr() }
       if (look.bark) st.bark = look.bark
       if (look.leaf) st.leaf = look.leaf
       st.rx *= look.rx ?? 1; st.ry *= look.ry ?? 1; st.trunkR *= look.trunk ?? 1; st.cy += look.cy ?? 0; st.zA += look.zA ?? 0
@@ -920,7 +924,8 @@ export function buildTree(data: YearData): TreeModel {
       if (l.d < (st.kind === 'evergreen' ? 0 : -0.3)) continue
       // (the trunk's veil opens only right round the creature: a wider hole there is a bare pole)
       const k = l.limb === -1 ? 0.55 : 1
-      for (const [hx, hy, hr] of holes) if ((l.bx - hx) ** 2 + (l.by - hy) ** 2 < hr * hr * k * k) { l.t = Infinity; break }
+      // (a willow's strands hang from above it: those stay, or the dome has a slot cut down to it; willow.ts parts them)
+      for (const [hx, hy, hr] of holes) if ((l.bx - hx) ** 2 + (l.by - hy) ** 2 < hr * hr * k * k && !(st.kind === 'willow' && l.by > hy - hr * 0.2)) { l.t = Infinity; break }
     }
   }
   return model
