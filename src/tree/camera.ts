@@ -142,6 +142,31 @@ function pathOf(m: TreeModel, W: number, H: number, wide: boolean): Path {
     const off = Math.max(-0.3 * Wv, Math.min(0.3 * Wv, lean * (k.fx[d] - k.tx[d]) * G * z))
     x0[d] = Wv / 2 - k.tx[d] * G * z - off
   }
+  // That climb is a staircase: it waits at each limb while the limb fills out (for months, on a long
+  // first stretch), then hurries up the trunk to the next. Even it out: from the start of each limb's
+  // stretch to the next it climbs at one steady pace (the trunk is climbing too), as long as the newest
+  // leaves stay well in the picture; so the picture is never the same for weeks, and never lurches.
+  {
+    const mid = new Float32Array(n), ok = (d: number) => k.G[d] * s[d]
+    for (let d = 0; d < n; d++) mid[d] = (gy[d] - H * 0.5) / ok(d)
+    const keys = [0, ...m.limbs.map((L) => Math.round(L.tb - m.start)).filter((d) => d > 4 && d < n - 5).sort((a, b) => a - b), n - 1]
+    const even = new Float32Array(n)
+    for (let j = 0; j + 1 < keys.length; j++) {
+      const a = keys[j], b = keys[j + 1]
+      for (let d = a; d <= b; d++) even[d] = b > a ? mid[a] + (mid[b] - mid[a]) * (d - a) / (b - a) : mid[a]
+    }
+    // (rounded at the joins, so the pace changes gently from one stretch to the next)
+    const R = 8, sm = new Float32Array(n)
+    for (let d = 0; d < n; d++) { let t = 0, c = 0; for (let j = Math.max(0, d - R); j <= Math.min(n - 1, d + R); j++) { t += even[j]; c++ } sm[d] = t / c }
+    for (let d = 0; d < n; d++) {
+      const z = ok(d), front = k.fy[d] * z
+      let g = sm[d] * z + H * 0.5
+      // the newest leaves no higher than a third of the way down, no lower than three quarters
+      g = Math.max(H * 0.33 + front, Math.min(H * 0.74 + front, g))
+      g = Math.max(g, H * ground)
+      gy[d] = d && g < gy[d - 1] ? gy[d - 1] : g
+    }
+  }
   p = { W, H, wide, s1, s, x0, gy }
   paths.set(m, p)
   return p

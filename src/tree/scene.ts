@@ -86,6 +86,14 @@ function cloud(g: CanvasRenderingContext2D, x: number, y: number, s: number, c: 
 
 const BOW = ['255,96,96', '255,172,76', '255,236,112', '124,220,134', '112,172,255', '172,134,240']
 
+/** Where the sun is on screen, its colour, and how much of it there is to see (0..1): for light over the blur of the crown. */
+export function sunOf(o: SceneOpts) {
+  const { t, W, H } = o, wx = o.wx ?? CLEAR, p = palette(t)
+  const over = Math.min(1, wx.snow + wx.rain + wx.fog), hz = o.gy - H * 0.13, f = clamp01(t / 366)
+  const low = 1 - p.noon, night = clamp01((t - 335) / 25)
+  return { x: W * (0.06 + 0.88 * f), y: hz + H * 0.06 - Math.pow(Math.sin(Math.PI * f), 1.4) * H * 0.66, c: mixc([255, 250, 228], [255, 170, 110], low), a: (1 - over * 0.85) * (1 + wx.dry * 0.45) * (1 - night) }
+}
+
 /** Sky, sun and moon, stars, clouds and the far hills. Painted before the tree. */
 export function drawBack(g: CanvasRenderingContext2D, o: SceneOpts) {
   const { W, H, t, time } = o
@@ -135,20 +143,33 @@ export function drawBack(g: CanvasRenderingContext2D, o: SceneOpts) {
   const rayA = (1 - over) * (0.06 + 0.06 * low) * (1 + wx.dry * 0.8) * (1 - night)
   if (rayA > 0.01) {
     g.save(); g.globalCompositeOperation = 'lighter'
+    const L = H * 1.3, ray = g.createRadialGradient(sx, sy, 0, sx, sy, L)
+    ray.addColorStop(0, rgb(sunC, rayA)); ray.addColorStop(0.35, rgb(sunC, rayA * 0.45)); ray.addColorStop(1, rgb(sunC, 0))
+    g.fillStyle = ray
     for (let i = 0; i < 9; i++) {
       const a = (i / 9) * Math.PI * 2 + (o.still ? 0 : time * 0.03) + hash(i + 70)
-      const w = 0.05 + hash(i + 71) * 0.08, L = H * 1.3
-      const ray = g.createRadialGradient(sx, sy, 0, sx, sy, L)
-      ray.addColorStop(0, rgb(sunC, rayA * (0.6 + hash(i + 72) * 0.6))); ray.addColorStop(1, rgb(sunC, 0))
-      g.fillStyle = ray; g.beginPath(); g.moveTo(sx, sy); g.arc(sx, sy, L, a - w, a + w); g.closePath(); g.fill()
+      const w = 0.05 + hash(i + 71) * 0.08, s0 = 0.6 + hash(i + 72) * 0.6
+      // (each ray three wedges, one inside the next, so its edges are soft light, not a cut-out)
+      for (const [f, k] of [[1, 0.3], [0.62, 0.35], [0.3, 0.35]]) {
+        g.globalAlpha = s0 * k
+        g.beginPath(); g.moveTo(sx, sy); g.arc(sx, sy, L, a - w * f, a + w * f); g.closePath(); g.fill()
+      }
     }
     g.restore()
   }
-  // the disc itself only low in the sky, where it is a coin of colour (overhead, behind the blur of
-  // the crown, a pale disc reads as a smudge)
+  // the disc itself only low in the sky, where it is a coin of light: brighter than its rays, with
+  // a bloom round it and a soft edge (overhead, behind the blur of the crown, a disc reads as a smudge)
   const discA = clamp01((low - 0.25) * 2.5) * (1 - night)
   if (sy < hz + H * 0.06 && over < 0.6 && discA > 0.01) {
-    g.globalAlpha = discA; g.fillStyle = rgb(sunC); g.beginPath(); g.arc(sx, sy, Math.max(14, H * 0.035), 0, Math.PI * 2); g.fill(); g.globalAlpha = 1
+    const r = Math.max(14, H * 0.035)
+    g.save(); g.globalCompositeOperation = 'lighter'
+    const bl = g.createRadialGradient(sx, sy, r * 0.6, sx, sy, r * 4)
+    bl.addColorStop(0, rgb(sunC, 0.42 * discA)); bl.addColorStop(1, rgb(sunC, 0))
+    g.fillStyle = bl; g.fillRect(sx - r * 4, sy - r * 4, r * 8, r * 8)
+    g.restore()
+    const dc = g.createRadialGradient(sx, sy, 0, sx, sy, r)
+    dc.addColorStop(0, rgb(mixc(sunC, [255, 252, 238], 0.75), discA)); dc.addColorStop(0.7, rgb(mixc(sunC, [255, 246, 222], 0.4), discA)); dc.addColorStop(0.9, rgb(sunC, discA * 0.9)); dc.addColorStop(1, rgb(sunC, 0))
+    g.fillStyle = dc; g.beginPath(); g.arc(sx, sy, r, 0, Math.PI * 2); g.fill()
   }
   // the moon comes up as the year ends
   const moonA = clamp01((t - 335) / 25)

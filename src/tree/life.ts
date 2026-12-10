@@ -79,7 +79,7 @@ const openSpan = (m: TreeModel) => Math.max(0.2, Math.min(2, (m.end - m.start) /
 // Up close only the newest few releases are in bloom. As another opens, the one that has been out
 // longest sets: its petals go and small hips are left where it was (still there to tap). So the
 // bloom moves up the tree with the year, and a year of three hundred releases is not confetti.
-let setOf = new Float32Array(0), goneOf = new Float32Array(0), fewNow = 0
+let setOf = new Float32Array(0), goneOf = new Float32Array(0), fewNow = 0, bareNow = 0
 /** Pulled back, where every release would be a blossom: at most about this many are painted, spread through the year. */
 const FAR_BLOOMS = 16
 /** They are kept in runs of this many releases in a row (which grew side by side): drifts of blossom, not a sprinkling. */
@@ -94,8 +94,9 @@ export const bloomGone = (n: number) => n < goneOf.length && goneOf[n] > 0.5
  * Work out, for day t, which blossoms have set (call before drawFlowers). `keep`: how many stay in
  * bloom (0: all of them, as when pulled back); `k`: 0..1, how far that rule is on.
  */
-export function setBlooms(m: TreeModel, t: number, keep: number, k = 1, time = NaN, still = true) {
+export function setBlooms(m: TreeModel, t: number, keep: number, k = 1, time = NaN, still = true, bare = 0) {
   const F = m.flowers
+  bareNow = bare
   fewNow = keep > 0 ? Math.max(0, Math.min(1, k)) : 0
   if (setOf.length < F.length) { setOf = new Float32Array(F.length); goneOf = new Float32Array(F.length); setNow = new Float32Array(F.length); goneNow = new Float32Array(F.length); bloomsOf = null }
   if (keep <= 0 || k <= 0) { setOf.fill(0); goneOf.fill(0); return }
@@ -153,7 +154,9 @@ export function drawFlowers(g: CanvasRenderingContext2D, m: TreeModel, t: number
   const span = openSpan(m), pad = r * 4
   // (pulled back, a crown under three hundred sprays is a crown you can't see: a few dozen stand for them all)
   const cherry = m.style.kind === 'cherry', drift = cherry ? CHERRY_DRIFT : DRIFT
-  const every = Math.max(1, Math.ceil(Math.ceil(m.flowers.length / drift) / ((cherry ? CHERRY_BLOOMS : FAR_BLOOMS) / drift)))
+  // (and once the leaves are falling, as few as up close: a December crown in full bloom is not the tree the climb just left)
+  const most = Math.max(drift, Math.round((cherry ? CHERRY_BLOOMS : FAR_BLOOMS) * (1 - 0.78 * bareNow)))
+  const every = Math.max(1, Math.ceil(Math.ceil(m.flowers.length / drift) / (most / drift)))
   for (let n = 0; n < m.flowers.length; n++) {
     const fl = m.flowers[n]
     if (t < fl.t || (pick && !pick(n))) continue
@@ -267,21 +270,27 @@ export const birdGone = (n: number) => (n < gone.length && gone[n] > 0.5) || (n 
  * time (0: all), `k`: 0..1, how far that rule is on.
  */
 let birdsOf: TreeModel | null = null
+/** Pulled back, at most this many birds are in the tree. */
+const FAR_BIRDS = 4
 export function birdsHere(m: TreeModel, t: number, keep = 0, k = 1) {
   const B = m.birds
   if (birdsOf !== m || gone.length < B.length) { birdsOf = m; gone = new Float32Array(B.length); landed = new Float32Array(B.length).fill(-1); leaving = new Uint8Array(B.length) }
-  if (keep <= 0 || k <= 0) { gone.fill(0); return }
   let total = 0
   for (const b of B) total += Math.max(0, Math.min(1, (t - b.t) / 3))
   let before = 0
   const away: number[] = []
+  // (pulled back, a crown holds a few birds, the newest: a flock in a small far tree is confetti)
+  const most = keep <= 0 || k <= 0 ? FAR_BIRDS : keep
   for (const i of byDay(B)) {
     before += Math.max(0, Math.min(1, (t - B[i].t) / 3))
-    gone[i] = smooth(total - before - (keep - 1))
+    gone[i] = smooth(total - before - (most - 1))
     if (gone[i] > 0.5) away.push(i)
   }
-  // (as the rule lets go, the ones that left most recently come back first)
-  if (k < 1) away.reverse().forEach((i, r) => { if (k <= 0.9 - (0.8 * r) / Math.max(1, away.length - 1)) gone[i] = 0 })
+  // (as the rule lets go, the ones that left most recently come back first, up to that few)
+  if (k < 1 && keep > 0) {
+    const back = Math.min(away.length, FAR_BIRDS - keep)
+    away.reverse().forEach((i, r) => { if (r < back && k <= 0.9 - (0.8 * r) / Math.max(1, back - 1)) gone[i] = 0 })
+  }
   // (and the bird the story is showing is always here)
   for (let i = 0; i < B.length; i++) if (pinned(B[i])) gone[i] = 0
 }
@@ -373,9 +382,14 @@ export function drawBirds(g: CanvasRenderingContext2D, m: TreeModel, t: number, 
   const dt = still || !(time >= flownAt) || !(Math.abs(t - flownT) < 6) ? Infinity : Math.min(0.2, time - flownAt)
   flownAt = time; flownT = t
   let a: Atlas | null = null, A: SP.Sprite | null = null
+  // (one at a time: a bird that is coming waits until the one that is going is well away, so two
+  // never cross in the air or pass through each other)
+  let busy = false
+  if (dt !== Infinity) for (let n = 0; n < m.birds.length; n++) if (leaving[n] && landed[n] > 0.35) busy = true
   m.birds.forEach((b, n) => {
     // here, unless the rule has sent it on or it would land on top of something (room.ts)
-    const want = t >= b.t && gone[n] <= 0.5 && seen(b) > 0.5 && !perchless.has(b) && !departing.has(b) ? 1 : 0
+    let want = t >= b.t && gone[n] <= 0.5 && seen(b) > 0.5 && !perchless.has(b) && !departing.has(b) ? 1 : 0
+    if (want && busy && landed[n] >= 0 && landed[n] <= 0.002 && !pinned(b)) want = 0
     if (landed[n] < 0 || dt === Infinity) landed[n] = want
     else if (want > landed[n]) { landed[n] = Math.min(1, landed[n] + dt / FLIGHT); leaving[n] = 0 }
     else if (want < landed[n]) { landed[n] = Math.max(0, landed[n] - dt / FLIGHT); leaving[n] = 1 }

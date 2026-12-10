@@ -188,7 +188,7 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
   const { m, t, st, time, X, Y } = c
   const style = m.style
   const form: SP.Form = style.kind === 'evergreen' ? 'needle' : style.kind === 'willow' ? 'weep' : 'broad'
-  const turn = turnOf(m, st)
+  const turn = turnOf(m, st), near = sets.get(m)
   const tf = g.getTransform(), dev = Math.hypot(tf.a, tf.b) || 1
   // how sharp the leaf sprites need to be
   const k = Math.max(1, Math.min(2, Math.ceil(((c.leaf * 1.1 * dev) / SP.LEAF_L) * 2) / 2))
@@ -219,6 +219,22 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
     let ux = cx - ax, uy = cy - ay, d = Math.hypot(ux, uy)
     const h0 = l.h1 * 53.7 + l.h2 * 17.3 + l.v
     if (d < R * 0.35) { const a = droop > 0.6 ? Math.PI / 2 + (hash(h0) - 0.5) : -Math.PI / 2 + (hash(h0) - 0.5) * 2.6; ux = Math.cos(a); uy = Math.sin(a); d = 0 } else { ux /= d; uy /= d }
+    // It leaves its wood going the way the wood goes, or off to one side: never doubling back (a V,
+    // a hairpin). Where the wood stops at it (the end of what is drawn of it), the twig is the wood
+    // going on, so it may only bend a little.
+    {
+      const p0 = Math.max(0, l.ai - 1), p1 = Math.min(b.xs.length - 1, l.ai + 1)
+      const lx0 = lb ? lb.ax + (b.xs[p0] - lb.ax) * q : b.xs[p0], ly0 = lb ? lb.ay + (b.ys[p0] - lb.ay) * q : b.ys[p0]
+      const lx1 = lb ? lb.ax + (b.xs[p1] - lb.ax) * q : b.xs[p1], ly1 = lb ? lb.ay + (b.ys[p1] - lb.ay) * q : b.ys[p1]
+      let fx = X(lx1, ly1) - X(lx0, ly0), fy = Y(ly1) - Y(ly0)
+      const fl = Math.hypot(fx, fy)
+      if (fl > 0.5) {
+        fx /= fl; fy /= fl
+        const up = near?.upto[l.ab] ?? b.xs.length - 1, end = l.ai >= Math.min(up, b.xs.length - 1)
+        const lim = end ? 0.6 : 1.25, ang = Math.atan2(fx * uy - fy * ux, fx * ux + fy * uy)
+        if (Math.abs(ang) > lim) { const a2 = Math.sign(ang) * lim, co = Math.cos(a2), si = Math.sin(a2); ux = fx * co - fy * si; uy = fx * si + fy * co }
+      }
+    }
     // a twig is never longer than a few leaves: a clump that sits further out than that is drawn
     // nearer the wood it grows from (never hung from a point in the air, leaving its stalk bare)
     const reach = R * REACH

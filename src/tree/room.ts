@@ -85,7 +85,10 @@ export function settle(spots: Spot[], time: number, still: boolean, frame?: Fram
     pinA.set(s.key, dt === Infinity ? (pinnedNow ? 1 : 0) : Math.max(0, Math.min(1, p0 + (pinnedNow ? 2 : -2) * dt)))
     // (a little give either way, so two that are just touching don't flicker in and out)
     const k = a0 !== undefined && a0 < 0.5 ? 1.08 : 0.92
-    let hide = !pinnedNow && kept.some((o) => !(o.soft && s.soft) && clash(o, s, k))
+    // (up close, not just apart but with air between them: creatures shoulder to shoulder on one fork
+    // read as a pile even when nothing overlaps)
+    const gap = (o: Spot) => (!frame || o.soft || s.soft ? 1 : o.rank >= 2.5 && s.rank >= 2.5 ? 1.4 : 1.2)
+    let hide = !pinnedNow && kept.some((o) => !(o.soft && s.soft) && clash(o, s, k * gap(o)))
     if (!hide && frame && !pinnedNow) {
       // half off the screen, or sunk under the timeline: out, until the camera brings it back
       // (the whole of it, tail and all: the golden fruit too, unless the story is showing it)

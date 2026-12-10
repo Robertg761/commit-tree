@@ -3,7 +3,7 @@
 // pre-painted sprites (sprites.ts) stamped with drawImage, so a full crown stays cheap every frame.
 import type { TreeModel, Branch, Leaf } from './model'
 import { FAM } from './model'
-import { drawBack, drawFront, drawGround, clamp01, hash, palette, mixc, rgb, type SceneOpts } from './scene'
+import { drawBack, drawFront, drawGround, clamp01, hash, palette, mixc, rgb, sunOf, type SceneOpts } from './scene'
 import * as SP from './sprites'
 import { critterSpots, drawCritters, prepCritters } from './critters'
 import { birdSpots, birdsHere, drawBirds, drawFlowers, drawFruit, flowerSpots, fruitSpot, setBlooms } from './life'
@@ -440,7 +440,9 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       // a growing branch is a shoot: it narrows over a long stretch to its tip. A finished one rounds off.
       // (and it is never stout for its length: a young limb is a slender shoot that fills out as it lengthens)
       const slim = Math.min(1, (total * (cut ? 0.06 : 0.085) + 1.5) / Math.max(0.01, PR[0]))
-      const Lp = (cut ? total * (b.kind === 1 ? 0.5 : 0.9) : growing ? Math.min(total * 0.6, PR[0] * slim * 14) : Math.min(total * 0.3, PR[cnt - 1] * slim * 6)) + 1, low = cut ? (b.kind === 1 ? 0.3 : 0.42) : growing ? 0.32 : 0.34
+      // (cut short, it keeps half its width to the end, where the twig it carries takes over at about
+      // that width: narrowing to a sliver first, then the twig, reads as a step, or a spear)
+      const Lp = (cut ? total * 0.7 : growing ? Math.min(total * 0.6, PR[0] * slim * 14) : Math.min(total * 0.3, PR[cnt - 1] * slim * 6)) + 1, low = cut ? 0.52 : growing ? (b.kind === 1 ? 0.44 : 0.32) : 0.34
       for (let i = 0; i < cnt; i++) PR[i] *= slim * (low + (1 - low) * Math.pow(clamp01(DL[i] / Lp), 0.75))
       // and it swells where it leaves the wood it grows from: a collar, not a stick pushed into a hole
       const pr = girthOf(b.parent === 0 ? TR[b.at] : base[b.parent] * bs[b.parent].taper[b.at])
@@ -453,9 +455,15 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       const dx = PX[cnt - 1] - PX[cnt - 2], dy = PY[cnt - 1] - PY[cnt - 2], l = Math.hypot(dx, dy) || 1, rt = PR[cnt - 1]
       // (only a shoot thick enough to hold a bud gets the pointed one: on a hair-thin twig, or the
       // stalk of a twig cut short up close, a point is a thorn)
-      const sharp = growing && b.kind <= 2 && rt > 1.6
-      PX[cnt] = PX[cnt - 1] + (dx / l) * rt * (sharp ? 1.2 : 0.8); PY[cnt] = PY[cnt - 1] + (dy / l) * rt * (sharp ? 1.2 : 0.8); PR[cnt] = rt * (sharp ? 0.7 : 0.8); cnt++
-      PX[cnt] = PX[cnt - 2] + (dx / l) * rt * (sharp ? 1.9 : 1.35); PY[cnt] = PY[cnt - 2] + (dy / l) * rt * (sharp ? 1.9 : 1.35); PR[cnt] = rt * (sharp ? 0.16 : 0.42); cnt++
+      const sharp = growing && !cut && b.kind <= 2 && rt > 1.6
+      if (sharp) {
+        PX[cnt] = PX[cnt - 1] + (dx / l) * rt * 1.2; PY[cnt] = PY[cnt - 1] + (dy / l) * rt * 1.2; PR[cnt] = rt * 0.7; cnt++
+        PX[cnt] = PX[cnt - 2] + (dx / l) * rt * 1.9; PY[cnt] = PY[cnt - 2] + (dy / l) * rt * 1.9; PR[cnt] = rt * 0.16; cnt++
+      } else {
+        // a finished end is a dome (a flat end reads as a sawn plank)
+        const ex = PX[cnt - 1], ey = PY[cnt - 1]
+        for (const [u, w] of [[0.45, 0.89], [0.75, 0.66], [0.93, 0.34]]) { PX[cnt] = ex + (dx / l) * rt * u; PY[cnt] = ey + (dy / l) * rt * u; PR[cnt] = rt * w; cnt++ }
+      }
       if (growing && b.kind <= 2 && nearA > 0.5 && rt > 1.2) tips.push(PX[cnt - 1], PY[cnt - 1], Math.atan2(dy, dx), rt, bi)
     }
     // smooth curves: more points where the piece is long on screen
@@ -695,7 +703,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       // (in autumn it stays cool: dusk blue behind the turning leaves, so they and the wood stand out from it)
       let c = mixc([26, 80, 72], [52, 64, 92], fallK)
       // (lighter than the wood in front of it, and of the sky's own light: depth, not smoke)
-      c = mixc(mixc(c, air, 0.4), [30, 28, 58], dim * 0.8)
+      c = mixc(mixc(c, air, 0.24), [30, 28, 58], dim * 0.8)
       const cx = (v.x0 + W / 2) / 2, cy = H * 0.42, rad = Math.hypot(W, H) * 0.62, a = 0.46 * leafy * nearA * (1 - 0.4 * fallOf(m, st))
       const gr = dg.createRadialGradient(cx, cy, rad * 0.12, cx, cy, rad)
       gr.addColorStop(0, rgb(c, a)); gr.addColorStop(0.5, rgb(c, a * 0.82)); gr.addColorStop(1, rgb(c, 0))
@@ -714,7 +722,15 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     // (and the far side of an autumn crown is hazed further, toward that blue: embers in the dusk, not a wall of red)
     const haze = mixc(air, [44, 50, 82], fallK * 0.7).map((c) => Math.round(c / 8) * 8) as [number, number, number]
     // (and never with the cut edge of its canvas in view: then it waits for its repaint)
-    if (L && deepA > 0.01 && (!L.open || covers(L, S, v, W, H))) { dg.globalAlpha = deepA; composite(dg, soften(L, rgb(haze), Math.round((0.36 + 0.26 * fallK) * 25) / 25), sway); dg.globalAlpha = 1 }
+    if (L && deepA > 0.01 && (!L.open || covers(L, S, v, W, H))) { dg.globalAlpha = deepA; composite(dg, soften(L, rgb(haze), Math.round((0.2 + 0.4 * fallK) * 25) / 25), sway); dg.globalAlpha = 1 }
+    // the sun shines through the blur of the crown: where it is behind it, a bloom of its light (not a
+    // dark blot with rays round it)
+    const sun = sunOf(scene), sa = 0.34 * sun.a * leafy * nearA
+    if (sa > 0.01 && sun.x > -W * 0.2 && sun.x < W * 1.2 && sun.y > -H * 0.3 && sun.y < H) {
+      const r = H * 0.26, bl = dg.createRadialGradient(sun.x, sun.y, 0, sun.x, sun.y, r)
+      bl.addColorStop(0, rgb(sun.c, sa)); bl.addColorStop(0.3, rgb(sun.c, sa * 0.45)); bl.addColorStop(1, rgb(sun.c, 0))
+      dg.globalCompositeOperation = 'lighter'; dg.fillStyle = bl; dg.fillRect(sun.x - r, sun.y - r, r * 2, r * 2); dg.globalCompositeOperation = 'source-over'
+    }
   }
   if (farA > 0.01) g.globalAlpha = farA
   if (cache) {
@@ -744,7 +760,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   // have set, or flown on. Pulled back they are all there.
   const fewK = nearSet ? smooth((nearA - 0.3) / 0.4) : 0, wideView = W > 700
   // (fewer as the leaves fall: one white cluster on bare November twigs is a find, five are the focus)
-  setBlooms(m, t, nearSet ? (fallOf(m, st) > 0.45 ? 1 : wideView ? 3 : 2) : 0, fewK, time, still)
+  setBlooms(m, t, nearSet ? (fallOf(m, st) > 0.45 ? 1 : wideView ? 3 : 2) : 0, fewK, time, still, fallOf(m, st))
   // the twigs that hang behind the trunk and the limbs in front
   twigs(3)
   if (bloomAt) drawFlowers(g, m, t, X, Y, cr, still, tint, W, H, (k) => bloomAt[k] === 0)
@@ -1063,6 +1079,9 @@ function drawLeaves(g: CanvasRenderingContext2D, m: TreeModel, t: number, st: nu
     if (l.t > to || l.t <= from) continue
     // (as many as up close: the ending shows the tree the climb just left, not a fuller one)
     if (fallen(shedOf(fall, t, l), l.h1 * 31 + l.h2 * 17, 0.93)) continue
+    // (and the newest growth, still in leaf, is as open as up close: there a third of it is sharp and
+    // the rest is the blur behind; pulled back, all of it as solid clumps is a dense red ball on top)
+    if (fall > 0 && fallen(fall, l.h2 * 91.7 + l.h1 * 3.1, 0.45)) continue
     const shade = l.sl + (l.sr - l.sl) * sunR
     const row = Math.min(SP.SHADES - 1, Math.floor(shade * SP.SHADES))
     if ((l.d < -0.3 ? 0 : row <= 1 ? 1 : 2) !== layer) continue
@@ -1089,7 +1108,8 @@ function drawLeaves(g: CanvasRenderingContext2D, m: TreeModel, t: number, st: nu
     const atlas = atlases[fam] ?? (atlases[fam] = SP.leaves(fam, form, tint))
     // (the darkest shade is for the solid clumps of a needle or weeping crown: a broad crown's shaded
     // side is the same leaves a step darker, not maroon cut-outs against the sky)
-    const rowP = form === 'broad' ? Math.max(1, row) : row
+    // (and in the last of the autumn, what is left of a crown catches the low light: not dark rust)
+    const rowP = form === 'broad' ? Math.max(1, row) + (fall > 0.5 && row === 1 && l.h2 < 0.6 ? 1 : 0) : row
     g.drawImage(atlas, l.v * C, rowP * C, C, C, px - h, py - h, d, d)
     if (caps && row >= 2) { g.globalAlpha = snow; g.drawImage(caps, l.v * C, 0, C, C, px - h, py - h, d, d); g.globalAlpha = 1 }
     if (!still && age < spark && l.h1 < 0.3) sparkle(g, px, py - rr, (1 - age / spark) * 0.9, rr * 0.8)
