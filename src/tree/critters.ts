@@ -244,7 +244,8 @@ export function placeCritters(m: TreeModel, data: YearData): Critter[] {
     const put = (kind: WeatherKind, t: number, days: number, f: number) => {
       let bx = 0, by = 0, limb = -1, ab = -1, ai = 0, slope = 0
       const fungus = kind === 'rain' || kind === 'fog'
-      const from = fungus ? stout : recent
+      // (a willow's limbs are hidden in its curtain: its mushrooms come up in the grass at its foot, the rest sit on its trunk)
+      const from = m.style.kind === 'willow' ? [] : fungus ? stout : recent
       if (from.length) {
         // the freest spot along them, the newest first
         let best = -1
