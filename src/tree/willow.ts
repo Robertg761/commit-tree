@@ -483,12 +483,15 @@ export function willowPerch(g: CanvasRenderingContext2D, fx: number, fy: number,
   // (its top is where the feet are: the wood is under them)
   const ox = fx - nx * R * 0.7, oy = fy - ny * R * 0.7
   const N = 12, cx: number[] = [], cy: number[] = [], cw: number[] = []
+  // (a stretch of an arching limb, not a shelf: it comes out of the curtain on the trunk's side,
+  // rising toward it, longer there, and bows down into the strands on the far side)
+  const toT = tx > fx ? 1 : -1
   for (let k = 0; k <= N; k++) {
-    // (arching, as a willow's limbs do: its ends bow down into the strands)
-    const u = (k / N) * 2 - 1, drop = u * u * R * 1.6
-    cx.push(ox + ux * u * half - nx * drop); cy.push(oy + uy * u * half - ny * drop)
+    const u = (k / N) * 2 - 1, w = u * toT
+    const along = u * half * (w > 0 ? 1.45 : 0.85), rise = w > 0 ? w * w * R * 2.4 : -w * w * R * 2.2
+    cx.push(ox + ux * along + nx * rise); cy.push(oy + uy * along + ny * rise)
     // (thicker toward the side it grows from: the trunk's)
-    cw.push(R * (1 - 0.25 * u * (fx < tx ? -1 : 1)))
+    cw.push(R * (1 + 0.28 * w))
   }
   /** The band between offsets lo and hi (in widths, + up), as a path. */
   const band = (lo: number, hi: number) => {
