@@ -6,7 +6,7 @@ import { buildStory, type Scene } from '../story'
 import { buildRepoStory } from '../repo/story'
 import { buildTree, type TreeModel } from '../tree/model'
 import { drawTree, toPx, toTree, treeView, type DrawOpts, type View } from '../tree/draw'
-import { climbView, finaleView, leafPx, zoomBetween } from '../tree/camera'
+import { climbView, finaleView, leafPx, nearSpec, zoomBetween } from '../tree/camera'
 import { hitCritter } from '../tree/critters'
 import { drawBack, drawFront, drawGround, palette, type SceneOpts } from '../tree/scene'
 import { Governor, Meter, clear, fitCanvas, grainTile } from '../tree/stage'
@@ -190,7 +190,8 @@ export function Grow() {
       const v = s.cam
       s.view = treeView(model, s.t, v)
       // petals, sparks and whatever falls past the camera are sized to go with the leaves on screen
-      const leaf = leafPx(model, s.t, v)
+      const near = nearSpec(model, W, H, wide)
+      const leaf = leafPx(model, s.t, v, near)
       s.fx.k = Math.min(2, Math.max(0.8, leaf / 34))
       s.fx.step(dt)
       if (s.shook > 0) s.shook = Math.max(0, s.shook - dt * 1.2)
@@ -208,7 +209,7 @@ export function Grow() {
       // the tree, then the grass and weather in front of it, then the effects
       fitCanvas(c, g, W, H, gov.dpr)
       clear(g)
-      const opts: DrawOpts & { quality?: number } = { time, plant: s.plant, gust: Math.max(s.gust, s.shook), sceneT, background: false, quality: gov.quality }
+      const opts: DrawOpts & { quality?: number } = { time, plant: s.plant, gust: Math.max(s.gust, s.shook), sceneT, background: false, quality: gov.quality, near }
       drawTree(g, model, s.t, W, H, v, opts)
       meter.lap('tree')
       drawFront(g, scene)

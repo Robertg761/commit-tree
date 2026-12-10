@@ -125,6 +125,84 @@ function paintClump(g: CanvasRenderingContext2D, cx: number, cy: number, fam: nu
   }
 }
 
+/** Single leaves, for the close view: one leaf to a cell, its stem at the left middle, pointing
+ *  right, the half above its midrib turned to the light. */
+export const LEAF_L = 96, LEAF_CW = 104, LEAF_CH = 70, LEAF_VARIANTS = 6, LEAF_STEM = 4
+function paintSingle(g: CanvasRenderingContext2D, ox: number, oy: number, fam: number, shade: number, variant: number, form: Form) {
+  const [H, S, L] = FAMS[fam]
+  const r = rng(4201 + variant * 977 + (form === 'needle' ? 31 : form === 'weep' ? 57 : 0))
+  // shadows lean blue, light leans warm
+  const k = shade / (SHADES - 1)
+  const l = L * (0.5 + 0.68 * k)
+  const hue = k < 0.5 ? hueToward(H, 232, 0.2 * (1 - k * 2)) : hueToward(H, 52, 0.14 * (k * 2 - 1))
+  const sat = S * (0.84 + 0.24 * k)
+  const x0 = ox + LEAF_STEM, y0 = oy + LEAF_CH / 2
+  g.save(); g.translate(x0, y0); g.lineCap = 'round'; g.lineJoin = 'round'
+  if (form === 'needle') {
+    // a tuft of needles on a short stalk
+    const n = 11
+    for (let i = 0; i < n; i++) {
+      const a = (i / (n - 1) - 0.5) * 1.15 + (r() - 0.5) * 0.12, len = LEAF_L * (0.62 + 0.36 * r()) * (1 - 0.25 * Math.abs(i / (n - 1) - 0.5))
+      const bx = LEAF_L * 0.06 * i / n, ex = bx + Math.cos(a) * len, ey = Math.sin(a) * len * 0.5
+      g.strokeStyle = hsl(hue + 6, sat, l * 0.6); g.lineWidth = 3.4; g.beginPath(); g.moveTo(bx, 0); g.lineTo(ex, ey + 0.8); g.stroke()
+      g.strokeStyle = hsl(hue + (r() - 0.5) * 10, sat, l * (0.9 + 0.3 * (a < 0 ? 1 : 0.4))); g.lineWidth = 2.2; g.beginPath(); g.moveTo(bx, 0); g.lineTo(ex, ey); g.stroke()
+      if (a < 0.1) { g.strokeStyle = hsl(60, 70, 84, 0.12 + 0.3 * k); g.lineWidth = 0.9; g.beginPath(); g.moveTo(bx + (ex - bx) * 0.2, ey * 0.2 - 0.9); g.lineTo(ex, ey - 0.9); g.stroke() }
+    }
+    g.restore(); return
+  }
+  const len = LEAF_L * (0.9 + 0.1 * r()), w = len * (form === 'weep' ? 0.075 + 0.02 * r() : 0.185 + 0.05 * r()), bend = len * (r() - 0.5) * (form === 'weep' ? 0.22 : 0.16)
+  const shape = () => {
+    g.beginPath(); g.moveTo(0, 0)
+    g.bezierCurveTo(len * 0.2, -w * 1.08 + bend * 0.25, len * 0.66, -w * 0.9 + bend, len, bend)
+    g.bezierCurveTo(len * 0.7, w * 0.8 + bend, len * 0.24, w * 1.02 + bend * 0.25, 0, 0)
+    g.closePath()
+  }
+  // the stalk
+  g.strokeStyle = hsl(hue + 14, sat * 0.6, l * 0.7); g.lineWidth = 2.2; g.beginPath(); g.moveTo(-LEAF_STEM, 0); g.lineTo(len * 0.1, 0); g.stroke()
+  shape()
+  const gr = g.createLinearGradient(0, 0, len, bend)
+  gr.addColorStop(0, hsl(hue + 5, sat, l * 0.68)); gr.addColorStop(0.5, hsl(hue, sat, l)); gr.addColorStop(1, hsl(hue - 5, sat, Math.min(90, l * 1.12)))
+  g.fillStyle = gr; g.fill()
+  g.save(); g.clip()
+  // the half that faces the sun
+  g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(len * 0.2, -w * 1.08 + bend * 0.25, len * 0.66, -w * 0.9 + bend, len, bend); g.quadraticCurveTo(len * 0.5, bend * 0.35, 0, 0)
+  g.fillStyle = hsl(hue - 7, sat * 1.02, Math.min(92, l * 1.24 + 3), 0.5 + 0.32 * k); g.fill()
+  // gouache: a few loose dabs of neighbouring colour
+  for (let i = 0; i < 5; i++) {
+    const u = 0.1 + 0.85 * r(), v = (r() - 0.5) * 1.8, up = r() < 0.5
+    g.beginPath(); g.ellipse(len * u, v * w + bend * u, len * (0.07 + 0.13 * r()), w * (0.15 + 0.25 * r()), (r() - 0.5), 0, Math.PI * 2)
+    g.fillStyle = hsl(hue + (up ? -12 : 10), sat, up ? Math.min(92, l * 1.4) : l * 0.6, 0.14); g.fill()
+  }
+  g.strokeStyle = hsl(hue - 10, sat * 0.8, Math.min(94, l * 1.5), 0.3); g.lineWidth = 0.7
+  const nv = form === 'weep' ? 0 : 5
+  for (let i = 1; i <= nv; i++) {
+    const u = i / (nv + 1.6), bx = len * u, by = bend * u * u
+    g.beginPath(); g.moveTo(bx, by); g.quadraticCurveTo(bx + len * 0.07, by - w * 0.45, bx + len * 0.17, by - w * (0.98 - u * 0.5)); g.stroke()
+    g.beginPath(); g.moveTo(bx, by); g.quadraticCurveTo(bx + len * 0.07, by + w * 0.42, bx + len * 0.17, by + w * (0.92 - u * 0.5)); g.stroke()
+  }
+  g.strokeStyle = hsl(hue - 14, sat * 0.7, Math.min(95, l * 1.65), 0.6); g.lineWidth = 1.25
+  g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(len * 0.5, bend * 0.35, len, bend); g.stroke()
+  g.restore()
+  // sun on the upper edge
+  g.beginPath(); g.moveTo(len * 0.06, -w * 0.25); g.bezierCurveTo(len * 0.22, -w * 1.04 + bend * 0.25, len * 0.66, -w * 0.88 + bend, len, bend)
+  g.strokeStyle = hsl(58, 86, 86, 0.16 + 0.5 * k); g.lineWidth = 1.4; g.stroke()
+  g.restore()
+}
+/** Atlas of single leaves for a family, painted at k pixels per logical pixel: rows are shades, columns variants. */
+function singleAtlas(fam: number, form: Form, k: number) {
+  const key = `one|${fam}|${form}|${k}`
+  let c = baseAtlas.get(key)
+  if (c) return c
+  c = canvas(Math.ceil(LEAF_CW * k) * LEAF_VARIANTS, Math.ceil(LEAF_CH * k) * SHADES)
+  const g = c.getContext('2d')!
+  for (let s = 0; s < SHADES; s++) for (let v = 0; v < LEAF_VARIANTS; v++) {
+    g.setTransform(k, 0, 0, k, v * Math.ceil(LEAF_CW * k), s * Math.ceil(LEAF_CH * k))
+    paintSingle(g, 0, 0, fam, s, v, form)
+  }
+  baseAtlas.set(key, c)
+  return c
+}
+
 const baseAtlas = new Map<string, HTMLCanvasElement>()
 /** Atlas for a leaf family: rows are shades (dark to light), columns are variants. */
 function leafAtlas(fam: number, form: Form) {
@@ -225,7 +303,7 @@ function fast(c: HTMLCanvasElement): Sprite {
 const tintCache = new Map<string, HTMLCanvasElement>()
 // They're kept by size, not by count: an atlas at detail 2.5 is six times one at detail 1. The
 // newest TINT_KEEP are never dropped, since one frame can use that many at once.
-const TINT_BYTES = 44e6, TINT_KEEP = 14
+const TINT_BYTES = 900e6, TINT_KEEP = 14
 let tintBytes = 0
 const bytesOf = (c: HTMLCanvasElement) => { const [w, h] = sizeOf(c); return w * h * 4 }
 export interface Tint { dim: number; snow: number }
@@ -256,6 +334,8 @@ function tintOf(base: HTMLCanvasElement, key: string, tint: Tint) {
 }
 
 export const leaves = (fam: number, form: Form, tint: Tint) => fast(tintOf(leafAtlas(fam, form), `${fam}|${form}|${K}`, tint))
+/** Single leaves at k pixels per logical pixel: a cell is ceil(LEAF_CW * k) by ceil(LEAF_CH * k). */
+export const singles = (fam: number, form: Form, tint: Tint, k: number) => fast(tintOf(singleAtlas(fam, form, k), `one|${fam}|${form}|${k}`, tint))
 export const blossoms = (tint: Tint) => fast(tintOf(blossomAtlas(), `blossom|${K}`, tint))
 export const snowCaps = (tint: Tint) => fast(tintOf(snowAtlas(), `snow|${K}`, { dim: tint.dim, snow: 0 }))
 export const glow = () => fast(glowSprite())
