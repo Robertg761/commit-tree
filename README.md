@@ -4,6 +4,19 @@
 
 **Play it:** https://robertg761.github.io/commit-tree/ · a repo link looks like `?repo=owner/name`
 
+<p align="center">
+  <img src="docs/home.jpg" alt="Commit Tree start screen: sunrise sky, floating glowing seed, and repo input" width="760" />
+</p>
+<p align="center">
+  <img src="docs/highlight.jpg" alt="Mid-year highlight: the golden fruit for the busiest day, with blossoms, autumn leaves, and a bird nest" width="760" />
+</p>
+<p align="center">
+  <img src="docs/finale.jpg" alt="Finale reveal: The Moonlit Cherry under a crescent moon and fireflies" width="760" />
+</p>
+<p align="center">
+  <img src="docs/card.jpg" alt="Exportable 1080×1350 PNG share card" width="380" />
+</p>
+
 1. **Paste a repo.** Any public GitHub repo, as a URL or `owner/name`. No sign-in. Or pick one of the examples, or grow Robert's whole 2026.
 2. **Grow the tree.** Scroll, press Space, or tap to step through the year. Commits are leaves, releases are blossoms, people committing for the first time are birds, and the busiest day is a golden fruit. A long quiet stretch turns the weather for its season.
 3. **The highlights.** The year stops on its real moments (the busiest day, the busiest hour, the longest streak, the longest rest, releases, how much was made with AI, a real commit message) and tells each one on the tree, with the number and what it means.
