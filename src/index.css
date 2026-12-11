@@ -204,20 +204,21 @@ canvas.tree { touch-action: pan-y; cursor: default; }
 .only-narrow { display: none; }
 
 /* ---- between highlights: the date and the commits so far, one quiet line, top left ---- */
-.hud3 { position: absolute; top: 14px; left: 16px; z-index: 4; display: flex; align-items: center; gap: .55rem; min-height: 44px; padding: 0 1.05rem; border-radius: 999px; color: #fff; pointer-events: none; font: 650 .95rem/1 var(--sans); font-variant-numeric: tabular-nums; text-shadow: 0 1px 3px rgba(0, 0, 0, .3); background: rgba(22, 18, 44, .36); border: 1px solid rgba(255, 255, 255, .2); backdrop-filter: blur(10px); opacity: var(--pv); }
+.hud3 { position: absolute; top: 14px; left: 16px; z-index: 4; display: flex; align-items: center; gap: .55rem; min-height: 44px; padding: 0 1.05rem; border-radius: 999px; color: #fff; pointer-events: none; font: 650 .95rem/1 var(--sans); font-variant-numeric: tabular-nums; text-shadow: 0 1px 3px rgba(0, 0, 0, .3); background: rgba(22, 18, 44, .54); border: 1px solid rgba(255, 255, 255, .2); opacity: var(--pv); }
 .hud3 b { font-weight: 800; }
 .hud3 span { opacity: .85; font-weight: 600; }
 .hud3 i { font-style: normal; }
 
 /* ---- the two buttons: drawn icons, 44 px to tap ---- */
-.topbar .pill { min-width: 44px; min-height: 44px; padding: 0 1.05rem; display: inline-flex; align-items: center; justify-content: center; gap: .5rem; font-weight: 650; background: rgba(22, 18, 44, .36); border: 1px solid rgba(255, 255, 255, .2); }
+.topbar .pill { min-width: 44px; min-height: 44px; padding: 0 1.05rem; display: inline-flex; align-items: center; justify-content: center; gap: .5rem; font-weight: 650; background: rgba(22, 18, 44, .52); border: 1px solid rgba(255, 255, 255, .2); }
+.grow .glass, .grow .nudge { backdrop-filter: none; -webkit-backdrop-filter: none; }
 .topbar .pill svg { width: 19px; height: 19px; flex: none; }
 
 /* ---- the month bar: a hairline track with no box; its dots are the year's highlights ---- */
 .progress { position: absolute; z-index: 4; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(94vw, 900px); padding: .7rem 1.1rem .35rem; transition: opacity .6s ease; }
 .progress::before { content: ""; position: absolute; left: calc(50% - 50vw); width: 100vw; bottom: -40px; height: 190px; z-index: -1; pointer-events: none; background: linear-gradient(0deg, rgba(var(--sd), .8) 0%, rgba(var(--sd), .62) 30%, rgba(var(--sd), .3) 58%, rgba(var(--sd), .1) 80%, rgba(var(--sd), 0) 100%); }
 .progress .bar { position: relative; height: 3px; border-radius: 99px; background: rgba(255, 246, 230, .32); }
-.progress .bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 99px; background: #fff4de; box-shadow: 0 0 10px rgba(255, 236, 200, .5); }
+.progress .bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; border-radius: 99px; background: #fff4de; box-shadow: 0 0 10px rgba(255, 236, 200, .5); transform-origin: left center; transform: scaleX(0); will-change: transform; }
 .progress .bar s { position: absolute; top: 50%; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: rgba(255, 246, 230, .62); box-shadow: 0 0 0 2px rgba(20, 14, 40, .55); cursor: pointer; text-decoration: none; transition: transform .15s, background .3s; }
 .progress .bar s::after { content: ""; position: absolute; inset: -14px -6px; } /* (no wider than the room between two dots, so the label is always the dot's under the pointer) */
 .progress .bar s.past { background: #fff4de; }
