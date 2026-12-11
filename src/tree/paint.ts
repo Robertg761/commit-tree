@@ -5,7 +5,7 @@ import type { Leaf, TreeModel } from './model'
 import { FAM } from './model'
 import * as SP from './sprites'
 import { arrive, arriving } from './clock'
-import { nearFans, perched } from './room'
+import { nearFans, perched, pinned } from './room'
 import { drawNearBoughs, drawNearTwig, drawSpruceTip } from './coniferNear'
 
 /** What the close view needs to know of the camera (camera.ts nearSpec). */
@@ -72,6 +72,7 @@ export function turnFam(m: TreeModel, turn: number, by: number, h1: number, h2: 
 
 interface Near {
   key: string; leaf: number; host: Int32Array
+  /** per flower: the nearest twig drawn that was there when it opened, however far (for the one the story shows). */ alt: Int32Array
   /** per branch: 1 if a drawn twig grows on it or on wood that grows from it */ keep: Uint8Array
   /** per branch: the last point along it that something drawn grows from or sits on. Past it the wood would be a bare stick. */ upto: Int16Array
 }
@@ -105,13 +106,14 @@ export function nearOf(m: TreeModel, spec: NearSpec): Near {
     if (deep) { l.nk = 2; dx.push(l.bx); dy.push(l.by) } else l.nk = 0
   }
   // a flower grows on the nearest twig that is drawn and was there when it opened
-  const host = new Int32Array(m.flowers.length).fill(-1)
+  const host = new Int32Array(m.flowers.length).fill(-1), alt = new Int32Array(m.flowers.length).fill(-1)
   m.flowers.forEach((f, k) => {
     let best = -1, bd = Infinity
     for (const i of sharp) { const l = m.leaves[i]; if (l.t > f.t + 2) continue; const d = (l.bx - f.bx) ** 2 + (l.by - f.by) ** 2; if (d < bd) { bd = d; best = i } }
     // (and one further from it than a spray reaches has no twig drawn under it: it would hang in the air,
     // with its hips after it, so it is not painted up close)
     host[k] = best >= 0 && Math.sqrt(bd) * spec.px(f.t) <= R * 1.1 ? best : -1
+    alt[k] = best
   })
   const keep = new Uint8Array(m.branches.length), upto = new Int16Array(m.branches.length)
   const hold = (b0: number | undefined, i0?: number) => {
@@ -142,7 +144,7 @@ export function nearOf(m: TreeModel, spec: NearSpec): Near {
     if (sx < 0) { sx = -sx; sy = -sy }
     c.near = { bx: br.xs[i], by: br.ys[i], limb: br.limb, slope: Math.atan2(sy, sx || 1e-6) }
   }
-  n = { key: spec.key, leaf: spec.leaf, host, keep, upto }
+  n = { key: spec.key, leaf: spec.leaf, host, alt, keep, upto }
   sets.set(m, n)
   return n
 }
@@ -157,7 +159,8 @@ export function poseFlowers(m: TreeModel, n: Near, t: number, leafUnits: number,
   // (as the leaves fall the twigs are shorter (drawSprays): the blossoms stay on what is left of them)
   const reach = (leafUnits / 0.9) * SPRAY * REACH
   m.flowers.forEach((f, k) => {
-    const i = n.host[k]
+    // (the one the story is showing is drawn even with no twig of its own: it goes to the nearest, not into thin air)
+    const i = n.host[k] >= 0 ? n.host[k] : pinned(f) ? n.alt[k] : -1
     if (i < 0) return
     const l = m.leaves[i], a = hash(k * 7.31 + 3) * Math.PI * 2, r = leafUnits * (0.25 + 0.6 * hash(k * 3.17 + 1)) * (1 - 0.5 * bare)
     const b = m.branches[l.ab], lb = b.limb >= 0 ? m.limbs[b.limb] : null, q = lb ? m.lam(b.limb, t) : 1
