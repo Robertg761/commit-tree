@@ -812,6 +812,38 @@ export function buildTree(data: YearData): TreeModel {
   }
   if (E) coniferLight(E)
   }
+  // A late limb that grows out past an open notch leaves a bite of sky in the crown's top half, which
+  // reads as a hole in the tree on the finale and the card: any spot well inside the crown's outline,
+  // above its forks, with no leaf near it is closed over by the foliage nearest to it.
+  // (after everything that draws on rand() leaf by leaf, and on its own hash: the rest of the tree, its
+  // blossoms and birds come out exactly as they did; each patch takes its light and colour from its leaf)
+  if (live.length > 1 && st.droop < 0.6 && !E && leaves.length > 40) {
+    const hsh = (n: number) => { const s = Math.sin(n * 12.9898 + 78.233) * 43758.5453; return s - Math.floor(s) }
+    let mnX = Infinity, mxX = -Infinity, mnY = Infinity, mxY = -Infinity
+    for (const l of leaves) { mnX = Math.min(mnX, l.x); mxX = Math.max(mxX, l.x); mnY = Math.min(mnY, l.y); mxY = Math.max(mxY, l.y) }
+    const hx = (mnX + mxX) / 2, hy = (mnY + mxY) / 2, hrx = Math.max(1e-3, (mxX - mnX) / 2), hry = Math.max(1e-3, (mxY - mnY) / 2)
+    const NB = 48, bmax = new Float32Array(NB)
+    const binOf = (a: number) => ((Math.floor(((a + Math.PI) / (Math.PI * 2)) * NB) % NB) + NB) % NB
+    for (const l of leaves) { const ex = (l.x - hx) / hrx, ey = (l.y - hy) / hry, e = Math.hypot(ex, ey), k = binOf(Math.atan2(ey, ex)); if (e > bmax[k]) bmax[k] = e }
+    // (the outline at its tightest over three neighbouring directions: only what is truly inside it fills)
+    const rim = new Float32Array(NB)
+    for (let k = 0; k < NB; k++) rim[k] = Math.min(bmax[(k + NB - 1) % NB], bmax[k], bmax[(k + 1) % NB])
+    const stepG = clumpR * 0.9, cap = Math.ceil(leaves.length * 0.15)
+    let added = 0
+    for (let gy = mxY; gy >= hy - hry * 0.5 && added < cap; gy -= stepG) {
+      for (let gx = mnX; gx <= mxX && added < cap; gx += stepG) {
+        const ex = (gx - hx) / hrx, ey = (gy - hy) / hry
+        if (Math.hypot(ex, ey) > rim[binOf(Math.atan2(ey, ex))] * 0.9) continue
+        let best = -1, bd = Infinity
+        for (let i = 0; i < leaves.length; i++) { const d = (leaves[i].x - gx) ** 2 + (leaves[i].y - gy) ** 2; if (d < bd) { bd = d; best = i } }
+        if (best < 0 || bd < (clumpR * 1.1) ** 2) continue
+        const l = leaves[best], j = leaves.length
+        leaves.push({ ...l, x: gx, y: gy, bx: gx, by: gy, t: l.t + 0.5, r: Math.min(l.r * (1.05 + 0.2 * hsh(j)), clumpR * 1.3), a: hsh(j + 0.31) * Math.PI * 2, v: Math.floor(hsh(j + 0.11) * 4) })
+        added++
+      }
+    }
+  }
+
   // back to front: depth first, then shaded before lit
   const order = E ? coniferOrder(E) : [...leaves].sort((a, b) => a.d * 0.9 + (a.sl + a.sr) * 0.35 - (b.d * 0.9 + (b.sl + b.sr) * 0.35))
 
