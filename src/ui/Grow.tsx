@@ -1281,7 +1281,6 @@ export function Grow() {
 
   const tt = t >= model.end - 0.6 ? model.end : t
   const date = dateOf(data.year, tt)
-  const quiet = gapAt(model.gaps, tt), spell = quiet ? WEATHER[kindOf(tt)] : null
   const dark = palette(tt).dusk > 0.45
   const h = act >= 0 ? hs[act] : null
   const shade = useMemo(() => skyShade(h ? h.t : ended ? skyOf(model.name.word) : model.start), [h, ended, model])
@@ -1302,8 +1301,8 @@ export function Grow() {
         {finShown && <Finale model={model} f={fin} onCard={finish} out={!ended} quick={quick} held={held} />}
         <div className="nudge" aria-hidden><span className="w">Scroll, or press Space <i>↓</i></span><span className="n">Tap or swipe up <i>↑</i></span></div>
         <div className="hud3" aria-live="polite">
-          <b ref={hudDate}>{fmtDate(date)}</b>
-          {quiet && spell ? <span ref={hudSub}>{spell.icon} {quiet.len} quiet days</span> : <span ref={hudSub}>{fmtNum(model.commitsBy(tt))}<i className="cm"> {model.commitsBy(tt) === 1 ? 'commit' : 'commits'}</i><i className="far"> so far</i></span>}
+          <b ref={hudDate} />
+          <span ref={hudSub} />
         </div>
         <div className="topbar" onMouseDown={(e) => e.preventDefault()}>
           <SoundToggle />
