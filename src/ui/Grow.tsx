@@ -358,10 +358,11 @@ export function Grow() {
   useEffect(() => {
     if (!ended) return
     let idle = 0
+    // (after the pull-back has settled: on a slow machine drawing the card is a long frame, so not while the camera moves)
     const id = window.setTimeout(() => {
-      if (typeof window.requestIdleCallback === 'function') idle = window.requestIdleCallback(() => void drawCardAhead(data), { timeout: 700 })
+      if (typeof window.requestIdleCallback === 'function') idle = window.requestIdleCallback(() => void drawCardAhead(data), { timeout: 2500 })
       else void drawCardAhead(data)
-    }, 1000)
+    }, 2600)
     return () => { clearTimeout(id); if (idle) window.cancelIdleCallback(idle) }
   }, [ended, data])
   // (the story dissolves in from the sky of the screen before it, never from a flat colour)
@@ -781,7 +782,9 @@ export function Grow() {
       // instead of lurching at full speed the instant the target moves (exact step, any dt)
       {
         // (stiffer under a finger, so the tree keeps up with it)
-        const SP = s.touching ? 20 : SPRING
+        // (a step's glide is eased already: the year keeps close behind it, rather than a fifth of a second back, so it
+        // starts growing as the old words leave instead of after a dead beat)
+        const SP = s.touching ? 20 : s.glide && !s.glide.jump ? 36 : SPRING
         const x0 = s.p - s.target, e = Math.exp(-SP * dt), k = s.v + SP * x0
         s.p = s.target + (x0 + k * dt) * e
         s.v = (s.v - SP * k * dt) * e

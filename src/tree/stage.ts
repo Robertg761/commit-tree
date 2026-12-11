@@ -70,7 +70,8 @@ export class Governor {
     else if (GECKO && dense) this.level = 2
     // phones and tablets have dense screens and small GPUs: start a step down and let it climb
     else if (matchMedia('(pointer: coarse)').matches && dense) this.level = 1
-    else this.level = Math.max(this.level, Math.min(LAST, floor))
+    // (and never better than the start screen's meadow found this machine could keep up with)
+    this.level = Math.max(this.level, Math.min(LAST, floor))
   }
   /** Where the governor of another screen (the start screen's meadow) has settled, this visit or the last. */
   static levelOf(name: string) { return saved(name) ?? 0 }
