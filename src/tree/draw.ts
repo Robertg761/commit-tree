@@ -281,7 +281,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   // On a machine that keeps up, every leaf of the close view is drawn each frame, so each moves on
   // its own. On one that doesn't, the twigs that have finished opening are kept in two more layers
   // (behind the wood, in front of it), as the crown's clumps are.
-  const sprayCache = !still && !!nearSet && nearA > 0.99 && quality < 0.99
+  const sprayCache = !still && !!nearSet && nearA > 0.99 && quality < 0.4
   // (pulling back, the front of the crown is painted a little softer: it is fading in and moving, and
   // its canvas reaches further past the screen then)
   const kWant = [dev > 1.3 ? dev * 0.5 : quality < 0.99 ? Math.min(dev, 0.75) : dev, pulling ? Math.min(dev, 1.5) : dev, 0.3, dev, dev]
@@ -1144,7 +1144,7 @@ let hostEase = 0, hostAt = NaN
 let deepAE = 0, deepAt = NaN
 
 /** A leaf takes a day and a half to open, less in a year of only a few days. */
-const popDurOf = (m: TreeModel) => Math.max(0.15, Math.min(1.5, (m.end - m.start) / 40))
+const popDurOf = (m: TreeModel) => Math.max(0.45, Math.min(2.0, (m.end - m.start) / 35))
 
 /** Get layer i ready to repaint over the crown's extent now and a little ahead, at k device pixels per CSS pixel. */
 function layerFor(i: number, m: TreeModel, t: number, key: string, S: number, v: View, k: number, X: (x: number, y: number) => number, Y: (y: number) => number, leafK: number, W: number, H: number, ahead: number, wide = false) {

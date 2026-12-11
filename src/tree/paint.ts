@@ -224,12 +224,13 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
   for (const l of m.order) {
     if (l.nk !== 1 || l.t > to || l.t <= from || !want(l)) continue
     const age = t - l.t
-    // (and on the clock: scrolled past fast, a twig still takes over half a second to open)
-    // (it opens out and settles, no overshoot: a bounce past full size reads as a pop)
+    // (and on the clock: scrolled past fast during a glide, a twig still smoothly unfurls instead of popping at 100%)
     const raw = age / c.popDur
-    const pop = raw < 3 || arriving(l) ? arrive(l, raw, c.time, 0.6, c.still) : 1
-    const grow = pop < 1 ? pop * pop * (3 - 2 * pop) : 1
-    if (grow < 0.05) continue
+    const pop = raw < 12 || arriving(l) ? arrive(l, raw, c.time, 0.52, c.still, 12) : 1
+    const grow = pop < 1 ? 1 - Math.pow(1 - pop, 3) : 1
+    if (grow < 0.04) continue
+    const leafAlpha = pop < 0.35 ? c.alpha * (pop / 0.35) : c.alpha
+    if (leafAlpha !== g.globalAlpha) g.globalAlpha = leafAlpha
     const cx = X(l.x, l.y), cy = Y(l.y)
     if (cx < bx0 - R * 2.2 || cx > bx1 + R * 2.2 || cy < by0 - R * (droop > 0.6 ? 2.2 + WHIP * 1.6 : 2.2) || cy > by1 + R * 2.2) continue
     // where it leaves the wood
@@ -311,7 +312,7 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
       g.setTransform(tf.a * co + tf.c * si, tf.b * co + tf.d * si, (-tf.a * si + tf.c * co) * fl, (-tf.b * si + tf.d * co) * fl, tf.a * px + tf.c * py + tf.e, tf.b * px + tf.d * py + tf.f)
       const vx = (Math.floor(hash(hi + 8) * SP.LEAF_VARIANTS) % SP.LEAF_VARIANTS) * cw
       g.drawImage(atlas, vx, row * ch, cw, ch, -SP.LEAF_STEM * sc, (-SP.LEAF_CH / 2) * sc, SP.LEAF_CW * sc, SP.LEAF_CH * sc)
-      if (caps && !back) { g.globalAlpha = c.alpha * snowA; g.drawImage(caps, vx, 0, cw, ch, -SP.LEAF_STEM * sc, (-SP.LEAF_CH / 2) * sc, SP.LEAF_CW * sc, SP.LEAF_CH * sc); g.globalAlpha = c.alpha }
+      if (caps && !back) { g.globalAlpha = leafAlpha * snowA; g.drawImage(caps, vx, 0, cw, ch, -SP.LEAF_STEM * sc, (-SP.LEAF_CH / 2) * sc, SP.LEAF_CW * sc, SP.LEAF_CH * sc); g.globalAlpha = leafAlpha }
     }
     for (let i = 0; i <= n; i++) stamp(i, true)
     g.setTransform(tf)
