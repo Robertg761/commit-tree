@@ -4,6 +4,7 @@ import { loadYear } from './data'
 import { loadRepoYear } from './repo/load'
 import { RepoError, parseRepo } from './repo/github'
 import { tooQuiet } from './repo/story'
+import { covered } from './ui/meadow'
 
 export type Phase = 'home' | 'loading' | 'intro' | 'play' | 'reveal'
 export interface LoadError { message: string; kind: string; resetAt?: number; repo?: string }
@@ -229,10 +230,10 @@ export const useGame = create<State>((set) => ({
     // (a second press while it is already on its way back adds nothing: it would step back past the story)
     if (useGame.getState().phase === 'reveal' && history.state?.card) { if (!restartOnPop) { restartOnPop = true; history.back() } return }
     if (history.state?.story && history.state.at !== undefined) { const { at: _, ...rest } = history.state; void _; history.replaceState(rest, '', location.href) }
-    set((s) => ({ phase: 'play', run: null, attempt: s.attempt + 1, lightsOn: true, veilT: s.phase === 'reveal' ? 358 : 24 }))
+    set((s) => { if (s.phase === 'reveal') covered.until = performance.now() + 3000; return { phase: 'play', run: null, attempt: s.attempt + 1, lightsOn: true, veilT: s.phase === 'reveal' ? 358 : 24 } })
   },
   // (the card is a page of its own too: Back returns to the tree)
   // (unless the story was left in the quarter second its words took to fade: Back already took it elsewhere)
   finishRun: (run) => { if (useGame.getState().phase !== 'play' || useGame.getState().exiting) return; const h = navState().h; history.pushState({ card: 1, h: h >= 0 ? h + 1 : -1 }, '', location.href); set({ run, phase: 'reveal' }) },
-  backToTree: () => set((s) => ({ phase: 'play', resume: true, attempt: s.attempt + 1, veilT: 358 })),
+  backToTree: () => { covered.until = performance.now() + 3000; set((s) => ({ phase: 'play', resume: true, attempt: s.attempt + 1, veilT: 358 })) },
 }))

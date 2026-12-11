@@ -1,13 +1,7 @@
 import { useLayoutEffect, useRef } from 'react'
 import { drawBack, drawFront, drawGround } from '../tree/scene'
 import { Governor, clear, fitCanvas } from '../tree/stage'
-
-/** The last frame the meadow showed, so the tree screen can dissolve in from it rather than from a flat colour. */
-export const lastMeadow: { c: HTMLCanvasElement | null; at: number; seed: { x: number; y: number } | null } = { c: null, at: 0, seed: null }
-
-/** Until when a screen still covers the tree screen as it comes up (the share card on the way back): the tree
-    screen draws its first frame under it, with no veil of its own. */
-export const covered = { until: 0 }
+import { lastMeadow } from './meadow'
 
 /** The living meadow behind the start screen, the loading screen and the card. `dim`: the shade the screen
     above it lays over it (kept in the frame it hands on, so what comes next starts from what was seen). */

@@ -30,6 +30,11 @@ export function Reveal() {
   const [drawn, setDrawn] = useState(false)
   const [file, setFile] = useState<File | null>(null)
   const [copied, setCopied] = useState(false)
+  // (a press before the picture is ready is kept, and carried out the moment it is: never a dead button)
+  const wantRef = useRef<'share' | 'save' | null>(null)
+  const [want, setWant] = useState<'share' | 'save' | null>(null)
+  const queueWant = (w: 'share' | 'save') => { wantRef.current = w; setWant(w) }
+  const saveRef = useRef<HTMLAnchorElement>(null)
   useEffect(() => {
     const c = ref.current
     if (!c) return
@@ -45,7 +50,20 @@ export function Reveal() {
         c.width = made0.width; c.height = made0.height
         c.getContext('2d')!.drawImage(made0, 0, 0)
         setDrawn(true); sfx.sprout()
-        if (blob) { made = URL.createObjectURL(blob); setUrl(made); setFile(new File([blob], `commit-tree-${slug}.png`, { type: 'image/png' })) }
+        if (blob) {
+          made = URL.createObjectURL(blob)
+          const nextFile = new File([blob], `commit-tree-${slug}.png`, { type: 'image/png' })
+          setUrl(made); setFile(nextFile)
+          const pending = wantRef.current
+          if (pending) {
+            wantRef.current = null; setWant(null)
+            if (pending === 'share' && ((navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive ?? true)) {
+              navigator.share({ files: [nextFile], title: `Commit Tree ${data.year}`, url: location.href }).catch(() => {})
+            } else if (pending === 'save') {
+              requestAnimationFrame(() => saveRef.current?.click())
+            }
+          }
+        }
       }, Math.max(0, 80 - (performance.now() - t0)))
     })
     return () => { live = false; if (made) URL.revokeObjectURL(made) }
@@ -53,15 +71,7 @@ export function Reveal() {
   // (whether this phone can share a picture is known before the picture is: the buttons take their places once, and keep them)
   const [shareable] = useState(() => { try { return typeof navigator.canShare === 'function' && navigator.canShare({ files: [new File([new Blob(['x'], { type: 'image/png' })], 'card.png', { type: 'image/png' })] }) } catch { return false } })
   const canShareFile = shareable
-  // (a press before the picture is ready is kept, and carried out the moment it is: never a dead button)
-  const [want, setWant] = useState<'share' | 'save' | null>(null)
-  const saveRef = useRef<HTMLAnchorElement>(null)
   const share = () => { if (file) navigator.share({ files: [file], title: `Commit Tree ${data.year}`, url: location.href }).catch(() => {}) }
-  useEffect(() => {
-    if (want === 'share' && file) { setWant(null); if ((navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive ?? true) share() }
-    if (want === 'save' && url) { setWant(null); saveRef.current?.click() }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [want, file, url])
   const copy = () => { void navigator.clipboard?.writeText(location.href).then(() => { setCopied(true); sfx.tick(880); setTimeout(() => setCopied(false), 1800) }) }
   return (
     <>
@@ -76,10 +86,10 @@ export function Reveal() {
       <div className={`actions ${drawn ? 'in' : ''}`}>
         <div className="lead">
           {/* (the download is in its place from the start, and wakes when the picture is ready: nothing jumps) */}
-          {canShareFile && <button className={`button primary ${file ? '' : 'wait'}`} aria-disabled={!file} onClick={() => { if (file) share(); else setWant('share') }}>
+          {canShareFile && <button className={`button primary ${file ? '' : 'wait'}`} aria-disabled={!file} onClick={() => { if (file) share(); else queueWant('share') }}>
             <svg viewBox="0 0 24 24" aria-hidden><path d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5M6 12.5v6h12v-6" /></svg>{want === 'share' ? 'Preparing…' : 'Share card'}
           </button>}
-          <a ref={saveRef} className={`button ${canShareFile ? 'pill dark' : 'primary'} ${url ? '' : 'wait'}`} href={url ?? undefined} download={`commit-tree-${slug}.png`} aria-disabled={!url} onClick={(e) => { if (!url) { e.preventDefault(); setWant('save'); return } sfx.tick(880); setSaved(true); setTimeout(() => setSaved(false), 2200) }}>
+          <a ref={saveRef} className={`button ${canShareFile ? 'pill dark' : 'primary'} ${url ? '' : 'wait'}`} href={url ?? undefined} download={`commit-tree-${slug}.png`} aria-disabled={!url} onClick={(e) => { if (!url) { e.preventDefault(); queueWant('save'); return } sfx.tick(880); setSaved(true); setTimeout(() => setSaved(false), 2200) }}>
             <svg viewBox="0 0 24 24" aria-hidden><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14" /></svg>{(!url && !canShareFile) || want === 'save' ? 'Preparing…' : saved ? 'Saved ✓' : canShareFile ? 'Download' : 'Download card'}
           </a>
         </div>
