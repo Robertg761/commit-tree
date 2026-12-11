@@ -28,6 +28,11 @@ export interface Pace {
   posOf: (t: number) => number
 }
 
+/** Between two knots the year sets off and comes to rest over the first and last fifth of the way, rather than starting
+ *  and stopping in one frame (the tree's growth no longer jolts on at the edge of a stop). */
+const RAMP = 0.2, VMAX = 1 / (1 - RAMP)
+const ramp = (f: number) => f <= 0 ? 0 : f >= 1 ? 1 : f < RAMP ? (VMAX * f * f) / (2 * RAMP) : f > 1 - RAMP ? 1 - (VMAX * (1 - f) * (1 - f)) / (2 * RAMP) : VMAX * (f - RAMP / 2)
+const unramp = (e: number) => e <= 0 ? 0 : e >= 1 ? 1 : e < (VMAX * RAMP) / 2 ? Math.sqrt((2 * RAMP * e) / VMAX) : e > 1 - (VMAX * RAMP) / 2 ? 1 - Math.sqrt((2 * RAMP * (1 - e)) / VMAX) : e / VMAX + RAMP / 2
 const smooth = (a: number, b: number, x: number) => { const u = Math.max(0, Math.min(1, (x - a) / (b - a))); return u * u * (3 - 2 * u) }
 /** How much of a highlight shows at scroll position p, given where its stop starts. */
 export const shown = (p: number, at: number) => smooth(at, at + EDGE, p) * (1 - smooth(at + DWELL - EDGE, at + DWELL, p))
@@ -73,7 +78,7 @@ export function pace(m: TreeModel, hs: Highlight[]): Pace {
     if (q <= 0) return start
     for (let i = 1; i < knots.length; i++) if (q <= knots[i][0]) {
       const [p0] = knots[i - 1], [p1] = knots[i]
-      const f = p1 > p0 ? (q - p0) / (p1 - p0) : 1
+      const f = p1 > p0 ? ramp((q - p0) / (p1 - p0)) : 1
       return Math.min(end, tAtW(wk[i - 1] + (wk[i] - wk[i - 1]) * f))
     }
     return end
@@ -81,7 +86,7 @@ export function pace(m: TreeModel, hs: Highlight[]): Pace {
   const posOf = (tt: number) => {
     const w = W(tt)
     for (let i = 1; i < knots.length; i++) if (wk[i] >= w && wk[i] > wk[i - 1]) {
-      const f = (w - wk[i - 1]) / (wk[i] - wk[i - 1])
+      const f = unramp((w - wk[i - 1]) / (wk[i] - wk[i - 1]))
       return knots[i - 1][0] + (knots[i][0] - knots[i - 1][0]) * Math.max(0, f)
     }
     return p

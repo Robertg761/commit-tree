@@ -28,7 +28,7 @@ const PLANT_SECONDS = 3.4
 /** How tightly the year follows the scroll (rad/s): about 0.4 s to settle after a wheel step. */
 const SPRING = 10
 /** How closely the camera keeps to its path (per second): close, so a fast scroll never leaves the growth off screen. */
-const FOLLOW = 9
+const FOLLOW = 12
 /** How quickly the camera eases over to a highlight's subject, and back (per second); how far it goes is set by the scroll. */
 const LEAN = 10
 /** The fastest the camera's lean moves (px per second): a subject that appears never whips the view over. */
@@ -100,13 +100,51 @@ interface Tip { x: number; y: number; kicker: string; title: string; quote?: str
 /** How strong the veil over the stage gets for each weather (index.css .veil). */
 const VEIL: Record<WeatherKind, number> = { snow: 0.55, rain: 0.7, dry: 0.7, fog: 0.6 }
 
-type Glide = { from: number; to: number; at: number; dur: number; jump: boolean; v0: number }
-/** A glide's scroll position (px) at u (0..1): it starts at v0 (px per second) and comes to rest at `to`. */
-const glideAt = (g: Glide, u: number) => g.from + (g.to - g.from) * (3 * u * u - 2 * u * u * u) + g.v0 * g.dur * (u - 2 * u * u + u * u * u)
+/** A glide runs in story distance (Warp), not in scroll: it starts at vw (story units a second), comes to rest at w1,
+ *  and `h` is the screen's height in px. */
+type Glide = { from: number; to: number; at: number; dur: number; jump: boolean; w0: number; w1: number; vw: number; h: number; warp: Warp }
+/**
+ * Story distance along the scroll: a screen where the year moves counts in full, a screen where it stands still (the
+ * opening, a highlight's stop) counts for little. A glide eases in this distance, so its time goes to the year growing,
+ * not to crossing the stops: the year no longer races through in a short burst in the middle of a slow glide.
+ */
+interface Warp { W: (p: number) => number; P: (w: number) => number; slope: (p: number) => number }
+function warpOf(at: number[]): Warp {
+  const ps = [0], ws = [0]
+  let p = 0, w = 0
+  for (const [a, b] of [[0, OPEN], ...at.map((x) => [x, x + DWELL])]) {
+    if (a > p) { w += a - p; p = a; ps.push(p); ws.push(w) }
+    if (b > p) { w += (b - p) * STILL; p = b; ps.push(p); ws.push(w) }
+  }
+  const seg = (xs: number[], x: number) => { let i = 0; while (i < xs.length - 2 && x > xs[i + 1]) i++; return i }
+  const W = (q: number) => {
+    if (q >= ps[ps.length - 1]) return ws[ws.length - 1] + (q - ps[ps.length - 1])
+    const i = seg(ps, q), d = ps[i + 1] - ps[i]
+    return d > 0 ? ws[i] + ((ws[i + 1] - ws[i]) * (q - ps[i])) / d : ws[i]
+  }
+  const P = (x: number) => {
+    if (x >= ws[ws.length - 1]) return ps[ps.length - 1] + (x - ws[ws.length - 1])
+    const i = seg(ws, x), d = ws[i + 1] - ws[i]
+    return d > 0 ? ps[i] + ((ps[i + 1] - ps[i]) * (x - ws[i])) / d : ps[i]
+  }
+  const slope = (q: number) => {
+    if (q >= ps[ps.length - 1]) return 1
+    const i = seg(ps, q), d = ps[i + 1] - ps[i]
+    return d > 0 ? (ws[i + 1] - ws[i]) / d : 1
+  }
+  return { W, P, slope }
+}
+/** How much a screen of scroll where the year stands still counts in a glide's distance. */
+const STILL = 0.2
+/** A glide's story distance at u (0..1). */
+const glideW = (g: Glide, u: number) => g.w0 + (g.w1 - g.w0) * (3 * u * u - 2 * u * u * u) + g.vw * g.dur * (u - 2 * u * u + u * u * u)
+/** A glide's scroll position (px) at u (0..1). */
+const glideAt = (g: Glide, u: number) => g.warp.P(glideW(g, u)) * g.h
 /** Its speed now, px per second. */
 function glideSpeed(g: Glide, now: number) {
   const u = Math.max(0, Math.min(1, (now - g.at) / 1000 / g.dur))
-  return ((g.to - g.from) * (6 * u - 6 * u * u)) / g.dur + g.v0 * (1 - 4 * u + 3 * u * u)
+  const vw = ((g.w1 - g.w0) * (6 * u - 6 * u * u)) / g.dur + g.vw * (1 - 4 * u + 3 * u * u)
+  return (vw / Math.max(0.05, g.warp.slope(glideAt(g, u) / g.h))) * g.h
 }
 
 /** What is under the pointer, in tree space. `twig`: in the close view, the radius on screen of a twig of leaves (0 when pulled back). */
@@ -299,7 +337,7 @@ export function Grow() {
   const fogbank = useRef<HTMLDivElement>(null)
   const barFill = useRef<HTMLElement>(null)
   const barSeed = useRef<HTMLElement>(null)
-  const st = useRef({ t: model.start, p: 0, target: 0, plant: 0, view: null as View | null, cam: null as View | null, camW: 0, camH: 0, tween: null as { from: View; at: number; dur: number; ease: (u: number) => number } | null, glide: null as Glide | null, dir: 1, hold: 0, lowWait: false, sub: null as { x: number; y: number; r: number } | null, text: null as { x0: number; y0: number; x1: number; y1: number } | null, finAt: 0, lastDay: -1, endAt: 0, quietWas: 0, gust: 0, lastT: model.start, fx: new Fx(), shook: 0, finWas: false, v: 0, twig: 0, act: -1, lean: { x: 0, y: 0 }, halo: 0, keep: { x0: 0, x1: 0, y0: 0, y1: 0 }, leave: null as { i: number; at: number; dir: number } | null, vis: 0, tap: null as { x: number; y: number; at: number } | null, holdQ: 1, holdSky: 1, wideWas: false, resumed: false, pv: 0, catch: null as { p: number; until: number } | null, restAt: 0, lastInput: 0, wxs: { ...CLEAR } as Weather, wxv: { quiet: 0, snow: 0, rain: 0, dry: 0, fog: 0, cold: 0, bow: 0 }, finSky: 0, seedFrom: null as { x: number; y: number } | null, bornAt: 0, baseX: null as number | null, queued: 0, glideX: null as { from: number; to: number } | null, jumped: 0, dissolveAt: 0, touching: false, finOff: 0, going: null as number | null, clampTop: -1, ringA: 0, subWas: null as { x: number; y: number } | null, still: 0, leanV: { x: 0, y: 0 }, wheelAt: 0, wheelGap: 30, firstAt: 0, unveilWait: false, hurry: false, lastTap: 0, hoverAt: 0, openBand: null as { y0: number; y1: number } | null, unveilJump: 0, snapLean: false, subMix: 0, fruitDue: false, flashAt: 0, goUntil: 0, holdLevel: 0, leanGap: 0, ovs: 0, actAt: 0, holdN: 0, shookAt: 0 })
+  const st = useRef({ t: model.start, p: 0, target: 0, plant: 0, view: null as View | null, cam: null as View | null, camW: 0, camH: 0, tween: null as { from: View; at: number; dur: number; ease: (u: number) => number } | null, glide: null as Glide | null, dir: 1, hold: 0, lowWait: false, sub: null as { x: number; y: number; r: number } | null, text: null as { x0: number; y0: number; x1: number; y1: number } | null, finAt: 0, lastDay: -1, endAt: 0, quietWas: 0, gust: 0, lastT: model.start, fx: new Fx(), shook: 0, finWas: false, v: 0, twig: 0, act: -1, lean: { x: 0, y: 0 }, halo: 0, keep: { x0: 0, x1: 0, y0: 0, y1: 0 }, leave: null as { i: number; at: number; dir: number } | null, vis: 0, tap: null as { x: number; y: number; at: number } | null, holdQ: 1, holdSky: 1, wideWas: false, resumed: false, pv: 0, catch: null as { p: number; until: number } | null, restAt: 0, lastInput: 0, wxs: { ...CLEAR } as Weather, wxv: { quiet: 0, snow: 0, rain: 0, dry: 0, fog: 0, cold: 0, bow: 0 }, finSky: 0, seedFrom: null as { x: number; y: number } | null, bornAt: 0, baseX: null as number | null, queued: 0, glideX: null as { from: number; to: number } | null, jumped: 0, dissolveAt: 0, touching: false, finOff: 0, going: null as number | null, clampTop: -1, ringA: 0, subWas: null as { x: number; y: number } | null, still: 0, leanV: { x: 0, y: 0 }, wheelAt: 0, wheelGap: 30, firstAt: 0, unveilWait: false, hurry: false, lastTap: 0, hoverAt: 0, openBand: null as { y0: number; y1: number } | null, unveilJump: 0, snapLean: false, subMix: 0, fruitDue: false, flashAt: 0, goUntil: 0, holdLevel: 0, leanGap: 0, ovs: 0, actAt: 0, holdN: 0, shookAt: 0, camV: [0, 0, 0] })
   // (where to open: a link with &at=N or &at=end, or back from the share card at the finale)
   const [resume] = useState<number | 'end' | null>(() => {
     const r = useGame.getState().resume
@@ -416,7 +454,9 @@ export function Grow() {
 
   /** Carry the scroll to p (screens) over a moment, as the loop's own animation; `jump` passes over
    *  the highlights on the way without showing them. A wheel, a touch or a key stops it. */
-  const glideTo = useCallback((p: number, jump: boolean, dur?: number, vStart = 0) => {
+  const warp = useMemo(() => warpOf(pc.at), [pc])
+  /** `launch`: set off at this share of the glide's average speed (from rest). */
+  const glideTo = useCallback((p: number, jump: boolean, dur?: number, vStart = 0, launch = 0) => {
     const el = scroller.current, s = st.current
     if (!el) return
     const H = Math.max(1, el.clientHeight), from = el.scrollTop, to = Math.max(0, Math.min(el.scrollHeight - H, p * H))
@@ -456,17 +496,21 @@ export function Grow() {
       if (to < el.scrollHeight - H - 2) s.fx.ps = s.fx.ps.filter((q) => q.kind !== 'lantern')
       return
     }
-    const now = performance.now(), g0 = s.glide, T = dur ?? Math.min(1.9, 0.6 + 0.36 * dp)
+    const w0 = warp.W(from / H), w1 = warp.W(to / H), D = Math.abs(w1 - w0)
+    // (as long as the story distance asks: a step of a month or so about 1.7 s, a long one up to 2.8 s)
+    const now = performance.now(), g0 = s.glide, T = dur ?? Math.min(2.6, 0.95 + 1.1 * D)
     // (a glide started while another runs carries on at that one's speed, so a second key press never
     // stalls it; one that turns back starts from rest, and none sets off faster than it can stop)
-    let v0 = g0 ? glideSpeed(g0, now) : vStart
+    const v0 = g0 ? glideSpeed(g0, now) : vStart
+    let vw = (v0 / H) * warp.slope(from / H)
     // (from rest on a highlight the first part of the way is its own dwell, where the year stands still: so it
-    // sets off briskly through that, and the tree starts growing as the words fade, not half a second later)
+    // sets off at once through that, and the tree starts growing as the words fade, not half a second later)
     const P0 = from / H
-    if (!g0 && Math.abs(v0) < 1 && pc.at.some((a) => P0 >= a - 0.02 && P0 <= a + DWELL + 0.02)) v0 = Math.sign(to - from) * 1.7 * Math.abs(to - from) / T
-    if (Math.sign(v0) !== Math.sign(to - from)) v0 = 0
-    else v0 = Math.sign(v0) * Math.min(Math.abs(v0), (2.5 * Math.abs(to - from)) / T)
-    s.glide = { from, to, at: now, dur: T, jump: jump && dp > 1.1, v0 }
+    if (!g0 && Math.abs(v0) < 1 && pc.at.some((a) => P0 >= a - 0.02 && P0 <= a + DWELL + 0.02)) vw = Math.sign(w1 - w0) * 1.1 * D / T
+    if (!g0 && launch) vw = Math.sign(w1 - w0) * launch * D / T
+    if (Math.sign(vw) !== Math.sign(w1 - w0)) vw = 0
+    else vw = Math.sign(vw) * Math.min(Math.abs(vw), (2.5 * D) / T)
+    s.glide = { from, to, at: now, dur: T, jump: jump && dp > 1.1, w0, w1, vw, h: H, warp }
     // the highlight being left fades over a quarter second, and stays gone while the scroll carries on away
     const i = s.act
     if (i >= 0) {
@@ -474,7 +518,7 @@ export function Grow() {
       if (P >= pc.at[i] - 0.03 && P <= pc.at[i] + DWELL + 0.03) s.leave = null
       else if (!s.leave || s.leave.i !== i) s.leave = { i, at: now, dir: Math.sign(to - from) }
     }
-  }, [pc, model])
+  }, [pc, model, warp])
 
   // read the scroll, in screens. When it comes to rest it goes on to the next stop (a highlight, or
   // the finale), or back to the one it was only nudged off: every gesture is one step of the story.
@@ -675,7 +719,9 @@ export function Grow() {
     const c = canvas.current!, g = c.getContext('2d')!
     const sc = sky.current!, sg = sc.getContext('2d', { alpha: false })!
     const stg = stage.current!, el = scroller.current!
-    const gov = new Governor(), meter = new Meter(c.parentElement)
+    // (it starts where it settled last time, and no higher than the start screen's meadow could hold)
+    const gov = new Governor('tree', Governor.levelOf('meadow')), meter = new Meter(c.parentElement)
+    setLowFx(gov.lowFx)
     const totalAt = pc.at.length && hs[pc.at.length - 1].id === 'leaves' ? pc.at.length - 1 : -1
     // (the finale comes in at the very end; it goes once the scroll is back at the last highlight's end)
     const finP = pc.posOf(model.end - 0.6), lastE = pc.at.length ? pc.at[pc.at.length - 1] + DWELL : 0
@@ -697,12 +743,22 @@ export function Grow() {
       // glass blur behind the words is only dropped between highlights, never while one is being read)
       // (it keeps learning while a highlight holds the picture, so a slow machine steps down over the first few moments
       // rather than only in the short glides between them; one step at most per hold, as the held frames don't get cheaper)
-      if (prev) { if (s.plant >= 1 && s.p > OPEN * 0.8 && (!s.hold || gov.level === s.holdLevel) && gov.frame(now - prev)) s.lowWait = true; meter.frame(now - prev, gov) }
+      // (from the seed going in, after the first few frames of setting up: a slow machine finds its level in the first
+      // second, not after the opening; but only steps up once the tree is growing, the opening's sapling is cheap)
+      // (and when the frames are very slow, a held highlight lets go of its resolution too: ten frames a second is worse)
+      if (prev) {
+        const learn = now - s.firstAt > 600 && (!s.hold || gov.level === s.holdLevel || gov.urgent)
+        if (learn && gov.frame(now - prev, s.plant >= 1 && s.p > OPEN * 0.8)) {
+          s.lowWait = true
+          if (s.hold && gov.urgent) { s.hold = gov.dpr; s.holdQ = gov.quality; s.holdSky = gov.skyScale; s.holdLevel = gov.level }
+        }
+        meter.frame(now - prev, gov)
+      }
       // a glide (a key, a click on the month bar, settling onto a highlight) moves the scroll itself
       if (s.glide) {
         const gl = s.glide
         // (one asked for while the seed is planted waits for it, then sets off from where the scroll is held)
-        if (s.plant < 1) { gl.at = now; gl.from = el.scrollTop; gl.v0 = 0 }
+        if (s.plant < 1) { gl.at = now; gl.from = el.scrollTop; gl.w0 = gl.warp.W(el.scrollTop / gl.h); gl.vw = 0 }
         const u = Math.max(0, Math.min(1, (now - gl.at) / 1000 / gl.dur))
         el.scrollTop = glideAt(gl, u)
         s.target = el.scrollTop / Math.max(1, el.clientHeight)
@@ -980,17 +1036,24 @@ export function Grow() {
       s.leanGap = Math.abs(lx - s.lean.x) + Math.abs(ly - s.lean.y) + blendLeft
       if (whole) { s.lean.x = 0; s.lean.y = 0; s.leanV.x = 0; s.leanV.y = 0 }
       target.x0 += s.lean.x; target.gy += s.lean.y
-      if (!s.cam || s.camW !== W || s.camH !== H) { s.cam = { ...target }; s.camW = W; s.camH = H; s.tween = null }
+      if (!s.cam || s.camW !== W || s.camH !== H) { s.cam = { ...target }; s.camW = W; s.camH = H; s.tween = null; s.camV = [0, 0, 0] }
       else if (s.tween) {
         const uu = (now - s.tween.at) / 1000 / s.tween.dur
+        s.camV = [0, 0, 0]
         if (uu >= 1) { s.cam = { ...target }; s.tween = null }
         else s.cam = zoomBetween(s.tween.from, target, s.tween.ease(uu), W, H)
       } else {
-        const k = 1 - Math.exp(-dt * FOLLOW)
         // (the zoom eases toward the tree's size on screen, not the camera's own number: the tree grows
         // with the day at once, and a camera easing behind it made a busy day swell and settle back)
-        const g1 = model.scale(tc), g0 = camG || g1, now0 = s.cam.s * g0
-        s.cam = { s: (now0 + (target.s * g1 - now0) * k) / g1, x0: s.cam.x0 + (target.x0 - s.cam.x0) * k, gy: s.cam.gy + (target.gy - s.cam.gy) * k }
+        // (on a spring that keeps its speed, not a one-step follow: a jump in where it is headed (the first commit, a
+        // branch taking over the climb) bends its path instead of whipping it across in a frame)
+        const g1 = model.scale(tc), g0 = camG || g1
+        const cur = [s.cam.s * g0, s.cam.x0, s.cam.gy], want = [target.s * g1, target.x0, target.gy], cv = s.camV
+        for (let n = Math.ceil(dt * 60), k = 0; k < n; k++) for (let j = 0; j < 3; j++) {
+          const h = dt / n, a = FOLLOW * FOLLOW * (want[j] - cur[j]) - 2 * FOLLOW * cv[j]
+          cv[j] += a * h; cur[j] += cv[j] * h
+        }
+        s.cam = { s: cur[0] / g1, x0: cur[1], gy: cur[2] }
         // (and the camera itself still on its way there: the words wait for it to be nearly in place)
         s.leanGap += 0.5 * (Math.abs(target.x0 - s.cam.x0) + Math.abs(target.gy - s.cam.gy))
       }
@@ -1162,9 +1225,9 @@ export function Grow() {
   const onGo = () => {
     const el = scroller.current, s = st.current
     if (!el) return
-    s.goUntil = performance.now() + 2400
-    const to = pc.at.length ? pc.at[0] + DWELL / 2 : pc.length, H = Math.max(1, el.clientHeight)
-    glideTo(to, false, 2.2, ((to * H - el.scrollTop) / 2.2) * 0.9)
+    s.goUntil = performance.now() + 3000
+    const to = pc.at.length ? pc.at[0] + DWELL / 2 : pc.length
+    glideTo(to, false, 2.8, 0, 0.9)
     sfx.tick(660)
   }
   // (the finale's words and the bars fade first, a quarter second; the tree stays and the share screen dissolves up through it)

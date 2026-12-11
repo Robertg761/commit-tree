@@ -16,6 +16,17 @@ const LEVELS = [
 const LAST = LEVELS.length - 1
 // read once at startup: the app rewrites the address bar after loading a year
 const PARAMS = new URLSearchParams(location.search)
+/** Firefox and its kin (Zen, LibreWolf): on Linux their canvas is drawn on the CPU, and their glass blur is costly. */
+export const GECKO = typeof navigator !== 'undefined' && /\bGecko\/\d/.test(navigator.userAgent) && !/like Gecko/.test(navigator.userAgent)
+/** What each screen's governor last settled on (this visit, and the last one): the tree starts where it left off,
+ *  and never above where the start screen's meadow, a cheaper picture, had to go. */
+if (GECKO && typeof document !== 'undefined') document.documentElement.classList.add('gecko')
+const learned = new Map<string, number>()
+const saved = (name: string) => {
+  if (learned.has(name)) return learned.get(name)!
+  try { const v = localStorage.getItem(`ct-q-${name}`); return v === null || isNaN(+v) ? null : Math.max(0, Math.min(LAST, Math.round(+v))) } catch { return null }
+}
+const save = (name: string, l: number) => { learned.set(name, l); try { localStorage.setItem(`ct-q-${name}`, String(l)) } catch { /* private mode */ } }
 
 export class Governor {
   level = 0
@@ -27,6 +38,9 @@ export class Governor {
   /** The best level this machine has held. An upgrade that fails raises it. */
   private best = 0
   private tried = -1
+  /** The median frame before the last step down, and the level it was at: a step that buys nothing is taken back. */
+  private before = 0
+  private from = -1
   /** The display's own frame interval, measured from requestAnimationFrame. */
   vsync = 1000 / 60
   /** On a 120 Hz (or faster) screen that we can't fill, draw every other refresh: an even 60 beats an uneven 90. */
@@ -36,21 +50,39 @@ export class Governor {
   private lastTick = 0
   private lastDraw = 0
 
-  constructor() {
+  /** The lowest level worth going to: set when a step down was found to buy nothing. */
+  private floor = LAST
+  /** The last frames were very slow (under about 22 fps): the change is due even while a highlight holds the picture. */
+  urgent = false
+  private readonly name: string
+
+  constructor(name = 'meadow', floor = 0) {
+    this.name = name
     const q = PARAMS.get('q')
     this.pinned = q !== null && q !== '' && !isNaN(+q)
-    if (this.pinned) this.level = Math.max(0, Math.min(LAST, Math.round(+q!)))
+    const dense = (window.devicePixelRatio || 1) > 1.5
+    if (this.pinned) { this.level = Math.max(0, Math.min(LAST, Math.round(+q!))); return }
+    // (a returning visit starts a step better than it left off: one slow visit, a busy machine, doesn't make every
+    // later one soft from the first frame)
+    const was = saved(name)
+    if (was !== null) this.level = Math.max(0, was - 1)
+    // Firefox on a dense screen: its canvas is often drawn on the CPU, so start at a third of the pixels and let it climb
+    else if (GECKO && dense) this.level = 2
     // phones and tablets have dense screens and small GPUs: start a step down and let it climb
-    else if (matchMedia('(pointer: coarse)').matches && (window.devicePixelRatio || 1) > 1.5) this.level = 1
+    else if (matchMedia('(pointer: coarse)').matches && dense) this.level = 1
+    else this.level = Math.max(this.level, Math.min(LAST, floor))
   }
+  /** Where the governor of another screen (the start screen's meadow) has settled, this visit or the last. */
+  static levelOf(name: string) { return saved(name) ?? 0 }
   /** Pixel ratio for the tree canvas. */
   get dpr() { return Math.min(window.devicePixelRatio || 1, LEVELS[this.level].dpr) }
   /** Pixels per CSS pixel for the scenery canvas. */
   get skyScale() { return Math.min(window.devicePixelRatio || 1, 1) * LEVELS[this.level].sky }
   /** 1 at full quality, down to 0 at the lowest step: for the tree's own detail. */
   get quality() { return 1 - this.level / LAST }
-  /** Glass blur behind the HUD is dropped on the two lowest steps. */
-  get lowFx() { return this.level >= LAST - 1 }
+  /** Glass blur behind the words and the HUD is dropped once the machine has had to step down (and always in
+   *  Firefox, where it is costly), so that resolution is the last thing to go. */
+  get lowFx() { return GECKO || this.level >= 1 }
 
   /** Call on every requestAnimationFrame. False means skip drawing this one (we're pacing to half the refresh). */
   due(now: number) {
@@ -72,27 +104,42 @@ export class Governor {
     return true
   }
 
-  /** Feed one drawn frame's interval in ms. Returns true when the level changed. */
-  frame(ms: number) {
-    if (this.pinned || ms <= 0 || ms > 250) return false // a stall (tab switch, GC, resize), not a trend
+  /** Feed one drawn frame's interval in ms. Returns true when the level changed. `up`: it may also step up (not
+   *  while the picture is cheaper than usual, as in the opening). */
+  frame(ms: number, up = true) {
+    if (this.pinned || ms <= 0 || ms > 400) return false // a stall (tab switch, GC, resize), not a trend
     this.hist.push(ms)
     if (this.hist.length > 30) this.hist.shift()
     this.since += ms
-    if (this.hist.length < 30 || this.since < 800) return false
+    // (a decision within half a second, however slow the frames: at ten a second, thirty frames was three seconds a step)
+    const n = this.hist.length
+    if (n < 8 || this.since < 450) return false
     const s = [...this.hist].sort((a, b) => a - b)
-    const median = s[15], p90 = s[27]
+    const median = s[n >> 1], p90 = s[Math.min(n - 1, Math.floor(n * 0.9))]
+    this.urgent = median > 45
     // a fast screen we keep missing: pace to every other refresh before giving up any resolution
-    if (!this.capped && this.vsync < 12 && this.hist.filter((x) => x > this.vsync * 1.5).length > 6) {
+    if (!this.capped && this.vsync < 12 && this.hist.filter((x) => x > this.vsync * 1.5).length > n * 0.2) {
       this.capped = true
       this.hist = []; this.since = 0; this.smooth = 0
       return false
     }
-    // below ~48 fps: step down
-    if (median > 21 && this.level < LAST) {
+    // a step down that didn't make the frames at least an eighth quicker cost sharpness for nothing (the time goes on
+    // drawing, not on pixels): back up, and no lower from here on
+    if (this.from >= 0 && n >= 20) {
+      const gained = median < this.before * 0.88
+      const from = this.from
+      this.from = -1
+      if (!gained) { this.floor = from; this.set(from); this.best = Math.max(this.best, from); return true }
+    }
+    // below ~48 fps: step down; below ~22, two steps at once (only on a full window: the first frames of a screen are
+    // its slowest, setting things up)
+    if (median > 21 && this.level < LAST && this.level < this.floor) {
       if (this.tried === this.level && this.since < 5000) this.best = this.level + 1 // the last upgrade didn't hold
-      this.set(this.level + 1)
+      this.before = median; this.from = this.level
+      this.set(Math.min(LAST, this.floor, this.level + (median > 45 && n >= 30 ? 2 : 1)))
       return true
     }
+    if (!up) { this.smooth = 0; return false }
     // steady 60 (or better) for a few seconds: try a step up, unless that step already failed here
     this.smooth = p90 < 18.5 ? this.smooth + ms : 0
     if (this.smooth > 4000 && this.level > this.best) {
@@ -102,7 +149,7 @@ export class Governor {
     }
     return false
   }
-  private set(l: number) { this.level = l; this.hist = []; this.since = 0; this.smooth = 0 }
+  private set(l: number) { this.level = l; this.hist = []; this.since = 0; this.smooth = 0; save(this.name, l) }
 }
 
 /** Size a canvas to W x H CSS pixels at `scale` device pixels each, and return its context, scaled to CSS pixels. */

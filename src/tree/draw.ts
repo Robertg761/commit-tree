@@ -446,6 +446,11 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   const leadPx = Math.max(0.02, m.leadAt(t)) * S
   const willowR = m.style.kind === 'willow' && m.limbs.length > 1 ? willowReach(m) : null
   tips.length = 0; crotches.length = 0
+  // (the wood under what the story is showing (a bird's perch, a critter's branch) is painted as bark at every level of
+  // detail: on a slow machine's lower level it was a flat tone, so there was no wood there for the bird to stand on, and
+  // the Birds moment showed an empty branch)
+  const held = new Set<number>()
+  for (const k of [...m.birds, ...m.critters] as { ab?: number }[]) if (k.ab !== undefined && k.ab >= 0 && pinned(k)) held.add(k.ab)
   for (let bi = 0; bi < bs.length; bi++) {
     const b = bs[bi]
     // base radius from the commits flowing through it; never more than a share of the wood it grows from
@@ -582,7 +587,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     // flat-cut foot sticks out beside the other's end like a pipe fitting
     // (thick wood is painted a branch at a time, the newest first, so there the end of the wood it
     // grows from is painted over its foot anyway; its bark is laid along the model's points, so no extra points there)
-    const thick = maxR >= (quality >= 0.5 ? BARK_MIN + (1 - quality) * 3 : 15)
+    const thick = maxR >= (quality >= 0.5 ? BARK_MIN + (1 - quality) * 3 : 15) || (held.has(bi) && maxR >= BARK_MIN)
     if (!thick && b.kind >= 1 && b.kind <= 3 && cnt >= 2) {
       const dx = PX[1] - PX[0], dy = PY[1] - PY[0], l = Math.hypot(dx, dy) || 1, r0 = PR[0]
       for (let i = cnt - 1; i >= 0; i--) { PX[i + 3] = PX[i]; PY[i + 3] = PY[i]; PR[i + 3] = PR[i] }

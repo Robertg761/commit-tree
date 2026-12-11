@@ -20,7 +20,7 @@ button.primary, .button.primary { background: linear-gradient(180deg, #ffd27f, #
 button.primary:hover, .button.primary:hover { box-shadow: 0 10px 28px rgba(255, 170, 60, .6), inset 0 1px 0 rgba(255,255,255,.6); }
 button.link { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; text-underline-offset: 3px; font-weight: 600; box-shadow: none; }
 button.link:hover { transform: none; }
-.glass { background: rgba(255, 255, 255, .18); border: 1px solid rgba(255, 255, 255, .35); backdrop-filter: blur(14px) saturate(1.4); -webkit-backdrop-filter: blur(14px) saturate(1.4); box-shadow: 0 8px 30px rgba(20, 20, 50, .18); }
+.glass { background: rgba(255, 255, 255, .18); border: 1px solid rgba(255, 255, 255, .35); backdrop-filter: blur(14px) saturate(1.4); box-shadow: 0 8px 30px rgba(20, 20, 50, .18); }
 .pill { border-radius: 999px; padding: .5em 1em; font-size: .9rem; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.25); }
 .pill:hover { background: rgba(255, 255, 255, .3); }
 .row { display: flex; gap: .55rem; align-items: center; flex-wrap: wrap; }
@@ -54,7 +54,7 @@ canvas.backdrop { position: fixed; inset: 0; width: 100%; height: 100%; }
 .err { color: #fff; background: rgba(160, 30, 40, .55); backdrop-filter: blur(10px); border: 1px solid rgba(255, 180, 170, .5); border-radius: 14px; padding: .6em .9em; font-size: .92rem; text-align: left; margin-top: .8rem; }
 .examples { display: flex; flex-wrap: wrap; gap: .45rem; justify-content: center; align-items: center; margin: 1.2rem 0 .6rem; }
 .examples small { width: 100%; font-size: .8rem; font-weight: 650; color: #fff4e6; text-shadow: 0 1px 2px rgba(30, 16, 50, .7), 0 1px 10px rgba(30, 16, 50, .8); }
-.examples .pill.dark { min-height: 40px; color: #fff4e4; font-weight: 650; background: rgba(28, 20, 52, .5); border: 1px solid rgba(255, 255, 255, .28); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); text-shadow: none; }
+.examples .pill.dark { min-height: 40px; color: #fff4e4; font-weight: 650; background: rgba(28, 20, 52, .5); border: 1px solid rgba(255, 255, 255, .28); backdrop-filter: blur(10px); text-shadow: none; }
 .examples .star { background: rgba(120, 70, 20, .55); border-color: rgba(255, 220, 150, .7); color: #ffe7b8; }
 .fine { font-size: .84rem; font-weight: 550; color: #fff6ea; text-shadow: 0 1px 2px rgba(30, 16, 50, .7), 0 1px 10px rgba(30, 16, 50, .8); margin: .5rem 0; }
 .fine.legend { display: flex; flex-wrap: wrap; justify-content: center; gap: .3rem 1.1rem; }
@@ -104,7 +104,7 @@ canvas.tree { touch-action: pan-y; cursor: default; }
 }
 .grow.lowfx .post > .grain { display: none; }
 /* on the slowest machines, a plain tint instead of a live blur behind the glass */
-.grow.lowfx .glass { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(255, 255, 255, .24); }
+.grow.lowfx .glass { backdrop-filter: none; background: rgba(255, 255, 255, .24); }
 .fpsmeter { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 9; font: 700 12px/1 ui-monospace, Menlo, Consolas, monospace; color: #fff; background: rgba(0, 0, 0, .55); padding: 5px 8px; border-radius: 8px; pointer-events: none; }
 .tip { position: absolute; z-index: 5; max-width: 290px; background: rgba(30, 20, 14, .92); color: #fff3dc; border-radius: 14px; padding: .6em .85em; display: flex; flex-direction: column; gap: .15rem; pointer-events: none; box-shadow: 0 10px 30px rgba(0,0,0,.35); font-size: .9rem; animation: fade .15s; }
 .tip small { color: #ffb88a; text-transform: uppercase; letter-spacing: .08em; font-weight: 800; font-size: .66rem; }
@@ -115,14 +115,21 @@ canvas.tree { touch-action: pan-y; cursor: default; }
 
 /* ---- the year's highlights, set on the scene (one at a time; the loop sets --hv, --hy, --ov, --pv on the stage) ---- */
 .stage { --cream: #fff8ea; --soft: #fff1dd; --pale: #ffe3b5; --gilt: #ffc857; --sc: 24, 15, 48; --sd: 24, 15, 48; --fa: .5; --hv: 0; --hy: 0; --ov: 0; --pv: 0; }
-.hl-fade { position: absolute; z-index: 2; pointer-events: none; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); background: rgba(var(--sc), min(.78, calc(var(--fa) + .16))); }
+.hl-fade { position: absolute; z-index: 2; pointer-events: none; backdrop-filter: blur(14px); background: rgba(var(--sc), min(.78, calc(var(--fa) + .16))); }
 .hl-fade.wide { background: rgba(var(--sc), var(--fa)); -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 0%, rgba(0,0,0,.9) 24%, rgba(0,0,0,.7) 40%, rgba(0,0,0,.46) 56%, rgba(0,0,0,.25) 70%, rgba(0,0,0,.1) 84%, transparent 100%); mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 0%, rgba(0,0,0,.9) 24%, rgba(0,0,0,.7) 40%, rgba(0,0,0,.46) 56%, rgba(0,0,0,.25) 70%, rgba(0,0,0,.1) 84%, transparent 100%); }
 .hl-fade.soft { background: rgba(var(--sc), calc(var(--fa) * .8)); }
 .hl-fade:not(.wide) { -webkit-mask-image: linear-gradient(180deg, transparent 0px, #000 92px); mask-image: linear-gradient(180deg, transparent 0px, #000 92px); }
 .hl-fade.top:not(.wide) { -webkit-mask-image: linear-gradient(180deg, #000 0px, #000 calc(100% - 92px), transparent 100%); mask-image: linear-gradient(180deg, #000 0px, #000 calc(100% - 92px), transparent 100%); }
 .hl-fade.hv { opacity: var(--hv); }
 .hl-fade.ov { opacity: var(--ov); }
-.grow.lowfx .hl-fade { backdrop-filter: none; -webkit-backdrop-filter: none; }
+.grow.lowfx .hl-fade { backdrop-filter: none; }
+/* (no glass blur at all once the machine has stepped down, nor ever in Firefox: blurring what is behind a moving picture
+   costs a full pass over it every frame) */
+.grow.lowfx *, .gecko * { backdrop-filter: none !important; }
+/* (without the blur, the glass on the tree screen is a dark tint, like the share screen's buttons, and the band behind a
+   highlight's words is a little deeper, standing in for the blur) */
+.grow.lowfx .glass, .gecko .grow .glass { background: rgba(18, 14, 40, .5); border-color: rgba(255, 255, 255, .22); }
+.grow.lowfx .hl-fade, .gecko .grow .hl-fade { background: rgba(var(--sc), min(.86, calc(var(--fa) + .24))); }
 
 .hl { position: absolute; z-index: 4; color: var(--cream); pointer-events: none; }
 .hl > * { margin: 0; }
@@ -197,7 +204,7 @@ canvas.tree { touch-action: pan-y; cursor: default; }
 .only-narrow { display: none; }
 
 /* ---- between highlights: the date and the commits so far, one quiet line, top left ---- */
-.hud3 { position: absolute; top: 14px; left: 16px; z-index: 4; display: flex; align-items: center; gap: .55rem; min-height: 44px; padding: 0 1.05rem; border-radius: 999px; color: #fff; pointer-events: none; font: 650 .95rem/1 var(--sans); font-variant-numeric: tabular-nums; text-shadow: 0 1px 3px rgba(0, 0, 0, .3); background: rgba(22, 18, 44, .36); border: 1px solid rgba(255, 255, 255, .2); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); opacity: var(--pv); }
+.hud3 { position: absolute; top: 14px; left: 16px; z-index: 4; display: flex; align-items: center; gap: .55rem; min-height: 44px; padding: 0 1.05rem; border-radius: 999px; color: #fff; pointer-events: none; font: 650 .95rem/1 var(--sans); font-variant-numeric: tabular-nums; text-shadow: 0 1px 3px rgba(0, 0, 0, .3); background: rgba(22, 18, 44, .36); border: 1px solid rgba(255, 255, 255, .2); backdrop-filter: blur(10px); opacity: var(--pv); }
 .hud3 b { font-weight: 800; }
 .hud3 span { opacity: .85; font-weight: 600; }
 .hud3 i { font-style: normal; }
@@ -352,7 +359,7 @@ canvas.tree { touch-action: pan-y; cursor: default; }
 .actions .button.primary { padding: 0 1.5em; min-height: 48px; }
 .actions .button svg, .actions .pill svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .actions .button.primary.wait { opacity: .55; pointer-events: none; }
-.actions .pill.dark { min-height: 48px; padding: 0 1.15em; color: #fff4e4; background: rgba(18, 14, 40, .62); border: 1px solid rgba(255, 255, 255, .22); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); font-weight: 650; text-shadow: none; }
+.actions .pill.dark { min-height: 48px; padding: 0 1.15em; color: #fff4e4; background: rgba(18, 14, 40, .62); border: 1px solid rgba(255, 255, 255, .22); backdrop-filter: blur(10px); font-weight: 650; text-shadow: none; }
 /* the share screen: the scene behind the card steps back */
 .overlay.ph-reveal { background: rgba(12, 10, 32, .5); animation: screen-in .6s ease backwards; }
 @keyframes dim-in { from { background: rgba(12, 10, 32, 0); } }
@@ -408,7 +415,7 @@ canvas.tree { touch-action: pan-y; cursor: default; }
 .hl.open.bot, .hl-fade.ov.only-narrow { opacity: var(--ov2); }
 .hl-how { margin: .75rem 0 0; text-wrap: pretty; font: 550 .86rem/1.35 var(--sans); color: rgba(255, 246, 230, .88); text-shadow: 0 1px 8px rgba(12, 10, 30, .6); }
 /* a hint to keep going, after a pause */
-.nudge { position: absolute; z-index: 4; left: 50%; bottom: 96px; transform: translate(-50%, 6px); display: flex; align-items: center; min-height: 36px; padding: 0 1rem; border-radius: 999px; font: 650 .84rem/1 var(--sans); color: #fff4e4; background: rgba(18, 14, 40, .5); border: 1px solid rgba(255, 255, 255, .18); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); opacity: 0; pointer-events: none; transition: opacity .6s ease, transform .6s ease; }
+.nudge { position: absolute; z-index: 4; left: 50%; bottom: 96px; transform: translate(-50%, 6px); display: flex; align-items: center; min-height: 36px; padding: 0 1rem; border-radius: 999px; font: 650 .84rem/1 var(--sans); color: #fff4e4; background: rgba(18, 14, 40, .5); border: 1px solid rgba(255, 255, 255, .18); backdrop-filter: blur(8px); opacity: 0; pointer-events: none; transition: opacity .6s ease, transform .6s ease; }
 .nudge i { display: inline-block; font-style: normal; margin-left: .3em; animation: nudge 1.6s ease-in-out infinite; }
 .nudge .n { display: none; }
 .stage[data-nudge="1"] .nudge { opacity: 1; transform: translate(-50%, 0); }
@@ -421,7 +428,7 @@ canvas.tree { touch-action: pan-y; cursor: default; }
 * { -webkit-tap-highlight-color: transparent; }
 button:active, .button:active, .pill:active { transform: scale(.97); }
 /* the share screen's way back */
-.back { position: fixed; top: calc(14px + env(safe-area-inset-top)); right: 14px; z-index: 6; min-height: 44px; display: inline-flex; align-items: center; gap: .3rem; padding: 0 1.05rem 0 .7rem; color: #fff4e4; background: rgba(18, 14, 40, .62); border: 1px solid rgba(255, 255, 255, .22); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); font-weight: 650; text-shadow: none; animation: rise .6s ease-out .4s backwards; }
+.back { position: fixed; top: calc(14px + env(safe-area-inset-top)); right: 14px; z-index: 6; min-height: 44px; display: inline-flex; align-items: center; gap: .3rem; padding: 0 1.05rem 0 .7rem; color: #fff4e4; background: rgba(18, 14, 40, .62); border: 1px solid rgba(255, 255, 255, .22); backdrop-filter: blur(10px); font-weight: 650; text-shadow: none; animation: rise .6s ease-out .4s backwards; }
 .back svg { width: 18px; height: 18px; }
 /* the home page: a box that isn't a repo yet */
 .paste button.idle { opacity: .72; }

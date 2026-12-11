@@ -23,7 +23,7 @@ export function Backdrop({ t, seed = false, busy = false, dim = 0 }: { t: number
     const c = ref.current!, g = c.getContext('2d')!
     const sc = sky.current!, sg = sc.getContext('2d', { alpha: false })!
     const gov = new Governor()
-    let raf = 0, prev = 0, shownT = NaN, lastO = false, seedAt: { x: number; y: number } | null = null
+    let raf = 0, prev = 0, born = 0, shownT = NaN, lastO = false, seedAt: { x: number; y: number } | null = null
     const loop = (now: number, first = false) => {
       if (!first && !gov.due(now)) { raf = requestAnimationFrame(loop); return }
       const { t, seed, busy } = props.current
@@ -38,7 +38,10 @@ export function Backdrop({ t, seed = false, busy = false, dim = 0 }: { t: number
       }
       shownT = t
       const time = now / 1000
-      if (prev) gov.frame(now - prev)
+      // (not from the first second, setting up, nor under the loading screen or the share card: frames that say nothing
+      // about the meadow, and the tree screen starts from what is learnt here)
+      if (!born) born = now
+      if (prev && now - born > 1000 && !busy && !props.current.dim) gov.frame(now - prev)
       prev = now
       const W = c.clientWidth, H = c.clientHeight
       if (!W || !H) { raf = requestAnimationFrame(loop); return }
