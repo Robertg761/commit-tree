@@ -123,7 +123,7 @@ export function coniferTier(E: TierCtx, grp: Unit[], gi: number) {
   for (let i = 0; i <= ai; i++) trunk.ts[i] = Math.min(trunk.ts[i], lts[0])
   const u0 = E.unitIndex.get(grp[0])!
   const li = limbs.length
-  limbs.push({ ax: A[0], ay: A[1], tb: 0, pb: 0, lam0: 1 })
+  limbs.push({ ax: A[0], ay: A[1], tb: 0, pb: 0, lam0: 0.32 })
   const taper = (n: number, keep: number) => { const a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = 1 - (1 - keep) * Math.pow(i / (n - 1), 0.85); return a }
   // (no stouter than the rest of the whorl: it carries the tier's leaves, not a crown)
   branches.push({ xs: lp.xs, ys: lp.ys, ts: lts, taper: taper(LN, 0.22), kind: 1, parent: 0, at: ai, u0, u1: u0 + m, share: 0.35, limb: li, z: 0 })
@@ -134,6 +134,8 @@ export function coniferTier(E: TierCtx, grp: Unit[], gi: number) {
   // (evenly round the trunk, the limb's place first; dealt out to the weeks a turn apart, so each
   // week's boughs are spread round the tier and every side of it is as full as the others)
   const slots = Array.from({ length: NB }, (_, q) => q + 1).sort((a, b) => ((a * 0.618034) % 1) - ((b * 0.618034) % 1))
+  // (when the whorl's boughs set out and when they have reached their tips: over the tier's stretch, at least a fortnight)
+  const wT0 = grp[0].t0, wT1 = Math.max(wT0 + 14, lastU.t0 + lastU.grow)
   let k = 0
   grp.forEach((u, j) => {
     const nb = Math.floor((NB * (j + 1)) / m) - Math.floor((NB * j) / m)
@@ -151,7 +153,10 @@ export function coniferTier(E: TierCtx, grp: Unit[], gi: number) {
       const reach = R * (0.86 + 0.14 * rand()) * (0.94 + 0.06 * rel)
       const { xs, ys } = path(theta, reach, K)
       const bts = new Float32Array(K)
-      for (let i = 0; i < K; i++) bts[i] = u.t0 + u.grow * (1 - Math.sqrt(1 - i / (K - 1)))
+      // (a whorl breaks bud all at once: every bough of the tier sets out as the tier's stretch
+      // begins and they lengthen together over it, so a young tier is a little whorl all round the
+      // trunk, not one full-length bough out to one side and the rest coming week by week)
+      for (let i = 0; i < K; i++) bts[i] = wT0 + (wT1 - wT0) * (1 - Math.sqrt(1 - i / (K - 1)))
       mine.push({ b: branches.length, theta, reach, n: K })
       branches.push({ xs, ys, ts: bts, taper: taper(K, 0.25), kind: 2, parent: 0, at: ai, u0: ui, u1: ui + 1, share: 1 / nb, limb: li, z: Math.sin(theta) })
     }

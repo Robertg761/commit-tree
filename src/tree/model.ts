@@ -547,7 +547,7 @@ export function buildTree(data: YearData): TreeModel {
     for (let i = 0; i <= ai; i++) trunkTs[i] = Math.min(trunkTs[i], ts[0])
     const u0 = unitIndex.get(grp[0])!
     const li = limbs.length
-    limbs.push({ ax: A[0], ay: A[1], tb: 0, pb: 0, lam0: 1 })
+    limbs.push({ ax: A[0], ay: A[1], tb: 0, pb: 0, lam0: 0.32 })
     branches.push({ xs, ys, ts, taper: taper(NL, 0.22, 0.85), kind: 1, parent: 0, at: ai, u0, u1: u0 + m, share: 1, limb: li, z: z3 })
 
     // a branch for each week, off alternate sides of the limb
