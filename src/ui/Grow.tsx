@@ -337,6 +337,8 @@ export function Grow() {
   const fogbank = useRef<HTMLDivElement>(null)
   const barFill = useRef<HTMLElement>(null)
   const barSeed = useRef<HTMLElement>(null)
+  const hudDate = useRef<HTMLElement>(null)
+  const hudSub = useRef<HTMLSpanElement>(null)
   const st = useRef({ t: model.start, p: 0, target: 0, plant: 0, view: null as View | null, cam: null as View | null, camW: 0, camH: 0, tween: null as { from: View; at: number; dur: number; ease: (u: number) => number } | null, glide: null as Glide | null, dir: 1, hold: 0, lowWait: false, sub: null as { x: number; y: number; r: number } | null, text: null as { x0: number; y0: number; x1: number; y1: number } | null, finAt: 0, lastDay: -1, endAt: 0, quietWas: 0, gust: 0, lastT: model.start, fx: new Fx(), shook: 0, finWas: false, v: 0, twig: 0, act: -1, lean: { x: 0, y: 0 }, halo: 0, keep: { x0: 0, x1: 0, y0: 0, y1: 0 }, leave: null as { i: number; at: number; dir: number } | null, vis: 0, tap: null as { x: number; y: number; at: number } | null, holdQ: 1, holdSky: 1, wideWas: false, resumed: false, pv: 0, catch: null as { p: number; until: number } | null, restAt: 0, lastInput: 0, wxs: { ...CLEAR } as Weather, wxv: { quiet: 0, snow: 0, rain: 0, dry: 0, fog: 0, cold: 0, bow: 0 }, finSky: 0, seedFrom: null as { x: number; y: number } | null, bornAt: 0, baseX: null as number | null, queued: 0, glideX: null as { from: number; to: number } | null, jumped: 0, dissolveAt: 0, touching: false, finOff: 0, going: null as number | null, clampTop: -1, ringA: 0, subWas: null as { x: number; y: number } | null, still: 0, leanV: { x: 0, y: 0 }, wheelAt: 0, wheelGap: 30, firstAt: 0, unveilWait: false, hurry: false, lastTap: 0, hoverAt: 0, openBand: null as { y0: number; y1: number } | null, unveilJump: 0, snapLean: false, subMix: 0, fruitDue: false, flashAt: 0, goUntil: 0, holdLevel: 0, leanGap: 0, ovs: 0, actAt: 0, holdN: 0, shookAt: 0, camV: [0, 0, 0] })
   // (where to open: a link with &at=N or &at=end, or back from the share card at the finale)
   const [resume] = useState<number | 'end' | null>(() => {
@@ -498,8 +500,8 @@ export function Grow() {
       return
     }
     const w0 = warp.W(from / H), w1 = warp.W(to / H), D = Math.abs(w1 - w0)
-    // (as long as the story distance asks: a step of a month or so about 1.7 s, a long one up to 2.8 s)
-    const now = performance.now(), g0 = s.glide, T = dur ?? Math.min(2.6, 0.95 + 1.1 * D)
+    // (as long as the story distance asks: brisk and fluid across a month, up to ~1.75 s for a long jump)
+    const now = performance.now(), g0 = s.glide, T = dur ?? Math.min(1.75, 0.72 + 0.8 * D)
     // (a glide started while another runs carries on at that one's speed, so a second key press never
     // stalls it; one that turns back starts from rest, and none sets off faster than it can stop)
     const v0 = g0 ? glideSpeed(g0, now) : vStart
@@ -592,7 +594,8 @@ export function Grow() {
       const now = performance.now(), d = Math.abs(dy), dir = Math.sign(dy)
       if (!dir) return
       s.lastInput = now; s.catch = null; s.wheelAt = now
-      const fresh = !gest || now - gest.at > 160 || dir !== gest.dir || (d > Math.max(12, gest.low * 3) && gest.low < gest.peak * 0.35)
+      const discrete = e.deltaMode !== 0 || isNotch(d)
+      const fresh = !gest || now - gest.at > (discrete ? 90 : 160) || dir !== gest.dir || (d > Math.max(12, gest.low * 3) && gest.low < gest.peak * 0.35)
       if (fresh) gest = { dir, acc: 0, at: now, peak: d, low: d, stepped: false, n: 0, notchy: true }
       const g = gest!
       g.at = now; g.acc += d; g.n++
@@ -602,7 +605,6 @@ export function Grow() {
       if (s.plant < 1) { s.hurry = true; return }
       // (a discrete mouse notch steps immediately; a trackpad's run of small deltas once it adds up to a deliberate push)
       if (g.stepped) return
-      const discrete = e.deltaMode !== 0 || isNotch(d)
       if (!discrete && g.acc < 24) {
         clearTimeout(gestEnd)
         gestEnd = window.setTimeout(() => {
@@ -1153,12 +1155,28 @@ export function Grow() {
       if (va !== shownVeil) { shownVeil = va; veil.current!.style.opacity = String(va) }
       const fa = Math.round(wx.fog * (1 - (h?.peak ? vis : 0)) * 100) / 100
       if (fa !== shownFog) { shownFog = fa; const el = fogbank.current!; el.style.opacity = String(fa); el.style.display = fa > 0 ? 'block' : 'none' }
-      // the month bar moves every frame without React; the date re-renders once a day
+      // the month bar moves every frame without layout; the HUD date updates directly via refs (zero React re-renders while gliding)
       const bar = Math.round(((s.t - model.start) / span) * 2000) / 20
-      if (bar !== shownBar) { shownBar = bar; barFill.current!.style.width = `${bar}%`; barSeed.current!.style.left = `${bar}%` }
-      // (at most ~15 times a second while scrolling fast: nobody reads a date that flickers past)
+      if (bar !== shownBar) { shownBar = bar; barFill.current!.style.transform = `scaleX(${bar / 100})`; barSeed.current!.style.left = `${bar}%` }
       const day = Math.floor(s.t)
-      if (day !== shownDay && (now - shownAt > 66 || Math.abs(s.target - s.p) < 0.02)) { shownDay = day; shownAt = now; setT(s.t) }
+      if (day !== shownDay && (now - shownAt > 50 || Math.abs(s.target - s.p) < 0.02)) {
+        const prevT = isNaN(shownDay) ? model.start : shownDay
+        shownDay = day; shownAt = now
+        const ttNow = s.t >= model.end - 0.6 ? model.end : s.t
+        const dtStr = dateOf(data.year, ttNow)
+        if (hudDate.current) hudDate.current.textContent = fmtDate(dtStr)
+        if (hudSub.current) {
+          const q = gapAt(model.gaps, ttNow), sp = q ? WEATHER[kindOf(ttNow)] : null
+          if (q && sp) hudSub.current.textContent = `${sp.icon} ${q.len} quiet days`
+          else { const cm = model.commitsBy(ttNow); hudSub.current.innerHTML = `${fmtNum(cm)}<i class="cm"> ${cm === 1 ? 'commit' : 'commits'}</i><i class="far"> so far</i>` }
+        }
+        el.classList.toggle('dark', palette(ttNow).dusk > 0.45)
+        // only trigger a React re-render when month, highlight dot status, or opening state changes
+        const prevMonth = dateOf(data.year, prevT).slice(5, 7), curMonth = dtStr.slice(5, 7)
+        const dotCrossed = hs.some((hx) => (hx.t <= prevT + 0.01) !== (hx.t <= s.t + 0.01))
+        const openCrossed = (prevT <= model.start + 0.5) !== (s.t <= model.start + 0.5)
+        if (prevMonth !== curMonth || dotCrossed || openCrossed) setT(s.t)
+      }
       meter.lap('hud')
       frame++
       raf = requestAnimationFrame(loop)
@@ -1284,8 +1302,8 @@ export function Grow() {
         {finShown && <Finale model={model} f={fin} onCard={finish} out={!ended} quick={quick} held={held} />}
         <div className="nudge" aria-hidden><span className="w">Scroll, or press Space <i>↓</i></span><span className="n">Tap or swipe up <i>↑</i></span></div>
         <div className="hud3" aria-live="polite">
-          <b>{fmtDate(date)}</b>
-          {quiet && spell ? <span>{spell.icon} {quiet.len} quiet days</span> : <span>{fmtNum(model.commitsBy(tt))}<i className="cm"> {model.commitsBy(tt) === 1 ? 'commit' : 'commits'}</i><i className="far"> so far</i></span>}
+          <b ref={hudDate}>{fmtDate(date)}</b>
+          {quiet && spell ? <span ref={hudSub}>{spell.icon} {quiet.len} quiet days</span> : <span ref={hudSub}>{fmtNum(model.commitsBy(tt))}<i className="cm"> {model.commitsBy(tt) === 1 ? 'commit' : 'commits'}</i><i className="far"> so far</i></span>}
         </div>
         <div className="topbar" onMouseDown={(e) => e.preventDefault()}>
           <SoundToggle />
