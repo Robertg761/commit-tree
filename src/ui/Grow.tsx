@@ -25,8 +25,8 @@ import { SoundToggle } from './SoundToggle'
 
 const dateOf = (year: number, t: number) => addDays(`${year}-01-01`, Math.floor(t))
 const PLANT_SECONDS = 3.4
-/** How tightly the year follows the scroll (rad/s): about 0.4 s to settle after a wheel step. */
-const SPRING = 10
+/** How tightly the year follows the scroll (rad/s): velvety continuous inertial glide. */
+const SPRING = 9
 /** How closely the camera keeps to its path (per second): close, so a fast scroll never leaves the growth off screen. */
 const FOLLOW = 12
 /** How quickly the camera eases over to a highlight's subject, and back (per second); how far it goes is set by the scroll. */
@@ -44,21 +44,8 @@ const easeSine = (u: number) => (1 - Math.cos(Math.PI * u)) / 2
 const smooth = (a: number, b: number, x: number) => { const u = Math.max(0, Math.min(1, (x - a) / (b - a))); return u * u * (3 - 2 * u) }
 const wideOf = (W: number) => W > 900
 
-/** How far (screens) the scroll can be nudged off a stop and still spring back to it. */
-const NUDGE = 0.08
 /** The places the story rests (screens): the opening, the middle of each highlight, the finale. */
 const stopsOf = (at: number[], end: number) => [0, ...at.map((a) => a + DWELL / 2), end]
-/** Where the scroll should go when it comes to rest at p (screens), last moving `dir`: back to the
- *  stop it was only nudged off, or else on to the next stop that way. Each swipe, flick or wheel
- *  notch is one step through the story, and the year grows on the way; null where it is already
- *  resting on a stop. */
-function settleTo(stops: number[], p: number, dir: number): number | null {
-  let k = 0
-  for (let i = 1; i < stops.length; i++) if (Math.abs(stops[i] - p) < Math.abs(stops[k] - p)) k = i
-  const d = p - stops[k]
-  if (Math.abs(d) <= NUDGE) return Math.abs(d) > 0.004 ? stops[k] : null
-  return dir >= 0 ? stops.find((x) => x > p + 0.004) ?? null : [...stops].reverse().find((x) => x < p - 0.004) ?? null
-}
 /** At the finale, a step on (a tap, Space, the wheel) has nowhere to go: the share button bobs to say where next. */
 function pokeCta() {
   const b = [...document.querySelectorAll<HTMLElement>('.hl.fin .hl-cta')].find((x) => x.offsetParent)
@@ -466,7 +453,7 @@ export function Grow() {
   const glideTo = useCallback((p: number, jump: boolean, dur?: number, vStart = 0, launch = 0) => {
     const el = scroller.current, s = st.current
     if (!el) return
-    const H = Math.max(1, el.clientHeight), from = s.glide ? s.target * H : el.scrollTop, to = Math.max(0, Math.min(el.scrollHeight - H, p * H))
+    const H = Math.max(1, el.clientHeight), from = s.target * H, to = Math.max(0, Math.min(el.scrollHeight - H, p * H))
     const dp = Math.abs(to - from) / H
     s.lastInput = performance.now()
     if (dp < 0.002) return
@@ -528,108 +515,78 @@ export function Grow() {
   useEffect(() => {
     const el = scroller.current!, s = st.current
     const stops = stopsOf(pc.at, pc.length)
-    let idle = 0, lastTop = el.scrollTop, touching = false, wheelAt = 0
+    let idle = 0, lastTop = el.scrollTop, touching = false
     const H = () => Math.max(1, el.clientHeight)
     const settle = () => {
       if (s.glide || touching) return
-      let q = el.scrollTop / H()
-      // (a swipe made while a glide was still under way counts on from where that glide was going; a finger
-      // that only rested on the screen lets it carry on there)
-      const g = s.going
-      if (g !== null) {
-        s.going = null
-        if (goingTouch && Math.abs(el.scrollTop - downTop) < H() * 0.02) { glideTo(g, false); return }
-        if (s.dir > 0 && g > q - NUDGE) q = Math.max(q, g + NUDGE + 0.01)
-        if (s.dir < 0 && g < q + NUDGE) q = Math.min(q, g - NUDGE - 0.01)
+      const q = s.target
+      // only gently nudge onto a stop if the visitor paused halfway into a highlight's fade-in/out or right at the finale/opening
+      if (q > 0.006 && q < OPEN * 0.45) { glideTo(0, false, 0.55); return }
+      if (q > pc.length - 0.35 && q < pc.length - 0.006) { glideTo(pc.length, false, 0.55); return }
+      for (const a of pc.at) {
+        if (q >= a - 0.06 && q <= a + DWELL + 0.06) {
+          const mid = a + DWELL / 2
+          if (Math.abs(q - mid) > 0.03) glideTo(mid, false, 0.65)
+          return
+        }
       }
-      // (where a glide set it down between moments, a month with none, it stays)
-      if (Math.abs(q - s.restAt) < 0.006) return
-      const to = settleTo(stops, q, s.dir)
-      if (to !== null) glideTo(to, false, undefined, s.v * H())
     }
     let wait = IDLE
     const later = () => { clearTimeout(idle); idle = window.setTimeout(settle, wait) }
     const onScroll = () => {
       const now = performance.now()
-      // (a wheel that runs on past a stop is held there until the gesture is over: a fast spin never skips a highlight)
-      // (and the browser's own smooth scrolling that trails the last notch is held too: only a fresh turn of the wheel lets go)
-      if (s.catch && !s.glide) {
-        if (now < s.catch.until + 1200) { el.scrollTop = s.catch.p * H(); s.target = s.catch.p; lastTop = el.scrollTop; return }
-        s.catch = null
-      }
-      const top = el.scrollTop, q0 = lastTop / H(), q1 = top / H()
-      // (the scroll held at the opening while the seed is planted: not the visitor turning back)
-      if (s.clampTop >= 0 && Math.abs(top - s.clampTop) < 2) { lastTop = top; s.target = q1; s.clampTop = -1; return }
-      s.target = q1
+      const top = el.scrollTop, q1 = top / H()
+      // (sync writes from glides or idle wheel sync: ignore)
+      if (s.clampTop >= 0 && Math.abs(top - s.clampTop) < 3) { lastTop = top; s.clampTop = -1; return }
+      if (s.glide) return
+      s.target = Math.max(0, Math.min(pc.length, q1))
       if (Math.abs(top - lastTop) > 0.5) s.dir = top > lastTop ? 1 : -1
       lastTop = top
       hideTip()
-      if (!s.glide) {
-        s.lastInput = now
-        // (turning back into a highlight that was being left brings it back)
-        if (s.leave && s.dir !== s.leave.dir) s.leave = null
-        if (now - wheelAt < 400 && s.plant >= 1) {
-          const m = stops.find((x) => x > 0 && x < pc.length && Math.abs(x - s.restAt) > 0.01 && ((q0 < x - 0.005 && q1 >= x - 0.005) || (q0 > x + 0.005 && q1 <= x + 0.005)))
-          if (m !== undefined) { s.catch = { p: m, until: now + 450 }; s.restAt = m; el.scrollTop = m * H(); s.target = m; lastTop = el.scrollTop }
-        }
-        later()
-      }
+      s.lastInput = now
+      if (s.leave && s.dir !== s.leave.dir) s.leave = null
+      wait = touching ? IDLE_TOUCH : IDLE
+      later()
     }
-    // the wheel and the trackpad: each gesture is one step on or back. The browser's own scrolling is not used for
-    // them (a trackpad's swipe and the momentum after it would creep the year along, then snap to the moment). A
-    // gesture is a run of wheel events without a pause; turning the other way, or a fresh push in the middle of a
-    // trackpad's momentum (its deltas swell again after dying down), starts a new one. A new gesture during a glide
-    // steps on from where that glide is going, so two deliberate turns are two steps; a spin is one.
-    let gest: { dir: number; acc: number; at: number; peak: number; low: number; stepped: boolean; n: number; notchy: boolean } | null = null, gestEnd = 0
-    // (a mouse on a Mac sends a slow notch as one small delta, about 4 px, never the 50 px a deliberate trackpad push
-    // adds up to: a gesture whose deltas are all a Mac notch's, or one of a few sizeable deltas, that ends without a
-    // step is a notch; a trackpad's brush, a couple of pixels, is not)
-    const NOTCH = 4.000244140625
-    const isNotch = (d: number) => d >= 3.9 && Math.abs(d / NOTCH - Math.round(d / NOTCH)) < 0.001
+    // Continuous silky wheel & trackpad scrolling: feed wheel deltas directly into the critically-damped
+    // spring target so the tree grows smoothly under your fingers all the way from seed to crown,
+    // with zero lockouts or canned slide pauses. Space / arrows / timeline dots still step stop-to-stop.
+    let pokeAt = 0
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey) return // (a pinch: the page's zoom)
-      const dy = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaMode === 2 ? e.deltaY * H() : e.deltaY
+      const h = H()
+      const dy = e.deltaMode === 1 ? e.deltaY * 36 : e.deltaMode === 2 ? e.deltaY * h * 0.85 : e.deltaY
       if (Math.abs(e.deltaX) > Math.abs(dy)) return
       e.preventDefault()
-      const now = performance.now(), d = Math.abs(dy), dir = Math.sign(dy)
+      const now = performance.now(), dir = Math.sign(dy)
       if (!dir) return
       s.lastInput = now; s.catch = null; s.wheelAt = now
-      const discrete = e.deltaMode !== 0 || isNotch(d)
-      const fresh = !gest || now - gest.at > 240 || dir !== gest.dir || (d > Math.max(18, gest.low * 3.5) && gest.low < gest.peak * 0.3)
-      if (fresh) gest = { dir, acc: 0, at: now, peak: d, low: d, stepped: false, n: 0, notchy: true }
-      const g = gest!
-      g.at = now; g.acc += d; g.n++
-      if (!isNotch(d)) g.notchy = false
-      if (d >= g.peak) { g.peak = d; g.low = d } else g.low = Math.min(g.low, d)
-      // (while the seed is being planted, a turn of the wheel hurries it along; the opening's words come first)
+      hideTip()
+      // (while the seed is being planted, a turn of the wheel hurries it along; once planted it grows seamlessly)
       if (s.plant < 1) { s.hurry = true; return }
-      // (while a glide is already carrying us in the same direction, never stack extra highlights past it:
-      // one scroll gesture = one calm step, never launching across half the year)
-      if (s.glide && Math.sign(s.glide.to - s.glide.from) === dir) {
-        g.stepped = true
+      // at the very end, a push forward gently bobs the share card button
+      if (dir > 0 && s.finWas && s.target >= pc.length - 0.01) {
+        if (now - pokeAt > 900) { pokeAt = now; pokeCta() }
         return
       }
-      // (a discrete mouse notch steps immediately from rest; a trackpad's run of small deltas once it adds up to a deliberate push)
-      if (g.stepped) return
-      if (!discrete && g.acc < 30) {
-        clearTimeout(gestEnd)
-        gestEnd = window.setTimeout(() => {
-          if (gest !== g || g.stepped || s.plant < 1 || !(g.notchy || (g.n <= 3 && g.peak >= 8))) return
-          g.stepped = true
-          stepRef.current(g.dir)
-        }, 65)
-        return
-      }
-      clearTimeout(gestEnd)
-      g.stepped = true
-      stepRef.current(dir)
+      // hand off cleanly from any running glide right where the tree is right now
+      if (s.glide) { s.glide = null; s.going = null; s.leave = null }
+      // cap extreme single-event spikes so mouse wheel spins stay velvety rather than teleporting
+      const clamped = Math.max(-h * 0.42, Math.min(h * 0.42, dy))
+      const next = Math.max(0, Math.min(pc.length, s.target + (clamped / h) * 0.92))
+      s.target = next
+      s.dir = dir
+      if (s.leave && s.dir !== s.leave.dir) s.leave = null
+      wait = 320
+      later()
     }
-    let downTop = 0, goingTouch = false, fingerY = NaN, fingerAt = 0
+    let downTop = 0, fingerY = NaN, fingerAt = 0
     const fingerDown = (e: TouchEvent) => { fingerY = e.touches.length === 1 ? e.touches[0].clientY : NaN; fingerAt = performance.now() }
     const down = () => {
       touching = true; s.touching = true
-      if (s.glide) { const cur = s.target * H(); el.scrollTop = cur; lastTop = cur; s.clampTop = cur }
-      s.going = s.glide ? s.glide.to / H() : null; goingTouch = true; downTop = el.scrollTop; s.glide = null; s.catch = null; s.lastInput = performance.now(); clearTimeout(idle); el.style.overflowY = ''
+      const cur = s.target * H()
+      if (Math.abs(el.scrollTop - cur) > 2) { el.scrollTop = cur; lastTop = cur; s.clampTop = cur }
+      s.going = s.glide ? s.glide.to / H() : null; downTop = el.scrollTop; s.glide = null; s.catch = null; s.lastInput = performance.now(); clearTimeout(idle); el.style.overflowY = ''
     }
     // (a swipe is one moment on or back, chosen as the finger lifts, from where it started or where a glide under way
     // was going; the glide sets off at once at the finger's speed, and the browser's own fling is stopped so it can't
@@ -710,7 +667,7 @@ export function Grow() {
       else if (dir > 0 && s.finWas) pokeCta()
     }
     return () => {
-      clearTimeout(idle); clearTimeout(gestEnd); ro.disconnect()
+      clearTimeout(idle); ro.disconnect()
       el.removeEventListener('scroll', onScroll); el.removeEventListener('wheel', onWheel)
       el.removeEventListener('touchstart', down); el.removeEventListener('touchstart', fingerDown); el.removeEventListener('touchend', up); el.removeEventListener('touchcancel', up)
       window.removeEventListener('keydown', onKey)
@@ -793,17 +750,18 @@ export function Grow() {
       meter.start()
       prev = now
       const was = s.t
-      // follow the scroll on a critically damped spring: it eases in and out of each wheel step
-      // instead of lurching at full speed the instant the target moves (exact step, any dt)
+      // follow the scroll on a critically damped spring: velvety inertia under wheel/trackpad,
+      // tight under a finger or an already-eased glide
       {
-        // (stiffer under a finger, so the tree keeps up with it)
-        // (a step's glide is eased already: the year keeps close behind it, rather than a fifth of a second back, so it
-        // starts growing as the old words leave instead of after a dead beat)
         const SP = s.touching ? 20 : s.glide && !s.glide.jump ? 36 : SPRING
         const x0 = s.p - s.target, e = Math.exp(-SP * dt), k = s.v + SP * x0
         s.p = s.target + (x0 + k * dt) * e
         s.v = (s.v - SP * k * dt) * e
-        if (Math.abs(s.p - s.target) < 1e-4 && Math.abs(s.v) < 1e-3) { s.p = s.target; s.v = 0 }
+        if (Math.abs(s.p - s.target) < 1e-4 && Math.abs(s.v) < 1e-3) {
+          s.p = s.target; s.v = 0
+          const wantTop = s.target * Math.max(1, el.clientHeight)
+          if (!s.glide && !s.touching && Math.abs(el.scrollTop - wantTop) > 2) { el.scrollTop = wantTop; s.clampTop = wantTop }
+        }
       }
       if (s.plant < 1) {
         const p0 = s.plant
