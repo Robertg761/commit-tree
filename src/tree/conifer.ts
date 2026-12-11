@@ -123,7 +123,7 @@ export function coniferTier(E: TierCtx, grp: Unit[], gi: number) {
   for (let i = 0; i <= ai; i++) trunk.ts[i] = Math.min(trunk.ts[i], lts[0])
   const u0 = E.unitIndex.get(grp[0])!
   const li = limbs.length
-  limbs.push({ ax: A[0], ay: A[1], tb: 0, pb: 0, lam0: 1 })
+  limbs.push({ ax: A[0], ay: A[1], tb: 0, pb: 0, lam0: 0.32 })
   const taper = (n: number, keep: number) => { const a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = 1 - (1 - keep) * Math.pow(i / (n - 1), 0.85); return a }
   // (no stouter than the rest of the whorl: it carries the tier's leaves, not a crown)
   branches.push({ xs: lp.xs, ys: lp.ys, ts: lts, taper: taper(LN, 0.22), kind: 1, parent: 0, at: ai, u0, u1: u0 + m, share: 0.35, limb: li, z: 0 })
