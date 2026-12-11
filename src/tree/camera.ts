@@ -174,7 +174,10 @@ function pathOf(m: TreeModel, W: number, H: number, wide: boolean): Path {
   {
     const R = 6, sg = new Float32Array(n)
     for (let d = 0; d < n; d++) { let t = 0, c = 0; for (let j = Math.max(0, d - R); j <= Math.min(n - 1, d + R); j++) { const w = 1 - Math.abs(j - d) / (R + 1); t += Math.max(gy[j], gy[d] - 1e9) * w; c += w } sg[d] = t / c }
-    for (let d = 0; d < n; d++) gy[d] = Math.max(d ? gy[d - 1] : 0, sg[d], H * ground)
+    for (let d = 0; d < n; d++) {
+      const ceil = Math.max(H * ground, H * 0.56 + m.tipAt(m.start + d) * k.G[d] * s[d])
+      gy[d] = Math.max(d ? gy[d - 1] : 0, Math.min(sg[d], ceil), H * ground)
+    }
   }
   // the sideways sway eased over a few weeks of the year, so the camera drifts rather than swings
   {
