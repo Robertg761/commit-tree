@@ -435,7 +435,7 @@ export function critterSpots(m: TreeModel, t: number, X: (x: number, y: number) 
     // [how far up its middle is from where it touches the wood, its radius], in picture units
     const [up, r, rank] = c.kind === 'owl' ? [70 * OWL, 60 * OWL, 3] : c.kind === 'squirrel' ? (c.limb < 0 ? [10, 36, 3] : [56, 54, 3]) : c.kind === 'nest' ? [22, 58, 3]
       : c.kind === 'hive' ? [-58, 46, 3] : c.kind === 'butterfly' ? (tucked ? [-26, 22, 2] : [cr * 0.35 / u, 34, 2]) : c.kind === 'ladybug' ? [4, 24, 2]
-      : c.kind === 'swing' ? [-50, 56, 2.5] : c.kind === 'mushroom' ? [30, 30, 1] : c.kind === 'icicle' ? [-40, 34, 1] : c.kind === 'web' ? [-50, 50, 1] : [0, 30, 1]
+      : c.kind === 'swing' ? [-50, 56, 2.5] : c.kind === 'mushroom' ? [30, 30, 1] : c.kind === 'icicle' ? [-16, 34, 1] : c.kind === 'web' ? [-50, 50, 1] : [0, 30, 1]
     const sp: Spot = { key: c, x, y: y - up * u, r: r * u, rank, t: c.t, out: (bare || (nearPose && t > c.t + tenureOf(m))) && !pinned(c) }
     // (the swing is long: its ropes and its seat below)
     if (c.kind === 'swing') { sp.x2 = x; sp.y2 = y + cr * 1.6; sp.r2 = 56 * u }

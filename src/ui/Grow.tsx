@@ -202,7 +202,10 @@ function subjectAt(m: TreeModel, a: Anchor, t: number, v: View, cr: number, ahea
   const [wx, wy] = critterAt(m, c, t)
   const [x, y] = toPx(v, wx, wy)
   const art = (ART as Record<string, Art>)[c.kind] ?? { w: 100, h: 100, ay: 0 }
-  return { x, y: y - (art.ay ?? 0) * cr / 120, r: (Math.max(art.w, art.h) * cr / 120) * 0.6 }
+  // (icicles are a lip of snow with thin spikes under it, mostly air at the bottom of their art: the ring
+  // goes round the ice you see, not the middle of the box it hangs in)
+  const ay = (art.ay ?? 0) * (c.kind === 'icicle' ? 0.36 : 1)
+  return { x, y: y - ay * cr / 120, r: (Math.max(art.w, art.h) * cr / 120) * 0.6 }
 }
 
 /** The day the thing a highlight is about first shows. */
