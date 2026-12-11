@@ -58,6 +58,8 @@ canvas.backdrop { position: fixed; inset: 0; width: 100%; height: 100%; }
 .examples .star { background: rgba(120, 70, 20, .55); border-color: rgba(255, 220, 150, .7); color: #ffe7b8; }
 .fine { font-size: .84rem; font-weight: 550; color: #fff6ea; text-shadow: 0 1px 2px rgba(30, 16, 50, .7), 0 1px 10px rgba(30, 16, 50, .8); margin: .5rem 0; }
 .fine.legend { display: flex; flex-wrap: wrap; justify-content: center; gap: .3rem 1.1rem; }
+/* (four keys wrapped three-and-one; two neat pairs instead) */
+@media (min-width: 600px) { .fine.legend { display: grid; grid-template-columns: repeat(2, auto); justify-content: center; justify-items: start; } }
 .fine.legend span { display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap; }
 .fine.legend img { width: 24px; height: 24px; filter: drop-shadow(0 1px 3px rgba(20, 10, 40, .5)); }
 .tokenbox { border-radius: 14px; padding: .7rem; text-shadow: none; }
@@ -552,7 +554,7 @@ button:active, .button:active, .pill:active { transform: scale(.97); }
 .overlay.homeward .back { opacity: 0; transition: opacity .2s ease; }
 @keyframes dim-out { from { background: rgba(12, 10, 32, .5); } to { background: rgba(12, 10, 32, 0); } }
 /* the footnote keeps its words readable over the low sun, and its link is a finger-sized target */
-.home > .fine.note { background: rgba(28, 20, 52, .34); border-radius: 999px; padding: .32rem .95rem; }
+.home > .fine.note { background: rgba(28, 20, 52, .34); border-radius: 999px; padding: .32rem .95rem; width: fit-content; max-width: 100%; margin-inline: auto; }
 .home .fine.note .link { padding: .55rem .35rem; margin: -.55rem -.35rem; }
 /* on the way to the start screen: the picture keeps its shade (no brightening), the text's shade goes with the words */
 .grow.homebound .post { opacity: 1 !important; }
