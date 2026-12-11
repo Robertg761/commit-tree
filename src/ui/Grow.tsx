@@ -136,14 +136,18 @@ function warpOf(at: number[]): Warp {
 }
 /** How much a screen of scroll where the year stands still counts in a glide's distance. */
 const STILL = 0.2
-/** A glide's story distance at u (0..1). */
-const glideW = (g: Glide, u: number) => g.w0 + (g.w1 - g.w0) * (3 * u * u - 2 * u * u * u) + g.vw * g.dur * (u - 2 * u * u + u * u * u)
+/** A glide's story distance at u (0..1): zero-jerk quintic smootherstep from rest, Hermite cubic when carrying velocity. */
+const glideW = (g: Glide, u: number) => Math.abs(g.vw) < 1e-4
+  ? g.w0 + (g.w1 - g.w0) * (u * u * u * (u * (u * 6 - 15) + 10))
+  : g.w0 + (g.w1 - g.w0) * (3 * u * u - 2 * u * u * u) + g.vw * g.dur * (u - 2 * u * u + u * u * u)
 /** A glide's scroll position (px) at u (0..1). */
 const glideAt = (g: Glide, u: number) => g.warp.P(glideW(g, u)) * g.h
 /** Its speed now, px per second. */
 function glideSpeed(g: Glide, now: number) {
   const u = Math.max(0, Math.min(1, (now - g.at) / 1000 / g.dur))
-  const vw = ((g.w1 - g.w0) * (6 * u - 6 * u * u)) / g.dur + g.vw * (1 - 4 * u + 3 * u * u)
+  const vw = Math.abs(g.vw) < 1e-4
+    ? ((g.w1 - g.w0) * (30 * u * u * (1 - u) * (1 - u))) / g.dur
+    : ((g.w1 - g.w0) * (6 * u - 6 * u * u)) / g.dur + g.vw * (1 - 4 * u + 3 * u * u)
   return (vw / Math.max(0.05, g.warp.slope(glideAt(g, u) / g.h))) * g.h
 }
 
@@ -500,19 +504,15 @@ export function Grow() {
       return
     }
     const w0 = warp.W(from / H), w1 = warp.W(to / H), D = Math.abs(w1 - w0)
-    // (as long as the story distance asks: brisk and fluid across a month, up to ~1.75 s for a long jump)
-    const now = performance.now(), g0 = s.glide, T = dur ?? Math.min(1.75, 0.72 + 0.8 * D)
+    // (as long as the story distance asks: smooth and unhurried across a month, up to ~2.15 s for a long step)
+    const now = performance.now(), g0 = s.glide, T = dur ?? Math.min(2.15, 0.95 + 0.95 * D)
     // (a glide started while another runs carries on at that one's speed, so a second key press never
     // stalls it; one that turns back starts from rest, and none sets off faster than it can stop)
     const v0 = g0 ? glideSpeed(g0, now) : vStart
     let vw = (v0 / H) * warp.slope(from / H)
-    // (from rest on a highlight the first part of the way is its own dwell, where the year stands still: so it
-    // sets off at once through that, and the tree starts growing as the words fade, not half a second later)
-    const P0 = from / H
-    if (!g0 && Math.abs(v0) < 1 && pc.at.some((a) => P0 >= a - 0.02 && P0 <= a + DWELL + 0.02)) vw = Math.sign(w1 - w0) * 1.1 * D / T
     if (!g0 && launch) vw = Math.sign(w1 - w0) * launch * D / T
     if (Math.sign(vw) !== Math.sign(w1 - w0)) vw = 0
-    else vw = Math.sign(vw) * Math.min(Math.abs(vw), (2.5 * D) / T)
+    else vw = Math.sign(vw) * Math.min(Math.abs(vw), (2.2 * D) / T)
     s.glide = { from, to, at: now, dur: T, jump: jump && dp > 1.1, w0, w1, vw, h: H, warp }
     // the highlight being left fades over a quarter second, and stays gone while the scroll carries on away
     const i = s.act
