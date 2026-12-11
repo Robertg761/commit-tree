@@ -52,19 +52,6 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 /** The finished tree's name, from the data. */
 export interface RunResult { persona: string; line: string }
 
-/** Things the 3D room reads every frame without React re-renders. Written by the game loop. */
-export const live = {
-  mug: 1,          // coffee left, 0..1
-  hour: 9,         // wall-clock hour of the current round, 0..24
-  day: -1,         // day of year reached so far (calendar fills up to here)
-  robot: false,    // has the robot joined
-  shipped: 0,      // releases shipped so far
-  crunch: false,   // a ship-lock countdown is running
-  screen: '',      // text on the monitor
-  medal: false,    // Blockspell's 2nd place
-  pose: 'desk',    // where the camera looks during the story
-}
-export function resetLive() { Object.assign(live, { mug: 1, hour: 9, day: -1, robot: false, shipped: 0, crunch: false, screen: '', medal: false, pose: 'desk' }) }
 
 interface State {
   data: YearData | null
@@ -149,7 +136,7 @@ async function leave(signal: AbortSignal) {
 export const useGame = create<State>((set) => ({
   data: null, error: null, phase: boot?.phase ?? 'home', lightsOn: false, run: null, attempt: 0, step: '', target: boot?.target ?? '', leaving: false, exiting: false, again: boot?.again ?? false, resume: false, veilT: boot?.veilT ?? 24,
   goHome: () => set((s) => {
-    clearTimeout(exitTimer); inFlight?.abort(); inFlight = null; resetLive()
+    clearTimeout(exitTimer); inFlight?.abort(); inFlight = null
     if (s.data) kept = { data: s.data, run: s.run }
     if (new URLSearchParams(location.search).has('repo') || new URLSearchParams(location.search).has('play')) setUrl('', false, { h: 0 })
     return { phase: 'home', error: null, run: null, lightsOn: false, leaving: false, exiting: false, again: false }
@@ -183,7 +170,7 @@ export const useGame = create<State>((set) => ({
     if (g.phase === 'loading' && g.target.toLowerCase() === (repo ?? '').toLowerCase()) return
     // (Forward, or Back to a page left earlier: the year is still here, so it opens at once, with no new load)
     if ((g.phase === 'home' || g.phase === 'loading') && kept && sameYear(kept.data, repo)) {
-      inFlight?.abort(); inFlight = null; resetLive()
+      inFlight?.abort(); inFlight = null
       const card = !!n.card, k = kept
       // (and at the moment it was left on, not back at the seed; the start screen's words fade first, as on Plant)
       const back = () => set((s) => ({ data: k.data, run: k.run, phase: card ? 'reveal' : 'play', resume: n.at ?? false, error: null, lightsOn: true, attempt: s.attempt + 1, veilT: 24, leaving: false, exiting: false, again: false }))
@@ -193,7 +180,6 @@ export const useGame = create<State>((set) => ({
     if (repo) void g.loadRepo(repo, true); else void g.loadRobert(true)
   },
   loadRepo: async (name, replace = false) => {
-    resetLive()
     // (a second pick while the first is still planting takes its page over, rather than stacking another)
     const push = !replace && !(useGame.getState().phase === 'loading' && history.state?.story)
     const signal = begin()
@@ -219,7 +205,6 @@ export const useGame = create<State>((set) => ({
     }
   },
   loadRobert: async (replace = false) => {
-    resetLive()
     const push = !replace && !(useGame.getState().phase === 'loading' && history.state?.story)
     const signal = begin()
     set({ phase: 'loading', error: null, data: null, run: null, step: 'Gathering a whole year', ...opening(replace), target: '', leaving: false, exiting: false })
@@ -244,7 +229,7 @@ export const useGame = create<State>((set) => ({
     // (a second press while it is already on its way back adds nothing: it would step back past the story)
     if (useGame.getState().phase === 'reveal' && history.state?.card) { if (!restartOnPop) { restartOnPop = true; history.back() } return }
     if (history.state?.story && history.state.at !== undefined) { const { at: _, ...rest } = history.state; void _; history.replaceState(rest, '', location.href) }
-    resetLive(); set((s) => ({ phase: 'play', run: null, attempt: s.attempt + 1, lightsOn: true, veilT: s.phase === 'reveal' ? 358 : 24 }))
+    set((s) => ({ phase: 'play', run: null, attempt: s.attempt + 1, lightsOn: true, veilT: s.phase === 'reveal' ? 358 : 24 }))
   },
   // (the card is a page of its own too: Back returns to the tree)
   // (unless the story was left in the quarter second its words took to fade: Back already took it elsewhere)
