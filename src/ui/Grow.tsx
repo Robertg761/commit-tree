@@ -595,7 +595,7 @@ export function Grow() {
       if (!dir) return
       s.lastInput = now; s.catch = null; s.wheelAt = now
       const discrete = e.deltaMode !== 0 || isNotch(d)
-      const fresh = !gest || now - gest.at > (discrete ? 90 : 160) || dir !== gest.dir || (d > Math.max(12, gest.low * 3) && gest.low < gest.peak * 0.35)
+      const fresh = !gest || now - gest.at > 240 || dir !== gest.dir || (d > Math.max(18, gest.low * 3.5) && gest.low < gest.peak * 0.3)
       if (fresh) gest = { dir, acc: 0, at: now, peak: d, low: d, stepped: false, n: 0, notchy: true }
       const g = gest!
       g.at = now; g.acc += d; g.n++
@@ -603,15 +603,21 @@ export function Grow() {
       if (d >= g.peak) { g.peak = d; g.low = d } else g.low = Math.min(g.low, d)
       // (while the seed is being planted, a turn of the wheel hurries it along; the opening's words come first)
       if (s.plant < 1) { s.hurry = true; return }
-      // (a discrete mouse notch steps immediately; a trackpad's run of small deltas once it adds up to a deliberate push)
+      // (while a glide is already carrying us in the same direction, never stack extra highlights past it:
+      // one scroll gesture = one calm step, never launching across half the year)
+      if (s.glide && Math.sign(s.glide.to - s.glide.from) === dir) {
+        g.stepped = true
+        return
+      }
+      // (a discrete mouse notch steps immediately from rest; a trackpad's run of small deltas once it adds up to a deliberate push)
       if (g.stepped) return
-      if (!discrete && g.acc < 24) {
+      if (!discrete && g.acc < 30) {
         clearTimeout(gestEnd)
         gestEnd = window.setTimeout(() => {
           if (gest !== g || g.stepped || s.plant < 1 || !(g.notchy || (g.n <= 3 && g.peak >= 8))) return
           g.stepped = true
           stepRef.current(g.dir)
-        }, 55)
+        }, 65)
         return
       }
       clearTimeout(gestEnd)
@@ -689,7 +695,7 @@ export function Grow() {
       s.lastInput = performance.now(); s.catch = null
       if (e.repeat && s.glide) return // (holding a key steps once per glide, not a crawl and then a fling)
       if (fwd && performance.now() < s.goUntil && s.glide) return
-      const q = el.scrollTop / H(), between = stops.filter((m) => (m - q) * (to - q) > 0 && Math.abs(m - q) > 0.04 && Math.abs(m - q) < Math.abs(to - q) - 0.04).length
+      const q = s.glide ? s.target : el.scrollTop / H(), between = stops.filter((m) => (m - q) * (to - q) > 0 && Math.abs(m - q) > 0.04 && Math.abs(m - q) < Math.abs(to - q) - 0.04).length
       glideTo(to, e.key === 'Home' || e.key === 'End' || (!!s.glide && between >= 1))
     }
     window.addEventListener('keydown', onKey)
