@@ -25,7 +25,7 @@ const REPOS = [
   'gitropolis-claim-pilot', 'Repo-City', 'HA-Desktop-Widget-Companion', 'Slide', 'Pop',
   'Robertg761', 'BobBot', 'Rosewater', 'RG-Project-Dump', 'HopIt', 'LinkDish-site', 'TuxFlow',
   'Wayfinder', 'Androdex-Desktop', 'home-agent-addon', 'SkylinkNet-HA-Integration',
-  'androdex-android',
+  'androdex-android', 'commit-tree',
 ];
 
 const SHIFTS = [
