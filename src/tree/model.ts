@@ -208,11 +208,32 @@ export function buildTree(data: YearData): TreeModel {
       : born ? `${data.repo.name} doesn't exist yet. It's planted on ${fmtDate(created!)}.`
       : `${data.repo.name} was planted on ${fmtDate(created!)}, ${created!.slice(0, 4)}. On ${fmtDate(startDate)} it's a ${age}-old sapling.`,
   }
-  // growth: a fifth by time, the rest by commits, so busy stretches shoot up and quiet ones rest
+  // growth: a fifth by time, the rest by a smoothed commit curve so busy stretches lift smoothly without stair-step jolts
   const timeF = (t: number) => clamp01((t - start) / span)
+  const smoothCommit = (() => {
+    const n = Math.max(2, Math.ceil(span) + 2)
+    let rate = new Float64Array(n)
+    for (let i = 0; i < n; i++) rate[i] = Math.max(0, commitsBy(start + i) - commitsBy(start + i - 1))
+    const rad = Math.max(1, Math.min(7, Math.floor(span / 12)))
+    for (let pass = 0; pass < 3; pass++) {
+      const next = new Float64Array(n)
+      for (let i = 0; i < n; i++) {
+        let s = 0, c = 0
+        for (let k = -rad; k <= rad; k++) { const j = i + k; if (j >= 0 && j < n) { s += rate[j]; c++ } }
+        next[i] = s / c
+      }
+      rate = next
+    }
+    const cum = new Float64Array(n)
+    for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + rate[i]
+    const tot = cum[n - 1] || 1
+    for (let i = 0; i < n; i++) cum[i] /= tot
+    return cum
+  })()
   const commitF = (t: number) => {
-    const lo = commitsBy(Math.floor(t)), hi = commitsBy(Math.floor(t) + 1), f = t - Math.floor(t)
-    return clamp01((lo + (hi - lo) * f - before) / total)
+    const u = Math.max(0, Math.min(smoothCommit.length - 1, t - start))
+    const i = Math.floor(u), f = u - i
+    return i + 1 < smoothCommit.length ? smoothCommit[i] + (smoothCommit[i + 1] - smoothCommit[i]) * f : smoothCommit[i]
   }
   const progress = (t: number) => 0.2 * timeF(t) + 0.8 * commitF(t)
   // most of the size comes early (a young tree shoots up, a mature one fills out), so the tree
@@ -526,7 +547,7 @@ export function buildTree(data: YearData): TreeModel {
     for (let i = 0; i <= ai; i++) trunkTs[i] = Math.min(trunkTs[i], ts[0])
     const u0 = unitIndex.get(grp[0])!
     const li = limbs.length
-    limbs.push({ ax: A[0], ay: A[1], tb: 0, pb: 0, lam0: 0.32 })
+    limbs.push({ ax: A[0], ay: A[1], tb: 0, pb: 0, lam0: 1 })
     branches.push({ xs, ys, ts, taper: taper(NL, 0.22, 0.85), kind: 1, parent: 0, at: ai, u0, u1: u0 + m, share: 1, limb: li, z: z3 })
 
     // a branch for each week, off alternate sides of the limb
