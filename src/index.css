@@ -238,6 +238,8 @@ canvas.tree { touch-action: pan-y; cursor: default; }
 .months .short { display: none; }
 
 @media (min-width: 901px) {
+  /* (a five-figure count, 71,306, set as big as a three-figure one ran into the window's right edge) */
+  .hl-hero.long { font-size: clamp(4.6rem, 9.2vw, 8.8rem); }
   .hl { right: clamp(28px, 4.4vw, 80px); top: 27vh; width: min(37vw, 500px); }
   .hl.open { top: 21vh; }
   .hl.fin { top: 19vh; }

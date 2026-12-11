@@ -1421,7 +1421,7 @@ const HighlightView = memo(function HighlightView({ h, model, onPlace }: { h: Hi
       <div className={`hl hv ${h.cls ?? ''}`} ref={block} role="status">
         <p className="hl-kick"><img alt="" src={iconURL(h.icon, model)} />{h.kicker}</p>
         {h.hero && (
-          <p className={`hl-hero ${h.hero.size ?? ''}`}>
+          <p className={`hl-hero ${h.hero.size ?? ''} ${(h.hero.n ?? 0) >= 10000 ? 'long' : ''}`}>
             {h.hero.n !== undefined ? <Count n={h.hero.n} dec={h.hero.dec} id={h.id} /> : h.hero.text}
             {h.hero.small && <small className={h.hero.small === '%' ? `pct ${/7$/.test(String(h.hero.n)) ? 'after7' : ''}` : ''}>{h.hero.small}</small>}
           </p>
