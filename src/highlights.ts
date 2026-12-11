@@ -207,7 +207,7 @@ export function buildHighlights(data: YearData, m: TreeModel): Highlight[] {
     const n = r.words.oops
     out.push({
       id: 'say', t: inYear(dayOfYear(fun.date) + 0.8), icon: 'leaf', kicker: `A commit message · ${fmtDate(fun.date)}`, cls: 'quote',
-      say: fun.msg.replace(/\s*\(#\d+\)$/, '').replace(/(\w)'(\w)/g, '$1\u2019$2'), line: n > 1 ? `One of **${fmtNum(n)}** commit messages this year that sound a little exasperated.` : 'The one commit message this year that sounds a little exasperated.', weight: 5,
+      say: fun.msg.replace(/\s*\(#\d+\)$/, '').replace(/(\w)'(\w)/g, '$1\u2019$2').replace(/\s*-+>\s*/g, ' \u2192 ').replace(/\s*<-+\s*/g, ' \u2190 '), line: n > 1 ? `One of **${fmtNum(n)}** commit messages this year that sound a little exasperated.` : 'The one commit message this year that sounds a little exasperated.', weight: 5,
     })
   }
 
@@ -255,9 +255,14 @@ export function buildHighlights(data: YearData, m: TreeModel): Highlight[] {
   // ---- the busiest day: the golden fruit, the year's peak
   if (m.fruit && T.biggestDayCount >= 3) {
     const n = T.biggestDayCount, share = n / Math.max(1, T.commits), day = T.biggestDay
-    let k = 0, acc = 0
+    // (count from the first month with any commits: a repo born in August never had a January to beat)
+    let f = 0
+    while (f < 11 && !data.months[f]) f++
+    let k = f, acc = 0
     while (k < +day.slice(5, 7) - 1 && acc + data.months[k] < n) acc += data.months[k++]
-    const combined = k >= 4 ? `More than the first ${say(k)} months of the year combined. ` : k >= 2 ? `More than ${list(MONTHS.slice(0, k))} combined. ` : ''
+    const span = k - f
+    const combined = span >= 4 ? (f === 0 ? `More than the first ${say(k)} months of the year combined. ` : `More than its first ${say(span)} months combined. `)
+      : span >= 2 ? `More than ${list(MONTHS.slice(f, k))} combined. ` : ''
     const every = 1440 / n
     const big = share >= 0.3
     out.push({

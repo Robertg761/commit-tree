@@ -132,7 +132,8 @@ export function placeCritters(m: TreeModel, data: YearData): Critter[] {
 
   // a squirrel moves into a knothole the day the longest streak ends
   if (T.longestStreak >= 5 && T.longestStreakEnd) {
-    const t = clampT(dayOfYear(T.longestStreakEnd) + 0.5)
+    // (a streak still running on the last day would move in after its own stop: be there a couple of days early)
+    const t = Math.max(m.start + 0.5, Math.min(m.end - 2.2, dayOfYear(T.longestStreakEnd) + 0.5))
     const y = Math.max(0.12, Math.min(m.trunkAt(t) * 0.75, m.trunkAt(m.end) * 0.45))
     // in a knothole while the bare trunk is still in the frame; later in the year, up on the limb that's growing
     const s = inFrame(trunkX(y), y, -1, t) ? null : seat(t, 0.5)
