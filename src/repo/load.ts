@@ -4,7 +4,9 @@ import { buildRepoYear } from './transform'
 import type { YearData } from '../data'
 
 /** Pre-baked with scripts/prebake.ts: instant, and they never touch the visitor's rate limit. */
-export const EXAMPLES = ['vitejs/vite', 'torvalds/linux', 'Robertg761/Repo-City', 'Robertg761/hermit']
+export const EXAMPLES = ['vitejs/vite', 'torvalds/linux', 'Robertg761/HA-Desktop-Widget', 'Robertg761/Slide']
+/** Also pre-baked, so links shared before the start screen changed still open instantly. */
+const PREBAKED = [...EXAMPLES, 'Robertg761/Repo-City', 'Robertg761/hermit']
 const CACHE_HOURS = 6
 // (copies from before v2 are dropped: they can be megabytes, and they miscount who is new)
 try { for (const k of Object.keys(localStorage)) if (k.startsWith('commit-tree:') && !k.startsWith('commit-tree:v2:')) localStorage.removeItem(k) } catch { /* private mode: fine */ }
@@ -12,7 +14,7 @@ try { for (const k of Object.keys(localStorage)) if (k.startsWith('commit-tree:'
 const key = (name: string) => `commit-tree:v2:${name.toLowerCase()}`
 
 async function example(name: string): Promise<RawRepo | null> {
-  const hit = EXAMPLES.find((e) => e.toLowerCase() === name.toLowerCase())
+  const hit = PREBAKED.find((e) => e.toLowerCase() === name.toLowerCase())
   if (!hit) return null
   const res = await fetch(`${import.meta.env.BASE_URL}examples/${hit.replace('/', '__')}.json`)
   return res.ok ? res.json() : null
