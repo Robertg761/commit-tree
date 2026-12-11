@@ -20,7 +20,7 @@ import { Governor, Meter, clear, fitCanvas, grainTile } from '../tree/stage'
 import { Fx } from '../tree/fx'
 import { CLEAR, WEATHER, gapAt, kindOf, weatherAt, type Weather, type WeatherKind } from '../tree/weather'
 import { sfx, ambience, stopAmbience } from '../sfx'
-import { covered, lastMeadow } from './Backdrop'
+import { covered, lastMeadow } from './meadow'
 import { SoundToggle } from './SoundToggle'
 
 const dateOf = (year: number, t: number) => addDays(`${year}-01-01`, Math.floor(t))
@@ -377,14 +377,14 @@ export function Grow() {
   useEffect(() => { counted.clear(); scroller.current?.focus({ preventScroll: true }) }, [])
   // (the finale's words fade out when the scroll goes back into the year, rather than vanish)
   const [finShown, setFinShown] = useState(resume === 'end')
+  if (ended && !finShown) setFinShown(true)
   useEffect(() => {
-    if (ended) { setFinShown(true); return }
-    const id = window.setTimeout(() => setFinShown(false), 450)
+    if (ended) return
+    // (the finale shown as it was left keeps its words still until they have faded away: letting go of that sooner
+    // would replay their rise from nothing, a cut)
+    const id = window.setTimeout(() => { setFinShown(false); setHeld(false) }, 450)
     return () => clearTimeout(id)
   }, [ended])
-  // (the finale shown as it was left keeps its words still until they have faded away: letting go of that sooner
-  // would replay their rise from nothing, a cut)
-  useEffect(() => { if (!finShown) setHeld(false) }, [finShown])
   const [t, setT] = useState(model.start)
   const [act, setAct] = useState(-1)
   // (which moment's words are actually on the page: the words fade in only once they are the right ones)
@@ -508,7 +508,7 @@ export function Grow() {
       if (P >= pc.at[i] - 0.03 && P <= pc.at[i] + DWELL + 0.03) s.leave = null
       else if (!s.leave || s.leave.i !== i) s.leave = { i, at: now, dir: Math.sign(to - from) }
     }
-  }, [pc, model, warp])
+  }, [pc, warp])
 
   // read the scroll, in screens. When it comes to rest it goes on to the next stop (a highlight, or
   // the finale), or back to the one it was only nudged off: every gesture is one step of the story.
@@ -1147,7 +1147,7 @@ export function Grow() {
     }
     raf = requestAnimationFrame(loop)
     return () => { cancelAnimationFrame(raf); meter.dispose() }
-  }, [model, data, maxDay, span, pc, hs])
+  }, [model, data, maxDay, span, pc, hs, resume])
 
   const onPointer = (e: React.PointerEvent) => {
     const s = st.current, v = s.view
@@ -1359,7 +1359,8 @@ function Count({ n, dec = 0, id = '' }: { n: number; dec?: number; id?: string }
 
 /** The fade behind a block of type: a soft patch of the sky's colour, the tree out of focus under it.
  *  On a wide screen an ellipse round the words; on a phone a band from the words to the edge. */
-function useFade(block: React.RefObject<HTMLDivElement | null>, fade: React.RefObject<HTMLDivElement | null>, mode: 'normal' | 'soft', onPlace?: (b: DOMRect | null) => void) {
+function useFade(mode: 'normal' | 'soft', onPlace?: (b: DOMRect | null) => void) {
+  const block = useRef<HTMLDivElement>(null), fade = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const place = () => {
       const el = block.current, d = fade.current
@@ -1384,7 +1385,8 @@ function useFade(block: React.RefObject<HTMLDivElement | null>, fade: React.RefO
     void document.fonts?.ready.then(place)
     window.addEventListener('resize', place)
     return () => { window.removeEventListener('resize', place); onPlace?.(null) }
-  }, [block, fade, mode, onPlace])
+  }, [mode, onPlace])
+  return [block, fade] as const
 }
 
 /** Shrink a line until it fits its column (a long repo name), and the tree's name to two lines at most. */
@@ -1409,8 +1411,7 @@ function useFit(ref: React.RefObject<HTMLElement | null>, lines = 1) {
 
 /** One highlight: the kicker with its painted icon, the big number, the unit, one sentence, and a list, a chart or a quote. */
 const HighlightView = memo(function HighlightView({ h, model, onPlace }: { h: Highlight; model: TreeModel; onPlace: (b: DOMRect | null) => void }) {
-  const block = useRef<HTMLDivElement>(null), fade = useRef<HTMLDivElement>(null)
-  useFade(block, fade, 'normal', onPlace)
+  const [block, fade] = useFade('normal', onPlace)
   return (
     <>
       <div className="hl-fade hv" ref={fade} aria-hidden />
@@ -1451,11 +1452,9 @@ function Chart({ c }: { c: NonNullable<Highlight['chart']> }) {
 
 /** The opening: whose year, in one line, what grows on the tree, and the way in. */
 const Opening = memo(function Opening({ data, model, o, onGo }: { data: YearData; model: TreeModel; o: ReturnType<typeof openingOf>; onGo: () => void }) {
-  const top = useRef<HTMLDivElement>(null), topFade = useRef<HTMLDivElement>(null)
-  const bot = useRef<HTMLDivElement>(null), botFade = useRef<HTMLDivElement>(null)
+  const [top, topFade] = useFade('soft')
+  const [bot, botFade] = useFade('normal')
   const name = useRef<HTMLParagraphElement>(null)
-  useFade(top, topFade, 'soft')
-  useFade(bot, botFade, 'normal')
   useFit(name)
   void data
   const key = (
@@ -1489,10 +1488,9 @@ const Opening = memo(function Opening({ data, model, o, onGo }: { data: YearData
 /** quick: 1 after a jump (the picture is already there), 2 from the year's total (the words wait for the tree to settle). */
 const Finale = memo(function Finale({ model, f, onCard, out, quick: qk, held }: { model: TreeModel; f: ReturnType<typeof finaleOf>; onCard: () => void; out: boolean; quick: 0 | 1 | 2; held: boolean }) {
   const quick = qk > 0, late = qk === 2
-  const top = useRef<HTMLDivElement>(null), topFade = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => { topFade.current?.classList.toggle('out', out); topFade.current?.classList.toggle('quick', quick); topFade.current?.classList.toggle('late', late); topFade.current?.classList.toggle('held', held) }, [out, quick, late, held])
+  const [top, topFade] = useFade('normal')
+  useLayoutEffect(() => { topFade.current?.classList.toggle('out', out); topFade.current?.classList.toggle('quick', quick); topFade.current?.classList.toggle('late', late); topFade.current?.classList.toggle('held', held) }, [topFade, out, quick, late, held])
   const name = useRef<HTMLParagraphElement>(null)
-  useFade(top, topFade, 'normal')
   useFit(name, 2)
   const facts = <div className="hl-tot">{f.facts.map((x) => <div key={x.label}><b>{x.n}</b>{x.short ? <><span className="long">{x.label}</span><span className="short">{x.short}</span></> : x.label}</div>)}</div>
   const cta = <button className="hl-cta" onClick={onCard}>See the share card →</button>

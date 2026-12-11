@@ -51,19 +51,26 @@ export function Home() {
   const [first] = useState(() => !seen)
   const [cold] = useState(() => !seen && useGame.getState().phase === 'loading')
   const [slow, setSlow] = useState(false)        // the load has taken a while: offer a way out
-  const [paused, setPaused] = useState(false)    // typing has stopped for a moment: a bad paste can be pointed out
+  const [pausedFor, setPausedFor] = useState<string | null>(null) // typing has stopped for a moment: a bad paste can be pointed out
+  const [secs, setSecs] = useState(0)            // how long this load has run, shown once it's a wait
   const input = useRef<HTMLInputElement>(null)
   const tokenInput = useRef<HTMLInputElement>(null)
   const busy = phase === 'loading'
+  const paused = pausedFor === text
+  const [prevSync, setPrevSync] = useState({ busy, target, error })
+  if (prevSync.busy !== busy || prevSync.target !== target || prevSync.error !== error) {
+    setPrevSync({ busy, target, error })
+    // a shared link (?repo=...) says which repo it is planting, in the box
+    if (busy && target && text !== target) setText(target)
+    // an error from a deep link (?repo=...) brings its repo back into the box, ready to fix
+    if (error !== prevSync.error && error?.repo) setText(error.repo)
+    if (prevSync.busy !== busy) { setSlow(false); setSecs(0) }
+  }
   const parsed = parseRepo(text)
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => { seen = true; root.current?.closest('.overlay')?.scrollTo({ top: 0 }) }, [])
-  // a shared link (?repo=...) says which repo it is planting, in the box
-  useEffect(() => { if (busy && target) setText(target) }, [busy, target])
-  // an error from a deep link (?repo=...) brings its repo back into the box, ready to fix
   // (the caret at the end of the name, so a typed key edits it rather than replacing it)
   useEffect(() => {
-    if (error?.repo) setText(error.repo)
     if (error && finePointer) requestAnimationFrame(() => { const el = input.current; if (!el) return; el.focus({ preventScroll: true }); el.setSelectionRange(el.value.length, el.value.length) })
   }, [error])
   // (Escape walks away from a load, as Cancel does; either way the box has the focus again)
@@ -75,9 +82,7 @@ export function Home() {
     return () => window.removeEventListener('keydown', onKey)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [busy])
-  const [secs, setSecs] = useState(0)            // how long this load has run, shown once it's a wait
   useEffect(() => {
-    setSlow(false); setSecs(0)
     if (!busy) return
     const id = setTimeout(() => setSlow(true), 2500)
     const t0 = performance.now(), tick = setInterval(() => setSecs(Math.floor((performance.now() - t0) / 1000)), 1000)
@@ -96,7 +101,7 @@ export function Home() {
     setNudge((n) => n + 1); setShake(true); sfx.tick(330)
     input.current?.focus()
   }
-  useEffect(() => { setPaused(false); const id = setTimeout(() => setPaused(true), 1200); return () => clearTimeout(id) }, [text])
+  useEffect(() => { const id = setTimeout(() => setPausedFor(text), 1200); return () => clearTimeout(id) }, [text])
   useEffect(() => { if (!shake) return; const id = setTimeout(() => setShake(false), 420); return () => clearTimeout(id) }, [shake])
   // (said after a press of Plant, or once typing stops: never while someone is halfway through a name)
   const hint = !busy && (text.trim() ? (!parsed && (paused || nudge) ? hintFor(text) : null) : nudge ? 'Paste a GitHub repo link first.' : null)
