@@ -508,7 +508,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       if (py > y1) y1 = py
     }
     for (let i = 0; i <= end; i++) put(ax + (b.xs[i] - ax) * lk, ay + (b.ys[i] - ay) * lk, b.kind === 0 ? TR[i] : r * b.taper[i])
-    if ((growing || cut) && fr > 0.02 && end < len - 1) {
+    if ((growing || cut) && fr > 0.002 && end < len - 1) {
       const xx = b.xs[end] + (b.xs[end + 1] - b.xs[end]) * fr, yy = b.ys[end] + (b.ys[end + 1] - b.ys[end]) * fr
       put(ax + (xx - ax) * lk, ay + (yy - ay) * lk, b.kind === 0 ? TR[end] + (TR[end + 1] - TR[end]) * fr : r * (b.taper[end] + (b.taper[end + 1] - b.taper[end]) * fr))
     } else fr = 0

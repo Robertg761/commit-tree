@@ -224,12 +224,12 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
   for (const l of m.order) {
     if (l.nk !== 1 || l.t > to || l.t <= from || !want(l)) continue
     const age = t - l.t
-    // (and on the clock: scrolled past fast during a glide, a twig still smoothly unfurls instead of popping at 100%)
+    // (and on the clock: scrolled past fast during a glide, a twig still smoothly unfurls with zero-jerk easing)
     const raw = age / c.popDur
-    const pop = raw < 12 || arriving(l) ? arrive(l, raw, c.time, 0.52, c.still, 12) : 1
-    const grow = pop < 1 ? 1 - Math.pow(1 - pop, 3) : 1
-    if (grow < 0.04) continue
-    const leafAlpha = pop < 0.35 ? c.alpha * (pop / 0.35) : c.alpha
+    const pop = raw < 12 || arriving(l) ? arrive(l, raw, c.time, 0.72, c.still, 12) : 1
+    const grow = pop < 1 ? pop * pop * pop * (pop * (pop * 6 - 15) + 10) : 1
+    if (grow < 0.02) continue
+    const leafAlpha = pop < 0.4 ? c.alpha * (pop / 0.4) : c.alpha
     if (leafAlpha !== g.globalAlpha) g.globalAlpha = leafAlpha
     const cx = X(l.x, l.y), cy = Y(l.y)
     if (cx < bx0 - R * 2.2 || cx > bx1 + R * 2.2 || cy < by0 - R * (droop > 0.6 ? 2.2 + WHIP * 1.6 : 2.2) || cy > by1 + R * 2.2) continue

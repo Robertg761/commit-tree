@@ -187,6 +187,14 @@ function pathOf(m: TreeModel, W: number, H: number, wide: boolean): Path {
   return p
 }
 
+/** Catmull-Rom cubic interpolation along a sampled day track (eliminates velocity kinks at integer days). */
+function catmull(a: Float32Array, i: number, u: number) {
+  const n = a.length - 1
+  const p0 = a[Math.max(0, i - 1)], p1 = a[i], p2 = a[Math.min(n, i + 1)], p3 = a[Math.min(n, i + 2)]
+  const u2 = u * u, u3 = u2 * u
+  return 0.5 * ((2 * p1) + (-p0 + p2) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u2 + (-p0 + 3 * p1 - 3 * p2 + p3) * u3)
+}
+
 /** Where the camera wants to be on day t of the climb. */
 export function climbView(m: TreeModel, t: number, W: number, H: number, wide: boolean): View {
   const p = pathOf(m, W, H, wide), n = p.s.length
@@ -194,7 +202,7 @@ export function climbView(m: TreeModel, t: number, W: number, H: number, wide: b
   // (the zoom from how grown the tree is at this very moment, not from the day's two ends: in a short
   // year the tree grows a good deal within a day, and the picture would swell and shrink with it)
   const G = m.scale(Math.max(m.start, Math.min(m.start + n - 1.001, t)))
-  return { s: (p.s1 / G) * (1 + CLOSER * (1 - G)), x0: p.x0[i] + (p.x0[i + 1] - p.x0[i]) * u, gy: p.gy[i] + (p.gy[i + 1] - p.gy[i]) * u }
+  return { s: (p.s1 / G) * (1 + CLOSER * (1 - G)), x0: catmull(p.x0, i, u), gy: catmull(p.gy, i, u) }
 }
 
 /** The whole tree, centred under the title: the view the finale pulls back to. */
