@@ -460,7 +460,7 @@ export function Grow() {
   const glideTo = useCallback((p: number, jump: boolean, dur?: number, vStart = 0, launch = 0) => {
     const el = scroller.current, s = st.current
     if (!el) return
-    const H = Math.max(1, el.clientHeight), from = el.scrollTop, to = Math.max(0, Math.min(el.scrollHeight - H, p * H))
+    const H = Math.max(1, el.clientHeight), from = s.glide ? s.target * H : el.scrollTop, to = Math.max(0, Math.min(el.scrollHeight - H, p * H))
     const dp = Math.abs(to - from) / H
     s.lastInput = performance.now()
     if (dp < 0.002) return
@@ -592,7 +592,7 @@ export function Grow() {
       const now = performance.now(), d = Math.abs(dy), dir = Math.sign(dy)
       if (!dir) return
       s.lastInput = now; s.catch = null; s.wheelAt = now
-      const fresh = !gest || now - gest.at > 230 || dir !== gest.dir || (d > Math.max(12, gest.low * 3) && gest.low < gest.peak * 0.35)
+      const fresh = !gest || now - gest.at > 160 || dir !== gest.dir || (d > Math.max(12, gest.low * 3) && gest.low < gest.peak * 0.35)
       if (fresh) gest = { dir, acc: 0, at: now, peak: d, low: d, stepped: false, n: 0, notchy: true }
       const g = gest!
       g.at = now; g.acc += d; g.n++
@@ -600,15 +600,16 @@ export function Grow() {
       if (d >= g.peak) { g.peak = d; g.low = d } else g.low = Math.min(g.low, d)
       // (while the seed is being planted, a turn of the wheel hurries it along; the opening's words come first)
       if (s.plant < 1) { s.hurry = true; return }
-      // (a notch steps at once; a trackpad's run of small deltas once it adds up to a deliberate push)
+      // (a discrete mouse notch steps immediately; a trackpad's run of small deltas once it adds up to a deliberate push)
       if (g.stepped) return
-      if (g.acc < 50) {
+      const discrete = e.deltaMode !== 0 || isNotch(d)
+      if (!discrete && g.acc < 24) {
         clearTimeout(gestEnd)
         gestEnd = window.setTimeout(() => {
-          if (gest !== g || g.stepped || s.plant < 1 || !(g.notchy || (g.n <= 3 && g.peak >= 10))) return
+          if (gest !== g || g.stepped || s.plant < 1 || !(g.notchy || (g.n <= 3 && g.peak >= 8))) return
           g.stepped = true
           stepRef.current(g.dir)
-        }, 120)
+        }, 55)
         return
       }
       clearTimeout(gestEnd)
@@ -617,7 +618,11 @@ export function Grow() {
     }
     let downTop = 0, goingTouch = false, fingerY = NaN, fingerAt = 0
     const fingerDown = (e: TouchEvent) => { fingerY = e.touches.length === 1 ? e.touches[0].clientY : NaN; fingerAt = performance.now() }
-    const down = () => { touching = true; s.touching = true; s.going = s.glide ? s.glide.to / H() : null; goingTouch = true; downTop = el.scrollTop; s.glide = null; s.catch = null; s.lastInput = performance.now(); clearTimeout(idle); el.style.overflowY = '' }
+    const down = () => {
+      touching = true; s.touching = true
+      if (s.glide) { const cur = s.target * H(); el.scrollTop = cur; lastTop = cur; s.clampTop = cur }
+      s.going = s.glide ? s.glide.to / H() : null; goingTouch = true; downTop = el.scrollTop; s.glide = null; s.catch = null; s.lastInput = performance.now(); clearTimeout(idle); el.style.overflowY = ''
+    }
     // (a swipe is one moment on or back, chosen as the finger lifts, from where it started or where a glide under way
     // was going; the glide sets off at once at the finger's speed, and the browser's own fling is stopped so it can't
     // carry past the next moment. A tap is the pointer handler's; a finger that only rested lets a glide carry on.)
@@ -755,17 +760,19 @@ export function Grow() {
         }
         meter.frame(now - prev, gov)
       }
-      // a glide (a key, a click on the month bar, settling onto a highlight) moves the scroll itself
+      // a glide (a key, a wheel step, a click on the month bar, settling onto a highlight) drives s.target directly
+      // in floating-point without writing el.scrollTop every frame, then syncs el.scrollTop once it lands
       if (s.glide) {
         const gl = s.glide
         // (one asked for while the seed is planted waits for it, then sets off from where the scroll is held)
         if (s.plant < 1) { gl.at = now; gl.from = el.scrollTop; gl.w0 = gl.warp.W(el.scrollTop / gl.h); gl.vw = 0 }
         const u = Math.max(0, Math.min(1, (now - gl.at) / 1000 / gl.dur))
-        el.scrollTop = glideAt(gl, u)
-        s.target = el.scrollTop / Math.max(1, el.clientHeight)
+        const px = glideAt(gl, u)
+        s.target = px / Math.max(1, gl.h)
         // (only a glide that gets there counts as resting there: one cut short by the wheel leaves its stop still to be caught)
         if (u >= 1) {
-          s.glide = null; s.restAt = gl.to / Math.max(1, el.clientHeight)
+          s.glide = null; s.restAt = gl.to / Math.max(1, gl.h)
+          el.scrollTop = gl.to; s.clampTop = gl.to
           if (s.queued) { const d = s.queued; s.queued = 0; stepRef.current(d) }
         }
       }
