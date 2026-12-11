@@ -155,7 +155,7 @@ export function nearOf(m: TreeModel, spec: NearSpec): Near {
 export function poseFlowers(m: TreeModel, n: Near, t: number, leafUnits: number, w = 1, bare = 0) {
   if (w <= 0) return
   // (as the leaves fall the twigs are shorter (drawSprays): the blossoms stay on what is left of them)
-  const reach = (leafUnits / 0.9) * SPRAY * REACH * (1 - 0.45 * bare)
+  const reach = (leafUnits / 0.9) * SPRAY * REACH
   m.flowers.forEach((f, k) => {
     const i = n.host[k]
     if (i < 0) return
@@ -232,7 +232,7 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
     const leafAlpha = pop < 0.4 ? c.alpha * (pop / 0.4) : c.alpha
     if (leafAlpha !== g.globalAlpha) g.globalAlpha = leafAlpha
     const cx = X(l.x, l.y), cy = Y(l.y)
-    if (cx < bx0 - R * 2.2 || cx > bx1 + R * 2.2 || cy < by0 - R * (droop > 0.6 ? 2.2 + WHIP * 1.6 : 2.2) || cy > by1 + R * 2.2) continue
+    if (cx < bx0 - R * 3.5 || cx > bx1 + R * 3.5 || cy < by0 - R * (droop > 0.6 ? 3.5 + WHIP * 1.8 : 3.5) || cy > by1 + R * 3.5) continue
     // where it leaves the wood
     const b = m.branches[l.ab], lb = b.limb >= 0 ? m.limbs[b.limb] : null, q = lb ? c.lam[b.limb] : 1
     const wx = lb ? lb.ax + (b.xs[l.ai] - lb.ax) * q : b.xs[l.ai], wy = lb ? lb.ay + (b.ys[l.ai] - lb.ay) * q : b.ys[l.ai]
@@ -260,16 +260,15 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
     // nearer the wood it grows from (never hung from a point in the air, leaving its stalk bare)
     const reach = R * REACH
     if (d > reach) d = reach
-    // (late in autumn the older twigs are letting their leaves go: a few cling on, the rest are bare
-    // twig; and a bare twig is a short one, not a skewer through the air where its leaves were)
-    const shed = shedOf(fall, t, l), most = 0.55 + 0.4 * hash(h0 + 21)
-    const len = (d + R * 0.55) * grow * (1 - 0.4 * shed * most)
+    // (late in autumn older leaves gently thin out, while the twig itself stays intact so branches never shrink back)
+    const shed = shedOf(fall, t, l), most = 0.42 + 0.3 * hash(h0 + 21)
+    const len = (d + R * 0.55) * grow
     let tx = ax + ux * len, ty = ay + uy * len
     // it bows a little, and sags under its leaves
     const bow = (hash(h0 + 1) - 0.5) * 0.36 * len, sag = (0.06 + 0.1 * droop) * len
     let mx = (ax + tx) / 2 - uy * bow, my = (ay + ty) / 2 + ux * bow + sag
     // (a willow's twig is a whip: out from its wood a little way, then hanging straight down, in leaf all along)
-    if (droop > 0.6) { const out = len * 0.5; mx = ax + ux * out; my = ay + uy * out; tx = mx + ux * out * 0.3; ty = Math.max(my, ay) + R * WHIP * (0.95 + 0.6 * hash(h0 + 3)) * grow * (1 - 0.5 * shed * most) }
+    if (droop > 0.6) { const out = len * 0.5; mx = ax + ux * out; my = ay + uy * out; tx = mx + ux * out * 0.3; ty = Math.max(my, ay) + R * WHIP * (0.95 + 0.6 * hash(h0 + 3)) * grow }
     const at = (u: number) => { const v = 1 - u; return [v * v * ax + 2 * v * u * mx + u * u * tx, v * v * ay + 2 * v * u * my + u * u * ty, Math.atan2(2 * v * (my - ay) + 2 * u * (ty - my), 2 * v * (mx - ax) + 2 * u * (tx - mx))] as const }
     // colour: fresh growth is lime, it darkens as it matures, and turns in autumn
     // (a leaf at a time, each on its own day: a whole twig changing colour at once is a flicker)
@@ -286,7 +285,13 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
     const stamp = (i: number, back: boolean) => {
       const hi = h0 + i * 9.13
       if ((hash(hi + 4) < 0.42) !== back) return
-      if (fallen(shed, hi + 13, most)) return
+      let shedA = 1
+      if (shed > 0) {
+        const thr = hash((hi + 13) * 7.13 + 0.5)
+        const drop = clamp01((shed * most - thr) / 0.18)
+        if (drop >= 0.99) return
+        shedA = 1 - drop
+      }
       const last = i === n
       const u = last ? 1 : u0 + (1 - u0) * ((i + 0.5) / n), f = (u - u0) / (1 - u0 || 1)
       const [px, py, ta] = at(u)
@@ -294,7 +299,7 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
       let ang = last ? ta + (hash(hi) - 0.5) * 0.5 : ta + side * (0.5 + 0.5 * hash(hi)) * (1.08 - 0.5 * f)
       if (droop > 0.6) ang = ang * 0.35 + (Math.PI / 2) * 0.65
       ang += flut * Math.sin(time * (2 + hash(hi + 1) * 1.4) + hi * 3)
-      const ll = c.leaf * (0.72 + 0.4 * hash(hi + 2)) * (last ? 1.05 : 0.74 + 0.36 * Math.sin(f * 3)) * grow * (form === 'needle' ? 0.62 : 1)
+      const ll = c.leaf * (0.72 + 0.4 * hash(hi + 2)) * (last ? 1.05 : 0.74 + 0.36 * Math.sin(f * 3)) * grow * (0.75 + 0.25 * shedA) * (form === 'needle' ? 0.62 : 1)
       let fm = young && (age < 4 + 2.5 * hash(hi + 11) || (l.h1 < 0.5 && age < 9 + 3 * hash(hi + 12))) ? FAM.lime : green
       // a turning twig is not all one day's colour: each leaf turns on a day of its own, and a leaf
       // here and there is a step behind the rest
@@ -309,13 +314,16 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
       // the lit half of the leaf turns to the sun
       const fl = si * c.lx - co * c.ly < 0 ? -1 : 1
       const sc = ll / SP.LEAF_L
+      const aNow = leafAlpha * shedA
+      if (aNow !== g.globalAlpha) g.globalAlpha = aNow
       g.setTransform(tf.a * co + tf.c * si, tf.b * co + tf.d * si, (-tf.a * si + tf.c * co) * fl, (-tf.b * si + tf.d * co) * fl, tf.a * px + tf.c * py + tf.e, tf.b * px + tf.d * py + tf.f)
       const vx = (Math.floor(hash(hi + 8) * SP.LEAF_VARIANTS) % SP.LEAF_VARIANTS) * cw
       g.drawImage(atlas, vx, row * ch, cw, ch, -SP.LEAF_STEM * sc, (-SP.LEAF_CH / 2) * sc, SP.LEAF_CW * sc, SP.LEAF_CH * sc)
-      if (caps && !back) { g.globalAlpha = leafAlpha * snowA; g.drawImage(caps, vx, 0, cw, ch, -SP.LEAF_STEM * sc, (-SP.LEAF_CH / 2) * sc, SP.LEAF_CW * sc, SP.LEAF_CH * sc); g.globalAlpha = leafAlpha }
+      if (caps && !back) { g.globalAlpha = aNow * snowA; g.drawImage(caps, vx, 0, cw, ch, -SP.LEAF_STEM * sc, (-SP.LEAF_CH / 2) * sc, SP.LEAF_CW * sc, SP.LEAF_CH * sc); g.globalAlpha = aNow }
     }
     for (let i = 0; i <= n; i++) stamp(i, true)
     g.setTransform(tf)
+    if (leafAlpha !== g.globalAlpha) g.globalAlpha = leafAlpha
     // the twig itself
     // (narrowing as it goes, in three lengths: a rod of one width reads as a stick laid on the tree)
     const tw = Math.max(1.2, c.leaf * 0.06) * Math.min(1, grow)
@@ -340,8 +348,9 @@ export function drawSprays(g: CanvasRenderingContext2D, c: SprayCtx, want: (l: L
  * or the other the way young leaves are. They are
  * this season's colour: spring green while the tree is growing, turning with it in autumn.
  */
-export function drawTuft(g: CanvasRenderingContext2D, c: SprayCtx, x: number, y: number, ang: number, size: number, lead = 1, seed = 0) {
-  if (x < -c.leaf || x > c.W + c.leaf || y < -c.leaf || y > c.H + c.leaf || size <= 0.02) return
+export function drawTuft(g: CanvasRenderingContext2D, c: SprayCtx, x: number, y: number, ang: number, size: number, lead = 1, seed = 0, alphaK = 1) {
+  const pad = c.leaf * 2.2
+  if (x < -pad || x > c.W + pad || y < -pad || y > c.H + pad || size <= 0.02 || alphaK <= 0.02) return
   const style = c.m.style
   const form: SP.Form = style.kind === 'evergreen' ? 'needle' : style.kind === 'willow' ? 'weep' : 'broad'
   const tf = g.getTransform(), dev = Math.hypot(tf.a, tf.b) || 1
@@ -356,7 +365,8 @@ export function drawTuft(g: CanvasRenderingContext2D, c: SprayCtx, x: number, y:
   if (form === 'needle' && lead === 2) { drawSpruceTip(g, c, x, y, ang, size, fam, 3); return }
   if (form === 'needle' && lead === 0) return
   const atlas = SP.singles(fam, form, c.tint, k, c.m.style.leaf)
-  if (c.alpha < 1) g.globalAlpha = c.alpha
+  const aTuft = c.alpha * alphaK
+  if (aTuft < 1) g.globalAlpha = aTuft
   // [angle off the shoot, length, how far back from the tip]: the smallest and newest leads
   const side = hash(seed * 3.3 + 1) < 0.5 ? -1 : 1
   const set = lead === 2 ? [[1.05 * side, 0.74, 0.7], [-1.0 * side, 0.7, 0.56], [0.82 * side, 0.84, 0.4], [-0.74 * side, 0.8, 0.26], [0.46 * side, 0.72, 0.13], [-0.34 * side, 0.62, 0.05], [0.04 * side, 0.86, 0]]

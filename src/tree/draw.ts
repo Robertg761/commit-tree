@@ -268,7 +268,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   const leap = !still && time > rateAt && time - rateAt < 1 && Math.abs(t - rateT) > 20
   if (!still && time > rateAt && !leap) dayRate += (Math.min(200, Math.abs(t - rateT) / (time - rateAt)) - dayRate) * Math.min(1, (time - rateAt) * 6)
   const L2 = layers[2]
-  const deepOff = !!L2 && L2.m === m && dayRate > 12 && (t < L2.settled - 1 || Math.abs(t - L2.t) > 6)
+  const deepOff = !!L2 && L2.m === m && ((dayRate > 12 && t < L2.settled - 1) || (dayRate > 95 && Math.abs(t - L2.t) > 24))
   if (!still && time > rateAt) deepVis = deepOff ? Math.max(0, deepVis - (time - rateAt) / 0.18) : Math.min(1, deepVis + (time - rateAt) / 0.35)
   if (!still) { rateT = t; rateAt = time }
   // (the autumn's colour in twelve steps and the fall in five: each step repaints the cached crown,
@@ -514,7 +514,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     } else fr = 0
     if (cnt < 2) continue
     // (nothing of it on screen or near it: only the trunk is needed whatever)
-    const pad = 80 + PR[0] * 2
+    const pad = 180 + PR[0] * 2
     if (b.kind !== 0 && (x1 < -pad || x0 > W + pad || y1 < -pad || y0 > H + pad)) continue
     // how far each point is from the end, along the wood
     DL[cnt - 1] = 0
@@ -544,8 +544,13 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
       // (cut short, it keeps half its width to the end, where the twig it carries takes over at about
       // that width: narrowing to a sliver first, then the twig, reads as a step, or a spear)
       // (a finished twig narrows all along it, to a fine end: one as thick at its tip as at its foot is a chopstick)
-      const twig = b.kind >= 2 && !growing && !cut
-      const Lp = (cut ? total * 0.7 : growing ? Math.min(total * 0.6, PR[0] * slim * 14) : twig ? total * 0.85 : Math.min(total * 0.3, PR[cnt - 1] * slim * 6)) + 1, low = cut ? 0.58 : b.kind === 1 ? 0.46 : growing ? 0.32 : twig ? 0.24 : 0.34
+      const twig = b.kind >= 2 && !cut
+      const growK = cut ? 0 : smooth((cap - (endT + frT)) / Math.max(0.5, Math.min(1.5, cap * 0.3)))
+      const lpGrow = Math.min(total * 0.6, PR[0] * slim * 14)
+      const lpDone = twig ? total * 0.85 : Math.min(total * 0.3, PR[cnt - 1] * slim * 6)
+      const Lp = (cut ? total * 0.7 : lpDone + (lpGrow - lpDone) * growK) + 1
+      const lowDone = twig ? 0.24 : 0.34
+      const low = cut ? 0.58 : b.kind === 1 ? 0.46 : lowDone + (0.32 - lowDone) * growK
       for (let i = 0; i < cnt; i++) PR[i] *= slim * (low + (1 - low) * Math.pow(clamp01(DL[i] / Lp), 0.75))
       // and it swells where it leaves the wood it grows from: a collar, not a stick pushed into a hole
       const pr = girthOf(b.parent === 0 ? TR[b.at] : base[b.parent] * bs[b.parent].taper[b.at])
@@ -574,7 +579,11 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
         const ex = PX[cnt - 1], ey = PY[cnt - 1]
         for (const [u, w] of [[0.45, 0.89], [0.75, 0.66], [0.93, 0.34]]) { PX[cnt] = ex + (dx / l) * rt * u; PY[cnt] = ey + (dy / l) * rt * u; PR[cnt] = rt * w; cnt++ }
       }
-      if (growing && b.kind <= 2 && nearA > 0.5 && rt > 1.2) tips.push(PX[cnt - 1], PY[cnt - 1], Math.atan2(dy, dx), rt, bi)
+      if (growing && b.kind <= 2 && nearA > 0.5) {
+        const rem = smooth((cap - (endT + frT)) / Math.max(0.5, Math.min(1.6, cap * 0.35)))
+        const tipK = rem * smooth((rt - 0.65) / 0.8)
+        if (tipK > 0.03) tips.push(PX[cnt - 1], PY[cnt - 1], Math.atan2(dy, dx), rt, bi, tipK)
+      }
     }
     // smooth curves: more points where the piece is long on screen
     let seg = 0
@@ -815,11 +824,12 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
     // (the leader above the last limb is a shoot like any other: its twigs are on both sides of it)
     const lead = l.ab === 0 && trunk.ys[l.ai] > zFork + 0.015
     if (lead ? l.d < -0.06 : l.d < 0.12 || bs[l.ab].kind < 2) return false
-    const py = Y(l.y)
-    if (nT > 1 && py < TY[0] && py > TY[nT - 1]) {
+    if (l.y > trunk.ys[0] && l.y < trunk.ys[NT - 1]) {
       let j = 0
-      while (j < nT - 2 && TY[j + 1] > py) j++
-      if (Math.abs(X(l.x, l.y) - TX[j]) < TW[j] + sprayR * (lead ? 0.2 : 0.45)) return false
+      while (j < NT - 2 && trunk.ys[j + 1] < l.y) j++
+      const f = clamp01((l.y - trunk.ys[j]) / Math.max(1e-6, trunk.ys[j + 1] - trunk.ys[j]))
+      const tx = trunk.xs[j] + (trunk.xs[j + 1] - trunk.xs[j]) * f
+      if (Math.abs((l.x - tx) * S) < refPx * 0.72 + sprayR * (lead ? 0.2 : 0.45)) return false
     }
     return true
   }
@@ -954,7 +964,7 @@ export function drawTree(g: CanvasRenderingContext2D, m: TreeModel, t: number, W
   if (sprays) drawDapples(g, sprays, pTrunk)
   // the growing tips: the leader's unfurling leaves, and a pair on every shoot still lengthening
   if (sprays && nT > 2) drawTuft(g, sprays, TX[nT - 1], TY[nT - 1], Math.atan2(TY[nT - 1] - TY[nT - 3], TX[nT - 1] - TX[nT - 3]), ease, 2)
-  if (sprays) for (let i = 0; i < tips.length; i += 5) drawTuft(g, sprays, tips[i], tips[i + 1], tips[i + 2], ease * Math.min(1, 0.45 + tips[i + 3] / 12), 0, tips[i + 4])
+  if (sprays) for (let i = 0; i < tips.length; i += 6) drawTuft(g, sprays, tips[i], tips[i + 1], tips[i + 2], ease * Math.min(1, 0.45 + tips[i + 3] / 12) * (0.45 + 0.55 * tips[i + 5]), 0, tips[i + 4], Math.min(1, tips[i + 5] * 1.6))
   // the squirrel's knothole and the things at the foot of the tree sit on the trunk, under the limbs in front
   // everything that lives on the tree is sized from the radius of a leaf clump on screen
   // (in the close view, of a twig of leaves)
