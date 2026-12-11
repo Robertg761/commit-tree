@@ -4,7 +4,7 @@ import { buildRepoYear } from './transform'
 import type { YearData } from '../data'
 
 /** Pre-baked with scripts/prebake.ts: instant, and they never touch the visitor's rate limit. */
-export const EXAMPLES = ['Robertg761/HA-Desktop-Widget', 'Robertg761/Repo-City', 'Robertg761/haunted-tabs', 'Robertg761/hermit']
+export const EXAMPLES = ['vitejs/vite', 'torvalds/linux', 'Robertg761/Repo-City', 'Robertg761/hermit']
 const CACHE_HOURS = 6
 // (copies from before v2 are dropped: they can be megabytes, and they miscount who is new)
 try { for (const k of Object.keys(localStorage)) if (k.startsWith('commit-tree:') && !k.startsWith('commit-tree:v2:')) localStorage.removeItem(k) } catch { /* private mode: fine */ }
