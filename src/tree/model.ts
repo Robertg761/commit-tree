@@ -719,9 +719,10 @@ export function treeName(data: YearData) {
   const { gaps } = runsAndGaps(data.days, data.sim.lastDay)
   const longGap = gaps.filter((g) => g.end < data.sim.lastDay).reduce((a, g) => Math.max(a, g.len), 0)
   const bigShare = t.biggestDayCount / Math.max(1, t.commits)
-  const adj = h >= 21 || h < 5 ? ['Moonlit', `busiest hour ${fmtHour(h)}`] : h < 10 ? ['Dawn', `busiest hour ${fmtHour(h)}`] : h >= 17 ? ['Sunset', `busiest hour ${fmtHour(h)}`] : ['Sunlit', `busiest hour ${fmtHour(h)}`]
+  // ten words for the hour most commits land in, so two night repos an hour apart get two names (and two skies on the card)
+  const adj = [h < 2 ? 'Midnight' : h < 5 ? 'Sleepless' : h < 8 ? 'Dawn' : h < 11 ? 'Morning' : h < 14 ? 'Noonday' : h < 17 ? 'Sunlit' : h < 20 ? 'Sunset' : h < 21 ? 'Dusk' : h < 22 ? 'Starlit' : 'Moonlit', `busiest hour ${fmtHour(h)}`]
   const noun: [string, string] = releases >= 10 ? ['Cherry', `${fmtNum(releases)} releases in bloom`]
-    : bigShare >= 0.2 ? ['Thunder Oak', `${Math.round(bigShare * 100)}% of the year on ${fmtDate(t.biggestDay)}`]
+    : bigShare >= 0.2 ? ['Thunder Oak', `${Math.round(bigShare * 100)}% of ${r ? 'its' : "the year's"} commits in one day`]
     : longGap >= 30 ? ['Willow', `a ${longGap}-day rest`]
     : t.longestStreak >= 14 ? ['Evergreen', `${t.longestStreak} days in a row`]
     : t.activeDays >= 100 ? ['Oak', `${t.activeDays} days of growth`]
